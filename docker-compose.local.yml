@@ -1,0 +1,24 @@
+# Postgres local para el entorno DEV (loop TDD rápido).
+# SOLO desarrollo: staging y prod usan Neon (ver docs/tech/01-architecture-spec-v1.md §7.0).
+# Credenciales y DB matchean la DATABASE_URL de .env.example / .env.local.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: buckets_db_dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: buckets
+      POSTGRES_PASSWORD: buckets
+      POSTGRES_DB: buckets_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - buckets_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U buckets -d buckets_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  buckets_pgdata:
