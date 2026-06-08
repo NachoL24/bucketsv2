@@ -1,0 +1,23 @@
+import { defineConfig } from "vitest/config";
+import { fileURLToPath } from "node:url";
+
+export default defineConfig({
+  test: {
+    globals: true,
+    environment: "node",
+    setupFiles: ["./vitest.setup.ts"],
+    // Los tests corren contra una DB de test AISLADA, nunca contra buckets_dev.
+    // Ver docs/tech/02-hito-0-bootstrap.md (Bloque 3) y §7.0 del spec.
+    env: {
+      DATABASE_URL:
+        "postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public",
+      DATABASE_DIRECT_URL:
+        "postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public",
+    },
+  },
+  resolve: {
+    alias: {
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
+    },
+  },
+});
