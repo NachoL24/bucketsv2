@@ -6,6 +6,8 @@ export default defineConfig({
     globals: true,
     environment: "node",
     setupFiles: ["./vitest.setup.ts"],
+    // Solo tests unitarios/integración en src. Los E2E (.spec.ts en /e2e) los corre Playwright.
+    include: ["src/**/*.test.{ts,tsx}"],
     // Los tests corren contra una DB de test AISLADA, nunca contra buckets_dev.
     // Ver docs/tech/02-hito-0-bootstrap.md (Bloque 3) y §7.0 del spec.
     env: {
