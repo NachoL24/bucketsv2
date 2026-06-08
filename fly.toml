@@ -5,6 +5,11 @@ primary_region = "gru"
 
 [build]
 
+# Fly corre esto en una machine temporal con los secrets de prod ANTES de swapear.
+# Migra la branch Neon de prod sin exponer su connection string en CI.
+[deploy]
+  release_command = "npx prisma migrate deploy"
+
 [env]
   NODE_ENV = "production"
   PORT = "3000"
