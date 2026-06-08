@@ -1,0 +1,30 @@
+# Producción en Fly.io (spec §7.2). Con Dockerfile presente, Fly buildea desde él.
+# Beta: scale-to-zero (auto_stop_machines=true). V1 oficial: pasar a always-on antes del lanzamiento.
+app = "bucketsv2"
+primary_region = "gru"
+
+[build]
+
+[env]
+  NODE_ENV = "production"
+  PORT = "3000"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = true
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[http_service.checks]]
+  grace_period = "10s"
+  interval = "30s"
+  method = "GET"
+  path = "/api/health"
+  protocol = "http"
+  timeout = "5s"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1
