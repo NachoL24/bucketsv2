@@ -1,0 +1,37 @@
+// Buckets V1 — Prisma schema
+// Hito 0: solo el modelo User. El resto de las entidades entran en Hito 1.
+// Ver docs/tech/02-hito-0-bootstrap.md §D4.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_DIRECT_URL")
+}
+
+enum SubscriptionTier {
+  free
+  // plus  -- futuro (freemium V1.1/V2)
+}
+
+enum Currency {
+  ARS
+  USD
+}
+
+model User {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email            String           @unique
+  passwordHash     String           @map("password_hash")
+  displayName      String?          @map("display_name")
+  subscriptionTier SubscriptionTier @default(free) @map("subscription_tier")
+  defaultCurrency  Currency         @default(ARS) @map("default_currency")
+  timezone         String           @default("America/Argentina/Buenos_Aires")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("users")
+}
