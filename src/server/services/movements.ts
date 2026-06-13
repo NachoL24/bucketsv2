@@ -3,6 +3,7 @@ import Decimal from "decimal.js";
 import type { PrismaClient } from "@prisma/client";
 
 import { money } from "@/lib/money";
+import { bucketBalanceFor } from "./balances";
 
 // Lógica de creación de movimientos con validación de invariantes (§2.5).
 // Los 5 tipos simples son un INSERT único cada uno: como los balances son
@@ -49,6 +50,22 @@ export type CreateMovementInput =
       amount: string;
       occurredAt?: string;
       description?: string;
+    }
+  | {
+      type: "credit_expense";
+      accountToId: string; // la tarjeta de crédito
+      bucketId: string; // categoría del gasto (monthly|goal)
+      amountTo: string;
+      occurredAt?: string;
+      description?: string;
+    }
+  | {
+      type: "credit_payment";
+      accountFromId: string; // cuenta real que paga
+      accountToId: string; // la tarjeta de crédito
+      amount: string;
+      occurredAt?: string;
+      description?: string;
     };
 
 function badRequest(message: string): never {
@@ -75,6 +92,24 @@ async function loadBucket(db: PrismaClient, userId: string, id: string) {
   return buc;
 }
 
+// El bucket reserve de pago de una tarjeta SOLO lo tocan credit_expense /
+// credit_payment. Un movimiento manual (income/expense/bucket_transfer) sobre él
+// rompería el invariante reserve ≈ deuda (R6-C).
+async function assertNotPaymentBucket(
+  db: PrismaClient,
+  userId: string,
+  bucketId: string,
+) {
+  const card = await db.account.findFirst({
+    where: { userId, paymentBucketId: bucketId },
+  });
+  if (card) {
+    badRequest(
+      "Ese bucket es la reserva de pago de una tarjeta; se mueve con gastos/pagos de tarjeta.",
+    );
+  }
+}
+
 export async function createMovement(
   db: PrismaClient,
   userId: string,
@@ -93,6 +128,7 @@ export async function createMovement(
         if (bucket.currency !== acc.currency) {
           badRequest("El bucket y la cuenta deben ser de la misma moneda.");
         }
+        await assertNotPaymentBucket(db, userId, bucket.id);
         bucketId = bucket.id;
         bucketDelta = money(input.amountTo).toString(); // +
       }
@@ -118,6 +154,7 @@ export async function createMovement(
         if (bucket.currency !== acc.currency) {
           badRequest("El bucket y la cuenta deben ser de la misma moneda.");
         }
+        await assertNotPaymentBucket(db, userId, bucket.id);
         bucketId = bucket.id;
         bucketDelta = money(input.amountFrom).neg().toString(); // -
       }
@@ -194,6 +231,8 @@ export async function createMovement(
       if (from.currency !== to.currency) {
         badRequest("Un bucket_transfer es entre buckets de la misma moneda.");
       }
+      await assertNotPaymentBucket(db, userId, from.id);
+      await assertNotPaymentBucket(db, userId, to.id);
       return db.movement.create({
         data: {
           ...base,
@@ -201,6 +240,75 @@ export async function createMovement(
           bucketFromId: from.id,
           bucketToId: to.id,
           bucketDelta: money(input.amount).toString(),
+        },
+      });
+    }
+
+    case "credit_expense": {
+      // Gasto con tarjeta: UN insert con tres patas (deuda +, categoría -, reserve +).
+      // El reserve (bucketToId) NO lo elige el usuario: es el de la tarjeta.
+      const card = await loadAccount(db, userId, input.accountToId);
+      if (card.type !== "credit_card") {
+        badRequest("La cuenta destino debe ser una tarjeta de crédito.");
+      }
+      if (!card.paymentBucketId) {
+        badRequest("La tarjeta no tiene bucket de pago vinculado.");
+      }
+      const category = await loadBucket(db, userId, input.bucketId);
+      if (category.type === "reserve") {
+        badRequest("La categoría de un gasto con tarjeta no puede ser un bucket reserve.");
+      }
+      if (category.currency !== card.currency) {
+        badRequest("La categoría y la tarjeta deben ser de la misma moneda.");
+      }
+      return db.movement.create({
+        data: {
+          ...base,
+          type: "credit_expense",
+          accountToId: card.id,
+          amountTo: input.amountTo,
+          currencyTo: card.currency,
+          bucketId: category.id,
+          bucketToId: card.paymentBucketId,
+        },
+      });
+    }
+
+    case "credit_payment": {
+      // Pago del resumen: UN insert (real -, deuda -, reserve -). El reserve
+      // (bucketFromId) es el de la tarjeta. No se puede pagar más de lo reservado.
+      if (input.accountFromId === input.accountToId) {
+        badRequest("Origen y destino no pueden ser la misma cuenta.");
+      }
+      const real = await loadAccount(db, userId, input.accountFromId);
+      if (!["bank", "wallet", "cash"].includes(real.type)) {
+        badRequest("El pago sale de una cuenta real (bank/wallet/cash).");
+      }
+      const card = await loadAccount(db, userId, input.accountToId);
+      if (card.type !== "credit_card") {
+        badRequest("La cuenta a pagar debe ser una tarjeta de crédito.");
+      }
+      if (!card.paymentBucketId) {
+        badRequest("La tarjeta no tiene bucket de pago vinculado.");
+      }
+      if (real.currency !== card.currency) {
+        badRequest("Pago en otra moneda: se modela como exchange + pago, no como credit_payment directo.");
+      }
+      const reserveBalance = await bucketBalanceFor(db, card.paymentBucketId);
+      if (money(input.amount).gt(reserveBalance)) {
+        badRequest("No podés pagar más de lo reservado en el bucket de pago.");
+      }
+      return db.movement.create({
+        data: {
+          ...base,
+          type: "credit_payment",
+          accountFromId: real.id,
+          accountToId: card.id,
+          amountFrom: input.amount,
+          amountTo: input.amount,
+          currencyFrom: real.currency,
+          currencyTo: card.currency,
+          bucketFromId: card.paymentBucketId,
         },
       });
     }

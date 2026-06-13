@@ -36,7 +36,13 @@ export function accountBalance(
   let bal = new Decimal(0);
   for (const m of movements) {
     if (m.accountFromId === accountId) bal = bal.minus(dec(m.amountFrom));
-    if (m.accountToId === accountId) bal = bal.plus(dec(m.amountTo));
+    if (m.accountToId === accountId) {
+      // credit_payment baja la deuda de la tarjeta: la pata accountTo se invierte.
+      // El resto (income/transfer/exchange entrante, credit_expense que SUBE la
+      // deuda) suma amountTo.
+      if (m.type === "credit_payment") bal = bal.minus(dec(m.amountTo));
+      else bal = bal.plus(dec(m.amountTo));
+    }
   }
   return bal;
 }
@@ -50,6 +56,18 @@ export function bucketBalance(
 ): Decimal {
   let bal = new Decimal(0);
   for (const m of movements) {
+    // Los tipos de crédito tocan DOS buckets con signos opuestos y un solo monto;
+    // no se pueden expresar con la única columna bucket_delta, así que se calculan
+    // type-aware desde amountTo/amountFrom.
+    if (m.type === "credit_expense") {
+      if (m.bucketId === bucketId) bal = bal.minus(dec(m.amountTo)); // categoría baja
+      if (m.bucketToId === bucketId) bal = bal.plus(dec(m.amountTo)); // reserve sube
+      continue;
+    }
+    if (m.type === "credit_payment") {
+      if (m.bucketFromId === bucketId) bal = bal.minus(dec(m.amountFrom)); // reserve baja
+      continue;
+    }
     if (m.bucketId === bucketId) bal = bal.plus(dec(m.bucketDelta));
     if (m.bucketToId === bucketId) bal = bal.plus(dec(m.bucketDelta));
     if (m.bucketFromId === bucketId) bal = bal.minus(dec(m.bucketDelta));

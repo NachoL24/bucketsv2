@@ -1,6 +1,9 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
+import { formatMoney } from "@/lib/money";
+import { accountBalanceFor } from "@/server/services/balances";
+import { createCreditCard } from "@/server/services/credit-cards";
 import { protectedProcedure, router } from "../trpc";
 
 // Path genérico de creación: bank/wallet/cash. La tarjeta de crédito tiene su
@@ -27,6 +30,20 @@ export const accountRouter = router({
       });
     }),
 
+  // Alta de tarjeta: autocrea y vincula su bucket reserve de pago (tx atómica).
+  createCreditCard: protectedProcedure
+    .input(
+      z.object({
+        name: z.string().min(1),
+        currency: z.enum(["ARS", "USD"]),
+        paymentBucketName: z.string().min(1).optional(),
+        groupKey: z.string().min(1).optional(),
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      createCreditCard(ctx.db, ctx.session.user.id, input),
+    ),
+
   list: protectedProcedure.query(async ({ ctx }) => {
     return ctx.db.account.findMany({
       where: { userId: ctx.session.user.id, archivedAt: null },
@@ -51,13 +68,42 @@ export const accountRouter = router({
   archive: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
-      const res = await ctx.db.account.updateMany({
+      const acc = await ctx.db.account.findFirst({
         where: { id: input.id, userId: ctx.session.user.id, archivedAt: null },
-        data: { archivedAt: new Date() },
       });
-      if (res.count === 0) {
+      if (!acc) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Cuenta no encontrada." });
       }
+
+      // R6-B: no se archiva una tarjeta con deuda pendiente; quedaría plata
+      // congelada en el bucket reserve. Se archiva la tarjeta + su bucket juntos.
+      if (acc.type === "credit_card") {
+        const debt = await accountBalanceFor(ctx.db, acc.id);
+        if (!debt.isZero()) {
+          throw new TRPCError({
+            code: "BAD_REQUEST",
+            message: `Primero pagá el saldo pendiente (${formatMoney(debt)}) antes de archivar la tarjeta.`,
+          });
+        }
+        const now = new Date();
+        await ctx.db.$transaction([
+          ctx.db.account.update({ where: { id: acc.id }, data: { archivedAt: now } }),
+          ...(acc.paymentBucketId
+            ? [
+                ctx.db.bucket.update({
+                  where: { id: acc.paymentBucketId },
+                  data: { archivedAt: now },
+                }),
+              ]
+            : []),
+        ]);
+        return { id: input.id };
+      }
+
+      await ctx.db.account.update({
+        where: { id: acc.id },
+        data: { archivedAt: new Date() },
+      });
       return { id: input.id };
     }),
 });

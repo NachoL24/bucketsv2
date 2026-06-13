@@ -71,3 +71,44 @@ describe("bucketBalance", () => {
     expect(bucketBalance(movs, X).toString()).toBe("550"); // 1000 - 300 - 200 + 50
   });
 });
+
+describe("balances con tipos de crédito", () => {
+  const CARD = "acc-card";
+  const REAL = "acc-real";
+  const CAT = "buc-cat";
+  const RESERVE = "buc-reserve";
+
+  const movs = [
+    // credit_expense $5000: deuda +5000, categoría -5000, reserve +5000
+    mk({
+      type: "credit_expense",
+      accountToId: CARD,
+      amountTo: "5000",
+      bucketId: CAT,
+      bucketToId: RESERVE,
+    }),
+    // credit_payment $2000: real -2000, deuda -2000, reserve -2000
+    mk({
+      type: "credit_payment",
+      accountFromId: REAL,
+      accountToId: CARD,
+      amountFrom: "2000",
+      amountTo: "2000",
+      bucketFromId: RESERVE,
+    }),
+  ];
+
+  it("la deuda de la tarjeta sube con credit_expense y baja con credit_payment", () => {
+    expect(accountBalance(movs, CARD).toString()).toBe("3000"); // 5000 - 2000
+    expect(accountBalance(movs, REAL).toString()).toBe("-2000");
+  });
+
+  it("la categoría baja y el reserve sigue la deuda (invariante reserve ≈ deuda)", () => {
+    expect(bucketBalance(movs, CAT).toString()).toBe("-5000");
+    expect(bucketBalance(movs, RESERVE).toString()).toBe("3000"); // 5000 - 2000
+    // invariante central: reserve de pago == deuda de la tarjeta
+    expect(bucketBalance(movs, RESERVE).toString()).toBe(
+      accountBalance(movs, CARD).toString(),
+    );
+  });
+});

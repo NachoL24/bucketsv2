@@ -95,6 +95,16 @@ export const bucketRouter = router({
   archive: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
+      // Un bucket reserve de pago se archiva CON su tarjeta, no suelto (R6-B).
+      const card = await ctx.db.account.findFirst({
+        where: { userId: ctx.session.user.id, paymentBucketId: input.id },
+      });
+      if (card) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Este bucket es la reserva de pago de una tarjeta; se archiva con la tarjeta.",
+        });
+      }
       const res = await ctx.db.bucket.updateMany({
         where: { id: input.id, userId: ctx.session.user.id, archivedAt: null },
         data: { archivedAt: new Date() },

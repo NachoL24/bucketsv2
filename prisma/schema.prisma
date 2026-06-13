@@ -77,12 +77,17 @@ model Account {
   type       AccountType
   currency   Currency
   // Agrupación futura de cuentas hermanas (ej: Visa ARS + Visa USD). Nullable en V1.
-  groupKey   String?     @map("group_key")
-  archivedAt DateTime?   @map("archived_at") @db.Timestamptz
-  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  groupKey String? @map("group_key")
+  // Solo type='credit_card': bucket reserve que respalda el pago de la tarjeta.
+  // Se autocrea y vincula al crear la tarjeta. FK DEFERRABLE + CHECK (credit_card
+  // exige payment_bucket_id) se agregan como raw SQL en la migración (§2.2).
+  paymentBucketId String?   @map("payment_bucket_id") @db.Uuid
+  archivedAt      DateTime? @map("archived_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  paymentBucket Bucket?    @relation("AccountPaymentBucket", fields: [paymentBucketId], references: [id], onDelete: Restrict)
   movementsFrom Movement[] @relation("MovementAccountFrom")
   movementsTo   Movement[] @relation("MovementAccountTo")
 
@@ -111,11 +116,12 @@ model Bucket {
   createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  periods       BucketPeriod[]
-  movements     Movement[]     @relation("MovementBucket")
-  movementsFrom Movement[]     @relation("MovementBucketFrom")
-  movementsTo   Movement[]     @relation("MovementBucketTo")
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  periods            BucketPeriod[]
+  paymentForAccounts Account[]      @relation("AccountPaymentBucket")
+  movements          Movement[]     @relation("MovementBucket")
+  movementsFrom      Movement[]     @relation("MovementBucketFrom")
+  movementsTo        Movement[]     @relation("MovementBucketTo")
 
   @@index([userId], map: "buckets_user_idx")
   @@map("buckets")

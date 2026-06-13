@@ -51,6 +51,22 @@ const createInput = z.discriminatedUnion("type", [
     occurredAt,
     description,
   }),
+  z.object({
+    type: z.literal("credit_expense"),
+    accountToId: z.string().uuid(), // la tarjeta
+    bucketId: z.string().uuid(), // categoría
+    amountTo: positiveMoneyString,
+    occurredAt,
+    description,
+  }),
+  z.object({
+    type: z.literal("credit_payment"),
+    accountFromId: z.string().uuid(), // cuenta real
+    accountToId: z.string().uuid(), // la tarjeta
+    amount: positiveMoneyString,
+    occurredAt,
+    description,
+  }),
 ]);
 
 export const movementRouter = router({
