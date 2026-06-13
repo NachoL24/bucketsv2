@@ -1,0 +1,193 @@
+"use client";
+
+import { useState } from "react";
+import { toast } from "sonner";
+
+import { api } from "@/trpc/react";
+import { formatCurrency, ACCOUNT_TYPE_LABELS } from "@/lib/format";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+
+type AccountType = "bank" | "wallet" | "cash" | "credit_card";
+type Currency = "ARS" | "USD";
+
+const selectClass =
+  "rounded-lg border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+
+export default function CuentasPage() {
+  const utils = api.useUtils();
+  const overview = api.overview.get.useQuery();
+
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [type, setType] = useState<AccountType>("bank");
+  const [currency, setCurrency] = useState<Currency>("ARS");
+
+  function resetForm() {
+    setName("");
+    setType("bank");
+    setCurrency("ARS");
+  }
+
+  const onDone = async () => {
+    await utils.overview.get.invalidate();
+    setOpen(false);
+    resetForm();
+    toast.success("Cuenta creada");
+  };
+  const onError = (e: { message: string }) => toast.error(e.message);
+
+  const createAccount = api.account.create.useMutation({ onSuccess: onDone, onError });
+  const createCard = api.account.createCreditCard.useMutation({ onSuccess: onDone, onError });
+  const archive = api.account.archive.useMutation({
+    onSuccess: async () => {
+      await utils.overview.get.invalidate();
+      toast.success("Cuenta archivada");
+    },
+    onError,
+  });
+
+  const submitting = createAccount.isPending || createCard.isPending;
+
+  function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!name.trim()) return;
+    if (type === "credit_card") {
+      createCard.mutate({ name: name.trim(), currency });
+    } else {
+      createAccount.mutate({ name: name.trim(), type, currency });
+    }
+  }
+
+  const accounts = overview.data?.accounts ?? [];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-semibold">Cuentas</h1>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger render={<Button>Nueva cuenta</Button>} />
+          <DialogContent>
+            <form onSubmit={onSubmit} className="flex flex-col gap-4">
+              <DialogHeader>
+                <DialogTitle>Nueva cuenta</DialogTitle>
+                <DialogDescription>
+                  Un lugar donde vive tu plata. La moneda no se cambia después.
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="name">Nombre</Label>
+                <Input
+                  id="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Galicia, MP, Efectivo, Visa..."
+                  autoFocus
+                />
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="type">Tipo</Label>
+                <select
+                  id="type"
+                  className={selectClass}
+                  value={type}
+                  onChange={(e) => setType(e.target.value as AccountType)}
+                >
+                  {(["bank", "wallet", "cash", "credit_card"] as const).map((t) => (
+                    <option key={t} value={t}>
+                      {ACCOUNT_TYPE_LABELS[t]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="currency">Moneda</Label>
+                <select
+                  id="currency"
+                  className={selectClass}
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value as Currency)}
+                >
+                  <option value="ARS">ARS</option>
+                  <option value="USD">USD</option>
+                </select>
+              </div>
+
+              {type === "credit_card" && (
+                <p className="text-sm text-muted-foreground">
+                  Se va a crear automáticamente su bucket de pago.
+                </p>
+              )}
+
+              <DialogFooter>
+                <Button type="submit" disabled={submitting}>
+                  {submitting ? "Creando..." : "Crear"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {overview.isLoading && (
+        <p className="text-sm text-muted-foreground">Cargando...</p>
+      )}
+
+      {!overview.isLoading && accounts.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          Todavía no tenés cuentas. Creá la primera.
+        </p>
+      )}
+
+      <div className="flex flex-col gap-2">
+        {accounts.map((a) => {
+          const isCard = a.type === "credit_card";
+          return (
+            <Card key={a.id}>
+              <CardContent className="flex items-center justify-between py-4">
+                <div>
+                  <p className="font-medium">{a.name}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {ACCOUNT_TYPE_LABELS[a.type]} · {a.currency}
+                  </p>
+                </div>
+                <div className="flex items-center gap-4">
+                  <div className="text-right">
+                    <p className="font-medium tabular-nums">
+                      {formatCurrency(a.balance, a.currency)}
+                    </p>
+                    {isCard && (
+                      <p className="text-xs text-muted-foreground">deuda</p>
+                    )}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={archive.isPending}
+                    onClick={() => archive.mutate({ id: a.id })}
+                  >
+                    Archivar
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
