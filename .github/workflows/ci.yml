@@ -54,15 +54,6 @@ jobs:
 
       - name: Unit tests
         run: npm run test:run
-
-  deploy:
-    needs: ci
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: superfly/flyctl-actions/setup-flyctl@master
-      - name: Deploy to Fly (migraciones via release_command de fly.toml)
-        run: flyctl deploy --remote-only
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+  # Nota: el deploy a prod (Fly) está diferido. Cuando se retome, re-agregar acá
+  # un job `deploy` con FLY_API_TOKEN + `flyctl deploy`. El deploy de staging vive
+  # en deploy-staging.yml (push a la branch `staging`).
