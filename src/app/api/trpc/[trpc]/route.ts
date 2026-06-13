@@ -1,5 +1,6 @@
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 
+import { auth } from "@/server/auth";
 import { createTRPCContext } from "@/server/trpc/context";
 import { appRouter } from "@/server/trpc/router";
 
@@ -8,7 +9,8 @@ function handler(req: Request) {
     endpoint: "/api/trpc",
     req,
     router: appRouter,
-    createContext: () => createTRPCContext(),
+    // auth() lee la cookie de sesión vía next/headers (hay request scope acá).
+    createContext: async () => createTRPCContext({ session: await auth() }),
   });
 }
 

@@ -6,7 +6,8 @@ import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
 
 async function caller() {
-  const ctx = await createTRPCContext();
+  // signup es público: no necesita sesión.
+  const ctx = await createTRPCContext({ session: null });
   return appRouter.createCaller(ctx);
 }
 
