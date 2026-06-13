@@ -4,6 +4,7 @@ import { TRPCError } from "@trpc/server";
 import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
+import { resetDb } from "@/test/reset-db";
 
 async function caller() {
   // signup es público: no necesita sesión.
@@ -13,8 +14,8 @@ async function caller() {
 
 describe("user.signup", () => {
   beforeEach(async () => {
-    // DB de test aislada (buckets_test): limpiamos antes de cada caso.
-    await db.user.deleteMany();
+    // DB de test aislada (buckets_test): limpiamos en orden de FK antes de cada caso.
+    await resetDb();
   });
 
   it("crea un usuario con la password hasheada (nunca en texto plano)", async () => {

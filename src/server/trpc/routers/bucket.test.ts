@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
+import { resetDb } from "@/test/reset-db";
 
 async function authedCaller(userId: string) {
   const ctx = await createTRPCContext({
@@ -15,8 +16,7 @@ let userId: string;
 let otherUserId: string;
 
 beforeEach(async () => {
-  await db.bucket.deleteMany();
-  await db.user.deleteMany();
+  await resetDb();
   const u = await db.user.create({
     data: { email: "nacho@buckets.app", passwordHash: "x" },
   });

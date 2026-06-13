@@ -40,6 +40,16 @@ enum RolloverMode {
   reset
 }
 
+enum MovementType {
+  income
+  expense
+  transfer
+  exchange
+  bucket_transfer
+  credit_expense
+  credit_payment
+}
+
 model User {
   id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email            String           @unique
@@ -51,8 +61,9 @@ model User {
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
-  accounts Account[]
-  buckets  Bucket[]
+  accounts  Account[]
+  buckets   Bucket[]
+  movements Movement[]
 
   @@map("users")
 }
@@ -71,7 +82,9 @@ model Account {
   createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz
   updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  movementsFrom Movement[] @relation("MovementAccountFrom")
+  movementsTo   Movement[] @relation("MovementAccountTo")
 
   @@index([userId], map: "accounts_user_idx")
   @@map("accounts")
@@ -98,8 +111,11 @@ model Bucket {
   createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
-  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  periods BucketPeriod[]
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  periods       BucketPeriod[]
+  movements     Movement[]     @relation("MovementBucket")
+  movementsFrom Movement[]     @relation("MovementBucketFrom")
+  movementsTo   Movement[]     @relation("MovementBucketTo")
 
   @@index([userId], map: "buckets_user_idx")
   @@map("buckets")
@@ -119,4 +135,48 @@ model BucketPeriod {
 
   @@unique([bucketId, periodStart])
   @@map("bucket_periods")
+}
+
+// Tabla central tipo ledger (§2.5). Cada movimiento tiene una o dos patas de
+// cuenta y opcionalmente impacta uno o dos buckets. Las columnas son nullable
+// porque cada tipo usa un subconjunto; las invariantes se validan en la capa de
+// servicio (services/movements.ts). FKs RESTRICT: no se borra cuenta/bucket con
+// movimientos. recurrent_rule_id / reminder_id son de Hito 2 (acá no van).
+model Movement {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String       @map("user_id") @db.Uuid
+  type        MovementType
+  occurredAt  DateTime     @map("occurred_at") @db.Timestamptz
+  description String?
+
+  accountFromId String?   @map("account_from_id") @db.Uuid
+  accountToId   String?   @map("account_to_id") @db.Uuid
+  amountFrom    Decimal?  @map("amount_from") @db.Decimal(18, 4)
+  amountTo      Decimal?  @map("amount_to") @db.Decimal(18, 4)
+  currencyFrom  Currency? @map("currency_from")
+  currencyTo    Currency? @map("currency_to")
+  fxRate        Decimal?  @map("fx_rate") @db.Decimal(18, 8)
+
+  bucketId     String?  @map("bucket_id") @db.Uuid
+  bucketFromId String?  @map("bucket_from_id") @db.Uuid
+  bucketToId   String?  @map("bucket_to_id") @db.Uuid
+  bucketDelta  Decimal? @map("bucket_delta") @db.Decimal(18, 4)
+
+  source    String   @default("web")
+  notes     String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountFrom Account? @relation("MovementAccountFrom", fields: [accountFromId], references: [id], onDelete: Restrict)
+  accountTo   Account? @relation("MovementAccountTo", fields: [accountToId], references: [id], onDelete: Restrict)
+  bucket      Bucket?  @relation("MovementBucket", fields: [bucketId], references: [id], onDelete: Restrict)
+  bucketFrom  Bucket?  @relation("MovementBucketFrom", fields: [bucketFromId], references: [id], onDelete: Restrict)
+  bucketTo    Bucket?  @relation("MovementBucketTo", fields: [bucketToId], references: [id], onDelete: Restrict)
+
+  @@index([userId, occurredAt(sort: Desc)], map: "movements_user_occurred_idx")
+  @@index([accountFromId], map: "movements_account_from_idx")
+  @@index([accountToId], map: "movements_account_to_idx")
+  @@index([bucketId], map: "movements_bucket_idx")
+  @@map("movements")
 }

@@ -1,0 +1,94 @@
+import Decimal from "decimal.js";
+import type { PrismaClient } from "@prisma/client";
+
+import { money } from "@/lib/money";
+
+// Cálculo de balances DERIVADOS de los movimientos (§2.2). No se almacenan.
+// Para V1 (un solo usuario dogfooding) reducimos en TS; si se vuelve caro,
+// materializamos una vista en V1.1 (spec §2.2).
+
+// Pata mínima que necesitan los reducers. Los montos llegan como Prisma.Decimal
+// (objeto con toString), string o number — los normalizamos con money(String(v)).
+export interface MovementLeg {
+  type: string;
+  accountFromId: string | null;
+  accountToId: string | null;
+  amountFrom: { toString(): string } | string | number | null;
+  amountTo: { toString(): string } | string | number | null;
+  bucketId: string | null;
+  bucketFromId: string | null;
+  bucketToId: string | null;
+  bucketDelta: { toString(): string } | string | number | null;
+}
+
+function dec(v: MovementLeg["amountFrom"]): Decimal {
+  if (v === null || v === undefined) return new Decimal(0);
+  return money(String(v));
+}
+
+// Balance de una cuenta = lo que entra (accountTo, +amountTo) menos lo que sale
+// (accountFrom, -amountFrom). Cubre income/expense/transfer/exchange. Los tipos
+// de crédito (credit_payment invierte la pata accountTo) se suman en su slice.
+export function accountBalance(
+  movements: MovementLeg[],
+  accountId: string,
+): Decimal {
+  let bal = new Decimal(0);
+  for (const m of movements) {
+    if (m.accountFromId === accountId) bal = bal.minus(dec(m.amountFrom));
+    if (m.accountToId === accountId) bal = bal.plus(dec(m.amountTo));
+  }
+  return bal;
+}
+
+// Balance de un bucket = delta del bucket primario (income +, expense -) más lo
+// que entra por bucket_transfer (bucketTo) menos lo que sale (bucketFrom).
+// Los tipos de crédito se suman en su slice.
+export function bucketBalance(
+  movements: MovementLeg[],
+  bucketId: string,
+): Decimal {
+  let bal = new Decimal(0);
+  for (const m of movements) {
+    if (m.bucketId === bucketId) bal = bal.plus(dec(m.bucketDelta));
+    if (m.bucketToId === bucketId) bal = bal.plus(dec(m.bucketDelta));
+    if (m.bucketFromId === bucketId) bal = bal.minus(dec(m.bucketDelta));
+  }
+  return bal;
+}
+
+const LEG_SELECT = {
+  type: true,
+  accountFromId: true,
+  accountToId: true,
+  amountFrom: true,
+  amountTo: true,
+  bucketId: true,
+  bucketFromId: true,
+  bucketToId: true,
+  bucketDelta: true,
+} as const;
+
+export async function accountBalanceFor(
+  db: PrismaClient,
+  accountId: string,
+): Promise<Decimal> {
+  const movements = await db.movement.findMany({
+    where: { OR: [{ accountFromId: accountId }, { accountToId: accountId }] },
+    select: LEG_SELECT,
+  });
+  return accountBalance(movements, accountId);
+}
+
+export async function bucketBalanceFor(
+  db: PrismaClient,
+  bucketId: string,
+): Promise<Decimal> {
+  const movements = await db.movement.findMany({
+    where: {
+      OR: [{ bucketId }, { bucketFromId: bucketId }, { bucketToId: bucketId }],
+    },
+    select: LEG_SELECT,
+  });
+  return bucketBalance(movements, bucketId);
+}
