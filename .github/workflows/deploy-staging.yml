@@ -1,0 +1,77 @@
+name: Deploy to Staging
+
+# Push a `staging` -> CI buildea la imagen en la nube y la pushea a GHCR;
+# el runner self-hosted de la notebook la baja, migra Neon staging y reinicia.
+on:
+  push:
+    branches: [staging]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # GHCR exige el path en minúsculas; github.repository puede tener mayúsculas.
+      - name: Compute lowercase image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/buckets-staging" >> "$GITHUB_ENV"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:staging-${{ github.sha }}
+            ${{ env.IMAGE }}:staging-latest
+
+  deploy:
+    runs-on: [self-hosted, staging]
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute lowercase image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/buckets-staging" >> "$GITHUB_ENV"
+
+      - name: Copy staging env
+        run: cp /opt/buckets/staging.env .env.local
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Migra Neon (branch staging) ANTES de reiniciar. Si falla, no se hace el pull/restart.
+      - name: Run DB migrations
+        run: |
+          docker run --rm \
+            --env-file /opt/buckets/staging.env \
+            "${IMAGE}:staging-${{ github.sha }}" \
+            npx prisma migrate deploy
+
+      - name: Pull and restart
+        run: |
+          export IMAGE_TAG=staging-${{ github.sha }}
+          docker compose -f docker-compose.staging.yml pull
+          docker compose -f docker-compose.staging.yml up -d
+
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 10); do
+            curl -fsS http://localhost:3000/api/health && exit 0
+            sleep 3
+          done
+          echo "health check failed" && exit 1

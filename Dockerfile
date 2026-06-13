@@ -15,6 +15,10 @@ FROM base AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# Valores dummy SOLO para el build: PrismaClient se construye al importar el singleton
+# y NextAuth exige AUTH_SECRET. En runtime los pisa el env_file. No son secretos reales.
+ENV AUTH_SECRET="build-time-placeholder-not-used-at-runtime"
+ENV DATABASE_URL="postgresql://build:build@localhost:5432/build?schema=public"
 RUN npx prisma generate
 RUN npm run build
 
