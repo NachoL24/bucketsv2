@@ -75,7 +75,7 @@ export function bucketBalance(
   return bal;
 }
 
-const LEG_SELECT = {
+export const LEG_SELECT = {
   type: true,
   accountFromId: true,
   accountToId: true,
