@@ -58,12 +58,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # Migra Neon (branch staging) ANTES de reiniciar. Si falla, no se hace el pull/restart.
+      # En node:20-slim limpio (no la imagen standalone, que no trae el CLI completo de prisma):
+      # montamos solo prisma/ del checkout y npx baja el CLI con todas sus deps.
       - name: Run DB migrations
         run: |
           docker run --rm \
             --env-file /opt/buckets/staging.env \
-            "${IMAGE}:staging-${{ github.sha }}" \
-            node node_modules/prisma/build/index.js migrate deploy
+            -v "$PWD/prisma:/prisma" \
+            node:20-slim \
+            npx --yes prisma@6.19.3 migrate deploy --schema=/prisma/schema.prisma
 
       - name: Pull and restart
         run: |
