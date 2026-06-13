@@ -108,7 +108,13 @@ export default function MovimientosPage() {
   ) => (
     <div className="flex flex-col gap-2">
       <Label>{label}</Label>
-      <select className={selectClass} value={value} onChange={(e) => onChange(e.target.value)} required>
+      <select
+        aria-label={label}
+        className={selectClass}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        required
+      >
         <option value="" disabled>
           Elegí una cuenta
         </option>
@@ -130,7 +136,13 @@ export default function MovimientosPage() {
   ) => (
     <div className="flex flex-col gap-2">
       <Label>{label}</Label>
-      <select className={selectClass} value={value} onChange={(e) => onChange(e.target.value)} required={!optional}>
+      <select
+        aria-label={label}
+        className={selectClass}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        required={!optional}
+      >
         <option value="">{optional ? "Sin bucket" : "Elegí un bucket"}</option>
         {list.map((b) => (
           <option key={b.id} value={b.id}>
