@@ -29,6 +29,17 @@ enum AccountType {
   credit_card
 }
 
+enum BucketType {
+  monthly
+  goal
+  reserve
+}
+
+enum RolloverMode {
+  rollover
+  reset
+}
+
 model User {
   id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email            String           @unique
@@ -41,6 +52,7 @@ model User {
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
   accounts Account[]
+  buckets  Bucket[]
 
   @@map("users")
 }
@@ -63,4 +75,48 @@ model Account {
 
   @@index([userId], map: "accounts_user_idx")
   @@map("accounts")
+}
+
+// Un bucket = una asignación de propósito sobre la plata (§2.3).
+// monthly: presupuesto mensual (rollover/reset). goal: target OPCIONAL (con target =
+// barra de progreso; sin target = fondo abierto). reserve: pago puntual (alquiler,
+// y también respalda el pago de tarjeta — ese se autocrea en el slice de tarjeta).
+// CHECK bucket_type_fields se agrega como raw SQL en la migración (Prisma no lo expresa).
+model Bucket {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String       @map("user_id") @db.Uuid
+  name          String
+  type          BucketType
+  currency      Currency
+  monthlyBudget Decimal?     @map("monthly_budget") @db.Decimal(18, 4)
+  rollover      RolloverMode @default(rollover)
+  goalTarget    Decimal?     @map("goal_target") @db.Decimal(18, 4)
+  goalDeadline  DateTime?    @map("goal_deadline") @db.Date
+  icon          String?
+  color         String?
+  archivedAt    DateTime?    @map("archived_at") @db.Timestamptz
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  user    User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  periods BucketPeriod[]
+
+  @@index([userId], map: "buckets_user_idx")
+  @@map("buckets")
+}
+
+// Saldo mes-a-mes de buckets monthly (historial para rollover). El engine de
+// rotación es Hito 2; en Hito 1 la tabla existe pero no se puebla.
+model BucketPeriod {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bucketId    String    @map("bucket_id") @db.Uuid
+  periodStart DateTime  @map("period_start") @db.Date
+  allocated   Decimal   @db.Decimal(18, 4)
+  carriedIn   Decimal   @default(0) @map("carried_in") @db.Decimal(18, 4)
+  closedAt    DateTime? @map("closed_at") @db.Timestamptz
+
+  bucket Bucket @relation(fields: [bucketId], references: [id], onDelete: Cascade)
+
+  @@unique([bucketId, periodStart])
+  @@map("bucket_periods")
 }

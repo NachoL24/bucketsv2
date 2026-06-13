@@ -1,4 +1,5 @@
 import { accountRouter } from "./routers/account";
+import { bucketRouter } from "./routers/bucket";
 import { userRouter } from "./routers/user";
 import { router } from "./trpc";
 
@@ -6,6 +7,7 @@ import { router } from "./trpc";
 export const appRouter = router({
   user: userRouter,
   account: accountRouter,
+  bucket: bucketRouter,
 });
 
 export type AppRouter = typeof appRouter;
