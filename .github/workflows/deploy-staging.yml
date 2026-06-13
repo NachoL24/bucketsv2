@@ -38,6 +38,9 @@ jobs:
   deploy:
     runs-on: [self-hosted, staging]
     needs: build
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@v4
 
