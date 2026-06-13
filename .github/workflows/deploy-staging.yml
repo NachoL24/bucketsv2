@@ -63,7 +63,7 @@ jobs:
           docker run --rm \
             --env-file /opt/buckets/staging.env \
             "${IMAGE}:staging-${{ github.sha }}" \
-            npx prisma migrate deploy
+            node node_modules/prisma/build/index.js migrate deploy
 
       - name: Pull and restart
         run: |
