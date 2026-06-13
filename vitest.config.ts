@@ -6,6 +6,10 @@ export default defineConfig({
     globals: true,
     environment: "node",
     setupFiles: ["./vitest.setup.ts"],
+    // Los tests de integración comparten una sola DB (buckets_test) y hacen
+    // deleteMany global en beforeEach. Corremos los archivos en SERIE para que
+    // no se pisen entre sí (un archivo limpiando la tabla mientras otro escribe).
+    fileParallelism: false,
     // Solo tests unitarios/integración en src. Los E2E (.spec.ts en /e2e) los corre Playwright.
     include: ["src/**/*.test.{ts,tsx}"],
     // Los tests corren contra una DB de test AISLADA, nunca contra buckets_dev.

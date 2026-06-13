@@ -22,6 +22,13 @@ enum Currency {
   USD
 }
 
+enum AccountType {
+  bank
+  wallet
+  cash
+  credit_card
+}
+
 model User {
   id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email            String           @unique
@@ -33,5 +40,27 @@ model User {
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
+  accounts Account[]
+
   @@map("users")
+}
+
+// Una cuenta = un lugar donde vive plata. Moneda inmutable post-create (se valida
+// en la capa de servicio). Balance NO se almacena: se deriva de movements (§2.2).
+model Account {
+  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String      @map("user_id") @db.Uuid
+  name       String
+  type       AccountType
+  currency   Currency
+  // Agrupación futura de cuentas hermanas (ej: Visa ARS + Visa USD). Nullable en V1.
+  groupKey   String?     @map("group_key")
+  archivedAt DateTime?   @map("archived_at") @db.Timestamptz
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "accounts_user_idx")
+  @@map("accounts")
 }
