@@ -77,9 +77,22 @@ export const movementRouter = router({
     ),
 
   list: protectedProcedure.query(async ({ ctx }) => {
-    return ctx.db.movement.findMany({
+    const rows = await ctx.db.movement.findMany({
       where: { userId: ctx.session.user.id },
       orderBy: { occurredAt: "desc" },
+      take: 50,
     });
+    // DTO: montos y fecha como string (sin transformer, Decimal/Date se serializan
+    // a string igual; así el tipo del cliente coincide con el runtime).
+    return rows.map((m) => ({
+      id: m.id,
+      type: m.type,
+      occurredAt: m.occurredAt.toISOString(),
+      description: m.description,
+      amountFrom: m.amountFrom?.toString() ?? null,
+      amountTo: m.amountTo?.toString() ?? null,
+      currencyFrom: m.currencyFrom,
+      currencyTo: m.currencyTo,
+    }));
   }),
 });
