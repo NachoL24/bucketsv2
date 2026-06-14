@@ -42,7 +42,6 @@ test("flujo crítico: signup → cuenta → tarjeta → gasto con tarjeta → da
   await page.goto("/buckets");
   await page.getByRole("button", { name: "Nuevo bucket" }).click();
   await page.getByLabel("Nombre").fill("Salidas");
-  await page.getByLabel("Presupuesto mensual").fill("100000");
   await page.getByRole("button", { name: "Crear" }).click();
   await expect(page.getByText("Salidas")).toBeVisible();
 
