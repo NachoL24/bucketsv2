@@ -6,6 +6,11 @@ on:
   push:
     branches: [staging]
 
+# Node 20 quedó deprecado en los runners (forzado a Node 24 desde 2026-06-16).
+# Optamos explícitamente a Node 24 para todas las JS actions, sin depender de su versión.
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,7 +18,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       # GHCR exige el path en minúsculas; github.repository puede tener mayúsculas.
       - name: Compute lowercase image name
@@ -42,7 +47,7 @@ jobs:
       contents: read
       packages: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Compute lowercase image name
         run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/buckets-staging" >> "$GITHUB_ENV"
