@@ -17,7 +17,7 @@ const links = [
 export function DashboardNav() {
   const pathname = usePathname();
   return (
-    <nav className="flex items-center gap-1 border-b px-4 py-3">
+    <nav className="flex flex-wrap items-center gap-x-1 gap-y-2 border-b px-4 py-3">
       <span className="mr-4 font-semibold">Buckets</span>
       {links.map((l) => (
         <Link
