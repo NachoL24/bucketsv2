@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# Node 20 quedó deprecado en los runners (forzado a Node 24 desde 2026-06-16).
+# Optamos explícitamente a Node 24 para todas las JS actions, sin depender de su versión.
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 jobs:
   ci:
     runs-on: ubuntu-latest
@@ -31,9 +36,9 @@ jobs:
       DATABASE_DIRECT_URL: postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: "20"
           cache: "npm"
