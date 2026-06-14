@@ -42,6 +42,9 @@ export default function MovimientosPage() {
   const [amount, setAmount] = useState("");
   const [amountTo, setAmountTo] = useState("");
   const [description, setDescription] = useState("");
+  const [occurredDate, setOccurredDate] = useState(() =>
+    new Date().toLocaleDateString("en-CA"),
+  );
 
   const create = api.movement.create.useMutation({
     onSuccess: async () => {
@@ -57,6 +60,17 @@ export default function MovimientosPage() {
     onError: (e) => toast.error(e.message),
   });
 
+  const del = api.movement.delete.useMutation({
+    onSuccess: async () => {
+      await Promise.all([
+        utils.overview.get.invalidate(),
+        utils.movement.list.invalidate(),
+      ]);
+      toast.success("Movimiento borrado");
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
   const accounts = overview.data?.accounts ?? [];
   const buckets = overview.data?.buckets ?? [];
   const realAccounts = accounts.filter((a) => a.type !== "credit_card");
@@ -67,25 +81,29 @@ export default function MovimientosPage() {
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     const desc = description.trim() || undefined;
+    // Mediodía local para evitar corrimientos de día por timezone.
+    const occurredAt = occurredDate
+      ? new Date(`${occurredDate}T12:00:00`).toISOString()
+      : undefined;
     try {
       switch (type) {
         case "income":
-          create.mutate({ type, accountToId, amountTo: amount, description: desc });
+          create.mutate({ type, accountToId, amountTo: amount, occurredAt, description: desc });
           break;
         case "expense":
-          create.mutate({ type, accountFromId, amountFrom: amount, bucketId: bucketId || undefined, description: desc });
+          create.mutate({ type, accountFromId, amountFrom: amount, bucketId: bucketId || undefined, occurredAt, description: desc });
           break;
         case "transfer":
-          create.mutate({ type, accountFromId, accountToId, amount, description: desc });
+          create.mutate({ type, accountFromId, accountToId, amount, occurredAt, description: desc });
           break;
         case "exchange":
-          create.mutate({ type, accountFromId, accountToId, amountFrom: amount, amountTo, description: desc });
+          create.mutate({ type, accountFromId, accountToId, amountFrom: amount, amountTo, occurredAt, description: desc });
           break;
         case "credit_expense":
-          create.mutate({ type, accountToId, bucketId, amountTo: amount, description: desc });
+          create.mutate({ type, accountToId, bucketId, amountTo: amount, occurredAt, description: desc });
           break;
         case "credit_payment":
-          create.mutate({ type, accountFromId, accountToId, amount, description: desc });
+          create.mutate({ type, accountFromId, accountToId, amount, occurredAt, description: desc });
           break;
       }
     } catch {
@@ -174,6 +192,16 @@ export default function MovimientosPage() {
                 </select>
               </div>
 
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="fecha">Fecha</Label>
+                <Input
+                  id="fecha"
+                  type="date"
+                  value={occurredDate}
+                  onChange={(e) => setOccurredDate(e.target.value)}
+                />
+              </div>
+
               {(type === "expense" || type === "transfer" || type === "exchange") &&
                 accountSelect(accountFromId, setAccountFromId, realAccounts, "Cuenta origen")}
               {type === "credit_payment" &&
@@ -248,16 +276,26 @@ export default function MovimientosPage() {
               <CardContent className="flex items-center justify-between py-3">
                 <div>
                   <p className="text-sm font-medium">
-                    {MOVEMENT_TYPE_LABELS[m.type as MovementType]}
+                    {MOVEMENT_TYPE_LABELS[m.type as MovementType] ?? m.type}
                     {m.description ? ` · ${m.description}` : ""}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {new Date(m.occurredAt).toLocaleDateString("es-AR")}
                   </p>
                 </div>
-                {amt && cur && (
-                  <p className="text-sm tabular-nums">{formatCurrency(amt, cur)}</p>
-                )}
+                <div className="flex items-center gap-3">
+                  {amt && cur && (
+                    <p className="text-sm tabular-nums">{formatCurrency(amt, cur)}</p>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={del.isPending}
+                    onClick={() => del.mutate({ id: m.id })}
+                  >
+                    Borrar
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           );

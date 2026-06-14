@@ -33,6 +33,8 @@ export default function CuentasPage() {
   const [name, setName] = useState("");
   const [type, setType] = useState<AccountType>("bank");
   const [currency, setCurrency] = useState<Currency>("ARS");
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
 
   function resetForm() {
     setName("");
@@ -54,6 +56,14 @@ export default function CuentasPage() {
     onSuccess: async () => {
       await utils.overview.get.invalidate();
       toast.success("Cuenta archivada");
+    },
+    onError,
+  });
+  const rename = api.account.update.useMutation({
+    onSuccess: async () => {
+      await utils.overview.get.invalidate();
+      setEditId(null);
+      toast.success("Cuenta actualizada");
     },
     onError,
   });
@@ -175,6 +185,16 @@ export default function CuentasPage() {
                     )}
                   </div>
                   <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setEditId(a.id);
+                      setEditName(a.name);
+                    }}
+                  >
+                    Editar
+                  </Button>
+                  <Button
                     variant="ghost"
                     size="sm"
                     disabled={archive.isPending}
@@ -188,6 +208,46 @@ export default function CuentasPage() {
           );
         })}
       </div>
+
+      <Dialog
+        open={editId !== null}
+        onOpenChange={(o) => {
+          if (!o) setEditId(null);
+        }}
+      >
+        <DialogContent>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (editId && editName.trim()) {
+                rename.mutate({ id: editId, name: editName.trim() });
+              }
+            }}
+            className="flex flex-col gap-4"
+          >
+            <DialogHeader>
+              <DialogTitle>Renombrar cuenta</DialogTitle>
+              <DialogDescription>
+                Solo el nombre; la moneda y el tipo no se cambian.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="rename">Nombre</Label>
+              <Input
+                id="rename"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                autoFocus
+              />
+            </div>
+            <DialogFooter>
+              <Button type="submit" disabled={rename.isPending}>
+                Guardar
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
