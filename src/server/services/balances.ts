@@ -1,7 +1,7 @@
 import Decimal from "decimal.js";
 import type { PrismaClient } from "@prisma/client";
 
-import { money } from "@/lib/money";
+import { money, sum } from "@/lib/money";
 
 // Cálculo de balances DERIVADOS de los movimientos (§2.2). No se almacenan.
 // Para V1 (un solo usuario dogfooding) reducimos en TS; si se vuelve caro,
@@ -73,6 +73,28 @@ export function bucketBalance(
     if (m.bucketFromId === bucketId) bal = bal.minus(dec(m.bucketDelta));
   }
   return bal;
+}
+
+// Disponible de un sobre = lo asignado (Σ bucket_periods.allocated) + el efecto neto
+// de los movimientos sobre ese bucket (gasto −, transfer ±, crédito). El ingreso ya
+// no aporta a buckets (entra a "Para asignar").
+export function bucketAvailable(
+  movements: MovementLeg[],
+  bucketId: string,
+  allocatedTotal: { toString(): string } | string | number,
+): Decimal {
+  return money(String(allocatedTotal)).plus(bucketBalance(movements, bucketId));
+}
+
+// "Para asignar" de UNA moneda = plata real (cuentas bank/wallet/cash) menos lo ya
+// repartido en sobres. Derivado; el caller agrupa por moneda.
+export function toAssign(
+  realAccountBalances: Array<{ toString(): string } | string | number>,
+  bucketAvailables: Array<{ toString(): string } | string | number>,
+): Decimal {
+  return sum(realAccountBalances.map(String)).minus(
+    sum(bucketAvailables.map(String)),
+  );
 }
 
 export const LEG_SELECT = {

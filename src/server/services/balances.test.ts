@@ -1,6 +1,12 @@
 import { describe, it, expect } from "vitest";
 
-import { accountBalance, bucketBalance, type MovementLeg } from "./balances";
+import {
+  accountBalance,
+  bucketBalance,
+  bucketAvailable,
+  toAssign,
+  type MovementLeg,
+} from "./balances";
 
 const mk = (over: Partial<MovementLeg>): MovementLeg => ({
   type: "expense",
@@ -110,5 +116,31 @@ describe("balances con tipos de crédito", () => {
     expect(bucketBalance(movs, RESERVE).toString()).toBe(
       accountBalance(movs, CARD).toString(),
     );
+  });
+});
+
+describe("bucketAvailable", () => {
+  const B = "buc-1";
+  const movs = [
+    mk({ type: "expense", bucketId: B, bucketDelta: "-300" }),
+    mk({ type: "expense", bucketId: B, bucketDelta: "-50" }),
+  ];
+
+  it("disponible = asignado − gastado", () => {
+    expect(bucketAvailable(movs, B, "1000").toString()).toBe("650");
+  });
+
+  it("sin asignación, disponible = 0 − gastado", () => {
+    expect(bucketAvailable(movs, B, "0").toString()).toBe("-350");
+  });
+});
+
+describe("toAssign", () => {
+  it("Para asignar = Σ cuentas reales − Σ disponible de buckets", () => {
+    expect(toAssign(["1000", "500"], ["650", "200"]).toString()).toBe("650");
+  });
+
+  it("listas vacías = 0", () => {
+    expect(toAssign([], []).toString()).toBe("0");
   });
 });
