@@ -132,3 +132,22 @@ export async function bucketBalanceFor(
   });
   return bucketBalance(movements, bucketId);
 }
+
+// Disponible real de un bucket consultando la DB: Σ allocated (bucket_periods) +
+// efecto neto de los movimientos. Usado por fund/detail y tests.
+export async function bucketAvailableFor(
+  db: PrismaClient,
+  bucketId: string,
+): Promise<Decimal> {
+  const [periods, movements] = await Promise.all([
+    db.bucketPeriod.findMany({ where: { bucketId }, select: { allocated: true } }),
+    db.movement.findMany({
+      where: {
+        OR: [{ bucketId }, { bucketFromId: bucketId }, { bucketToId: bucketId }],
+      },
+      select: LEG_SELECT,
+    }),
+  ]);
+  const allocatedTotal = sum(periods.map((p) => p.allocated.toString()));
+  return allocatedTotal.plus(bucketBalance(movements, bucketId));
+}

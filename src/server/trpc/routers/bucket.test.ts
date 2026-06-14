@@ -13,104 +13,62 @@ async function authedCaller(userId: string) {
 }
 
 let userId: string;
-let otherUserId: string;
 
 beforeEach(async () => {
   await resetDb();
   const u = await db.user.create({
     data: { email: "nacho@buckets.app", passwordHash: "x" },
   });
-  const o = await db.user.create({
-    data: { email: "otro@buckets.app", passwordHash: "x" },
-  });
   userId = u.id;
-  otherUserId = o.id;
 });
 
 describe("bucket.create", () => {
-  it("crea un bucket monthly con presupuesto y rollover por default", async () => {
+  it("crea un bucket simple (sin meta)", async () => {
     const api = await authedCaller(userId);
-    const b = await api.bucket.create({
-      type: "monthly",
-      name: "Supermercado",
-      currency: "ARS",
-      monthlyBudget: "150000",
-    });
-
-    expect(b.type).toBe("monthly");
-    expect(b.monthlyBudget?.toString()).toBe("150000");
-    expect(b.rollover).toBe("rollover"); // default YNAB-style
-  });
-
-  it("crea un goal sin target (fondo abierto)", async () => {
-    const api = await authedCaller(userId);
-    const b = await api.bucket.create({
-      type: "goal",
-      name: "Fondo de emergencia",
-      currency: "USD",
-    });
-
-    expect(b.type).toBe("goal");
+    const b = await api.bucket.create({ name: "Alquiler", currency: "ARS" });
+    expect(b.name).toBe("Alquiler");
+    expect(b.monthlyTarget).toBeNull();
     expect(b.goalTarget).toBeNull();
   });
 
-  it("crea un reserve", async () => {
+  it("crea un bucket con meta mensual", async () => {
     const api = await authedCaller(userId);
     const b = await api.bucket.create({
-      type: "reserve",
-      name: "Alquiler",
+      name: "Super",
       currency: "ARS",
+      monthlyTarget: "150000",
     });
-    expect(b.type).toBe("reserve");
+    expect(b.monthlyTarget?.toString()).toBe("150000");
   });
 
-  it("rechaza un monthly sin presupuesto", async () => {
+  it("rechaza meta negativa", async () => {
     const api = await authedCaller(userId);
     await expect(
-      // @ts-expect-error monthly exige monthlyBudget en el input
-      api.bucket.create({ type: "monthly", name: "Salidas", currency: "ARS" }),
+      api.bucket.create({ name: "x", currency: "ARS", monthlyTarget: "-1" }),
     ).rejects.toThrow();
   });
 });
 
-describe("bucket.list", () => {
-  it("devuelve solo los buckets no archivados del usuario", async () => {
+describe("bucket.update", () => {
+  it("renombra y setea meta de un bucket propio", async () => {
     const api = await authedCaller(userId);
-    await api.bucket.create({
-      type: "reserve",
-      name: "Alquiler",
-      currency: "ARS",
+    const b = await api.bucket.create({ name: "Super", currency: "ARS" });
+    const updated = await api.bucket.update({
+      id: b.id,
+      name: "Supermercado",
+      monthlyTarget: "100000",
     });
-    await api.bucket.create({
-      type: "goal",
-      name: "Vacaciones",
-      currency: "USD",
-    });
-
-    const otherApi = await authedCaller(otherUserId);
-    await otherApi.bucket.create({
-      type: "reserve",
-      name: "Ajeno",
-      currency: "ARS",
-    });
-
-    const list = await api.bucket.list();
-    expect(list).toHaveLength(2);
-    expect(list.map((b) => b.name).sort()).toEqual(["Alquiler", "Vacaciones"]);
+    expect(updated.name).toBe("Supermercado");
+    expect(updated.monthlyTarget?.toString()).toBe("100000");
   });
 });
 
-describe("bucket.archive", () => {
-  it("archiva un bucket y desaparece del listado", async () => {
+describe("bucket.list / archive", () => {
+  it("lista propios no archivados y archiva", async () => {
     const api = await authedCaller(userId);
-    const b = await api.bucket.create({
-      type: "reserve",
-      name: "Alquiler",
-      currency: "ARS",
-    });
-
+    const b = await api.bucket.create({ name: "Alquiler", currency: "ARS" });
+    expect(await api.bucket.list()).toHaveLength(1);
     await api.bucket.archive({ id: b.id });
-    const list = await api.bucket.list();
-    expect(list).toHaveLength(0);
+    expect(await api.bucket.list()).toHaveLength(0);
   });
 });

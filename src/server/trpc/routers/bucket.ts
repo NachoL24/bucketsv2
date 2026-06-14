@@ -1,75 +1,60 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
+import { money } from "@/lib/money";
 import { positiveMoneyString } from "@/lib/validators";
+import { currentPeriodStart } from "@/server/services/buckets";
+import { bucketHistory } from "@/server/services/bucket-history";
+import { bucketAvailableFor } from "@/server/services/balances";
 import { protectedProcedure, router } from "../trpc";
 
 const currency = z.enum(["ARS", "USD"]);
 
-// Input discriminado por tipo: monthly EXIGE presupuesto; goal tiene target
-// OPCIONAL (sin target = fondo abierto); reserve no lleva campos extra.
-const createInput = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("monthly"),
-    name: z.string().min(1),
-    currency,
-    monthlyBudget: positiveMoneyString,
-    rollover: z.enum(["rollover", "reset"]).default("rollover"),
-    icon: z.string().optional(),
-    color: z.string().optional(),
-  }),
-  z.object({
-    type: z.literal("goal"),
-    name: z.string().min(1),
-    currency,
-    goalTarget: positiveMoneyString.optional(),
-    goalDeadline: z.string().date().optional(),
-    icon: z.string().optional(),
-    color: z.string().optional(),
-  }),
-  z.object({
-    type: z.literal("reserve"),
-    name: z.string().min(1),
-    currency,
-    icon: z.string().optional(),
-    color: z.string().optional(),
-  }),
-]);
+// Atributos opcionales de un bucket: metas (solo nudge/progreso) + presentación.
+const meta = {
+  monthlyTarget: positiveMoneyString.optional(),
+  goalTarget: positiveMoneyString.optional(),
+  goalDeadline: z.string().date().optional(),
+  icon: z.string().optional(),
+  color: z.string().optional(),
+};
 
 export const bucketRouter = router({
   create: protectedProcedure
-    .input(createInput)
+    .input(z.object({ name: z.string().min(1), currency, ...meta }))
     .mutation(async ({ ctx, input }) => {
-      const base = {
-        userId: ctx.session.user.id,
-        name: input.name,
-        type: input.type,
-        currency: input.currency,
-        icon: input.icon,
-        color: input.color,
-      };
+      return ctx.db.bucket.create({
+        data: {
+          userId: ctx.session.user.id,
+          name: input.name,
+          currency: input.currency,
+          monthlyTarget: input.monthlyTarget,
+          goalTarget: input.goalTarget,
+          goalDeadline: input.goalDeadline ? new Date(input.goalDeadline) : null,
+          icon: input.icon,
+          color: input.color,
+        },
+      });
+    }),
 
-      if (input.type === "monthly") {
-        return ctx.db.bucket.create({
-          data: {
-            ...base,
-            monthlyBudget: input.monthlyBudget,
-            rollover: input.rollover,
-          },
-        });
+  update: protectedProcedure
+    .input(z.object({ id: z.string().uuid(), name: z.string().min(1).optional(), ...meta }))
+    .mutation(async ({ ctx, input }) => {
+      const res = await ctx.db.bucket.updateMany({
+        where: { id: input.id, userId: ctx.session.user.id },
+        data: {
+          name: input.name,
+          monthlyTarget: input.monthlyTarget,
+          goalTarget: input.goalTarget,
+          goalDeadline: input.goalDeadline ? new Date(input.goalDeadline) : undefined,
+          icon: input.icon,
+          color: input.color,
+        },
+      });
+      if (res.count === 0) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
       }
-      if (input.type === "goal") {
-        return ctx.db.bucket.create({
-          data: {
-            ...base,
-            goalTarget: input.goalTarget,
-            goalDeadline: input.goalDeadline
-              ? new Date(input.goalDeadline)
-              : null,
-          },
-        });
-      }
-      return ctx.db.bucket.create({ data: base }); // reserve
+      return ctx.db.bucket.findUniqueOrThrow({ where: { id: input.id } });
     }),
 
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -79,23 +64,113 @@ export const bucketRouter = router({
     });
   }),
 
-  update: protectedProcedure
-    .input(z.object({ id: z.string().uuid(), name: z.string().min(1) }))
+  // Fondear: suma al allocated del mes actual (upsert del período). NO es un movimiento.
+  fund: protectedProcedure
+    .input(z.object({ bucketId: z.string().uuid(), amount: positiveMoneyString }))
     .mutation(async ({ ctx, input }) => {
-      const res = await ctx.db.bucket.updateMany({
-        where: { id: input.id, userId: ctx.session.user.id },
-        data: { name: input.name },
+      const bucket = await ctx.db.bucket.findFirst({
+        where: { id: input.bucketId, userId: ctx.session.user.id, archivedAt: null },
       });
-      if (res.count === 0) {
+      if (!bucket) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
       }
-      return ctx.db.bucket.findUniqueOrThrow({ where: { id: input.id } });
+      const periodStart = currentPeriodStart();
+      const existing = await ctx.db.bucketPeriod.findUnique({
+        where: { bucketId_periodStart: { bucketId: bucket.id, periodStart } },
+      });
+      const next = money(existing?.allocated.toString() ?? "0").plus(money(input.amount)).toString();
+      await ctx.db.bucketPeriod.upsert({
+        where: { bucketId_periodStart: { bucketId: bucket.id, periodStart } },
+        create: { bucketId: bucket.id, periodStart, allocated: input.amount },
+        update: { allocated: next },
+      });
+      return { id: bucket.id };
+    }),
+
+  // Reasignar presupuesto entre buckets: ajusta el allocated del mes de ambos
+  // (origen −, destino +). No cambia "Para asignar". Acción de presupuesto, no movimiento.
+  reassign: protectedProcedure
+    .input(z.object({ fromId: z.string().uuid(), toId: z.string().uuid(), amount: positiveMoneyString }))
+    .mutation(async ({ ctx, input }) => {
+      if (input.fromId === input.toId) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Origen y destino no pueden ser el mismo bucket." });
+      }
+      const [from, to] = await Promise.all([
+        ctx.db.bucket.findFirst({ where: { id: input.fromId, userId: ctx.session.user.id, archivedAt: null } }),
+        ctx.db.bucket.findFirst({ where: { id: input.toId, userId: ctx.session.user.id, archivedAt: null } }),
+      ]);
+      if (!from || !to) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
+      }
+      if (from.currency !== to.currency) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Reasignar es entre buckets de la misma moneda." });
+      }
+      const periodStart = currentPeriodStart();
+      const amt = money(input.amount);
+      await ctx.db.$transaction(async (tx) => {
+        for (const [bucketId, signed] of [
+          [from.id, amt.neg()],
+          [to.id, amt],
+        ] as const) {
+          const existing = await tx.bucketPeriod.findUnique({
+            where: { bucketId_periodStart: { bucketId, periodStart } },
+          });
+          const next = money(existing?.allocated.toString() ?? "0").plus(signed).toString();
+          await tx.bucketPeriod.upsert({
+            where: { bucketId_periodStart: { bucketId, periodStart } },
+            create: { bucketId, periodStart, allocated: signed.toString() },
+            update: { allocated: next },
+          });
+        }
+      });
+      return { ok: true };
+    }),
+
+  detail: protectedProcedure
+    .input(z.object({ id: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      const bucket = await ctx.db.bucket.findFirst({
+        where: { id: input.id, userId: ctx.session.user.id },
+      });
+      if (!bucket) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
+      }
+      const [available, periods, movements, card] = await Promise.all([
+        bucketAvailableFor(ctx.db, bucket.id),
+        ctx.db.bucketPeriod.findMany({ where: { bucketId: bucket.id }, select: { periodStart: true, allocated: true } }),
+        ctx.db.movement.findMany({
+          where: { bucketId: bucket.id },
+          select: { type: true, bucketId: true, amountFrom: true, amountTo: true, occurredAt: true },
+        }),
+        ctx.db.account.findFirst({ where: { userId: ctx.session.user.id, paymentBucketId: bucket.id }, select: { id: true } }),
+      ]);
+      const history = bucketHistory(
+        periods.map((p) => ({ periodStart: p.periodStart.toISOString().slice(0, 10), allocated: p.allocated.toString() })),
+        movements.map((m) => ({
+          type: m.type,
+          bucketId: m.bucketId,
+          amountFrom: m.amountFrom?.toString() ?? null,
+          amountTo: m.amountTo?.toString() ?? null,
+          occurredAt: m.occurredAt.toISOString(),
+        })),
+        bucket.id,
+      );
+      return {
+        id: bucket.id,
+        name: bucket.name,
+        currency: bucket.currency,
+        monthlyTarget: bucket.monthlyTarget?.toString() ?? null,
+        goalTarget: bucket.goalTarget?.toString() ?? null,
+        available: available.toString(),
+        isPaymentBucket: card !== null,
+        history,
+      };
     }),
 
   archive: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
     .mutation(async ({ ctx, input }) => {
-      // Un bucket reserve de pago se archiva CON su tarjeta, no suelto (R6-B).
+      // Un bucket reserve de pago se archiva CON su tarjeta, no suelto.
       const card = await ctx.db.account.findFirst({
         where: { userId: ctx.session.user.id, paymentBucketId: input.id },
       });
