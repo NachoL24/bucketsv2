@@ -23,41 +23,36 @@ beforeEach(async () => {
 });
 
 describe("overview.get", () => {
-  it("devuelve cuentas y buckets con balances (string) y marca el bucket de pago", async () => {
+  it("devuelve disponible por bucket y Para asignar por moneda", async () => {
     const api = await authedCaller(userId);
     const bank = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
+    await api.movement.create({ type: "income", accountToId: bank.id, amountTo: "10000" });
+    const b = await api.bucket.create({ name: "Super", currency: "ARS", monthlyTarget: "100000" });
+    await api.bucket.fund({ bucketId: b.id, amount: "3000" });
+    await api.movement.create({
+      type: "expense",
+      accountFromId: bank.id,
+      amountFrom: "500",
+      bucketId: b.id,
+    });
+
+    const ov = await api.overview.get();
+    const bucketRow = ov.buckets.find((x) => x.id === b.id)!;
+    expect(bucketRow.available).toBe("2500"); // 3000 fondeado − 500 gastado
+    expect(bucketRow.monthlyTarget).toBe("100000");
+    // Para asignar ARS = real (10000 − 500 = 9500) − disponible buckets (2500) = 7000
+    expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("7000");
+  });
+
+  it("marca el bucket de pago de la tarjeta", async () => {
+    const api = await authedCaller(userId);
     const { account: card, paymentBucket } = await api.account.createCreditCard({
       name: "Visa",
       currency: "ARS",
     });
-    const cat = await api.bucket.create({
-      type: "monthly",
-      name: "Super",
-      currency: "ARS",
-      monthlyBudget: "100000",
-    });
-
-    await api.movement.create({ type: "income", accountToId: bank.id, amountTo: "5000" });
-    await api.movement.create({
-      type: "credit_expense",
-      accountToId: card.id,
-      bucketId: cat.id,
-      amountTo: "2000",
-    });
-
     const ov = await api.overview.get();
-
-    const bankRow = ov.accounts.find((a) => a.id === bank.id)!;
-    const cardRow = ov.accounts.find((a) => a.id === card.id)!;
-    expect(bankRow.balance).toBe("5000");
-    expect(cardRow.balance).toBe("2000"); // deuda
-
-    const catRow = ov.buckets.find((b) => b.id === cat.id)!;
-    const reserveRow = ov.buckets.find((b) => b.id === paymentBucket.id)!;
-    expect(catRow.balance).toBe("-2000");
-    expect(catRow.monthlyBudget).toBe("100000");
-    expect(catRow.isPaymentBucket).toBe(false);
-    expect(reserveRow.balance).toBe("2000");
-    expect(reserveRow.isPaymentBucket).toBe(true);
+    expect(ov.accounts.find((a) => a.id === card.id)!.type).toBe("credit_card");
+    const reserve = ov.buckets.find((b) => b.id === paymentBucket.id)!;
+    expect(reserve.isPaymentBucket).toBe(true);
   });
 });

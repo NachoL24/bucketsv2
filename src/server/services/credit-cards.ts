@@ -23,7 +23,6 @@ export async function createCreditCard(
       data: {
         userId,
         name: paymentBucketName,
-        type: "reserve",
         currency: input.currency,
       },
     });

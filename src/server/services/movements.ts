@@ -14,7 +14,6 @@ export type CreateMovementInput =
       type: "income";
       accountToId: string;
       amountTo: string;
-      bucketId?: string;
       occurredAt?: string;
       description?: string;
     }
@@ -120,18 +119,8 @@ export async function createMovement(
 
   switch (input.type) {
     case "income": {
+      // El ingreso entra a la cuenta y sube "Para asignar"; no se asigna a un bucket.
       const acc = await loadAccount(db, userId, input.accountToId);
-      let bucketId: string | undefined;
-      let bucketDelta: string | undefined;
-      if (input.bucketId) {
-        const bucket = await loadBucket(db, userId, input.bucketId);
-        if (bucket.currency !== acc.currency) {
-          badRequest("El bucket y la cuenta deben ser de la misma moneda.");
-        }
-        await assertNotPaymentBucket(db, userId, bucket.id);
-        bucketId = bucket.id;
-        bucketDelta = money(input.amountTo).toString(); // +
-      }
       return db.movement.create({
         data: {
           ...base,
@@ -139,8 +128,6 @@ export async function createMovement(
           accountToId: acc.id,
           amountTo: input.amountTo,
           currencyTo: acc.currency,
-          bucketId,
-          bucketDelta,
         },
       });
     }
@@ -255,9 +242,8 @@ export async function createMovement(
         badRequest("La tarjeta no tiene bucket de pago vinculado.");
       }
       const category = await loadBucket(db, userId, input.bucketId);
-      if (category.type === "reserve") {
-        badRequest("La categoría de un gasto con tarjeta no puede ser un bucket reserve.");
-      }
+      // La categoría no puede ser el bucket de pago de una tarjeta (lo mueve el flujo de crédito).
+      await assertNotPaymentBucket(db, userId, category.id);
       if (category.currency !== card.currency) {
         badRequest("La categoría y la tarjeta deben ser de la misma moneda.");
       }

@@ -30,10 +30,8 @@ describe("createCreditCard", () => {
       name: "Visa Galicia",
       currency: "ARS",
     });
-
     expect(account.type).toBe("credit_card");
     expect(account.paymentBucketId).toBe(paymentBucket.id);
-    expect(paymentBucket.type).toBe("reserve");
     expect(paymentBucket.name).toBe("Pago Visa Galicia");
     expect(paymentBucket.currency).toBe("ARS");
   });
@@ -46,12 +44,7 @@ describe("credit_expense", () => {
       name: "Visa",
       currency: "ARS",
     });
-    const cat = await api.bucket.create({
-      type: "monthly",
-      name: "Salidas",
-      currency: "ARS",
-      monthlyBudget: "100000",
-    });
+    const cat = await api.bucket.create({ name: "Salidas", currency: "ARS" });
 
     await api.movement.create({
       type: "credit_expense",
@@ -61,27 +54,21 @@ describe("credit_expense", () => {
     });
 
     expect((await accountBalanceFor(db, card.id)).toString()).toBe("5000"); // deuda
-    expect((await bucketBalanceFor(db, cat.id)).toString()).toBe("-5000"); // categoría
-    expect((await bucketBalanceFor(db, paymentBucket.id)).toString()).toBe("5000"); // reserve
+    expect((await bucketBalanceFor(db, cat.id)).toString()).toBe("-5000");
+    expect((await bucketBalanceFor(db, paymentBucket.id)).toString()).toBe("5000");
   });
 
-  it("rechaza una categoría de tipo reserve", async () => {
+  it("rechaza usar el bucket de pago como categoría", async () => {
     const api = await authedCaller(userId);
-    const { account: card } = await api.account.createCreditCard({
+    const { account: card, paymentBucket } = await api.account.createCreditCard({
       name: "Visa",
       currency: "ARS",
     });
-    const reserve = await api.bucket.create({
-      type: "reserve",
-      name: "Alquiler",
-      currency: "ARS",
-    });
-
     await expect(
       api.movement.create({
         type: "credit_expense",
         accountToId: card.id,
-        bucketId: reserve.id,
+        bucketId: paymentBucket.id,
         amountTo: "100",
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -95,12 +82,7 @@ describe("credit_payment", () => {
       name: "Visa",
       currency: "ARS",
     });
-    const cat = await api.bucket.create({
-      type: "monthly",
-      name: "Salidas",
-      currency: "ARS",
-      monthlyBudget: "100000",
-    });
+    const cat = await api.bucket.create({ name: "Salidas", currency: "ARS" });
     const bank = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
 
     await api.movement.create({
@@ -118,7 +100,7 @@ describe("credit_payment", () => {
 
     expect((await accountBalanceFor(db, bank.id)).toString()).toBe("-2000");
     expect((await accountBalanceFor(db, card.id)).toString()).toBe("3000"); // deuda
-    expect((await bucketBalanceFor(db, paymentBucket.id)).toString()).toBe("3000"); // reserve == deuda
+    expect((await bucketBalanceFor(db, paymentBucket.id)).toString()).toBe("3000");
   });
 
   it("rechaza pagar más de lo reservado", async () => {
@@ -127,12 +109,7 @@ describe("credit_payment", () => {
       name: "Visa",
       currency: "ARS",
     });
-    const cat = await api.bucket.create({
-      type: "monthly",
-      name: "Salidas",
-      currency: "ARS",
-      monthlyBudget: "100000",
-    });
+    const cat = await api.bucket.create({ name: "Salidas", currency: "ARS" });
     const bank = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
     await api.movement.create({
       type: "credit_expense",
@@ -159,12 +136,7 @@ describe("guards de tarjeta", () => {
       name: "Visa",
       currency: "ARS",
     });
-    const cat = await api.bucket.create({
-      type: "monthly",
-      name: "Salidas",
-      currency: "ARS",
-      monthlyBudget: "100000",
-    });
+    const cat = await api.bucket.create({ name: "Salidas", currency: "ARS" });
     const bank = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
     await api.movement.create({
       type: "credit_expense",
@@ -188,7 +160,7 @@ describe("guards de tarjeta", () => {
     });
   });
 
-  it("no permite mover plata manualmente al bucket reserve de pago", async () => {
+  it("no permite gastar manualmente contra el bucket reserve de pago", async () => {
     const api = await authedCaller(userId);
     const { paymentBucket } = await api.account.createCreditCard({
       name: "Visa",
@@ -198,9 +170,9 @@ describe("guards de tarjeta", () => {
 
     await expect(
       api.movement.create({
-        type: "income",
-        accountToId: bank.id,
-        amountTo: "100",
+        type: "expense",
+        accountFromId: bank.id,
+        amountFrom: "100",
         bucketId: paymentBucket.id,
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });

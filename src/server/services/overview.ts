@@ -1,13 +1,13 @@
 import type { PrismaClient } from "@prisma/client";
 
-import { accountBalance, bucketBalance, LEG_SELECT } from "./balances";
+import { sum } from "@/lib/money";
+import { accountBalance, bucketAvailable, toAssign, LEG_SELECT } from "./balances";
 
-// Vista consolidada para el dashboard y las pantallas de gestión. Devuelve DTOs
-// con los montos como STRING (no Prisma.Decimal): así el tipo del cliente coincide
-// con el runtime (sin transformer, Decimal se serializa a string igual). Calcula
-// todos los balances con UNA sola query de movimientos + reducers en memoria.
+// Vista consolidada para el dashboard y las pantallas de gestión. DTOs con montos
+// como STRING (no Prisma.Decimal): el tipo del cliente coincide con el runtime.
+// Calcula todo con UNA query de movimientos + una de períodos + reducers en memoria.
 export async function getOverview(db: PrismaClient, userId: string) {
-  const [accounts, buckets, movements] = await Promise.all([
+  const [accounts, buckets, movements, periods] = await Promise.all([
     db.account.findMany({
       where: { userId, archivedAt: null },
       orderBy: { createdAt: "asc" },
@@ -17,7 +17,18 @@ export async function getOverview(db: PrismaClient, userId: string) {
       orderBy: { createdAt: "asc" },
     }),
     db.movement.findMany({ where: { userId }, select: LEG_SELECT }),
+    db.bucketPeriod.findMany({
+      where: { bucket: { userId } },
+      select: { bucketId: true, allocated: true },
+    }),
   ]);
+
+  const allocByBucket = new Map<string, string[]>();
+  for (const p of periods) {
+    const arr = allocByBucket.get(p.bucketId) ?? [];
+    arr.push(p.allocated.toString());
+    allocByBucket.set(p.bucketId, arr);
+  }
 
   const paymentBucketIds = new Set(
     accounts
@@ -25,26 +36,47 @@ export async function getOverview(db: PrismaClient, userId: string) {
       .filter((id): id is string => id !== null),
   );
 
-  return {
-    accounts: accounts.map((a) => ({
-      id: a.id,
-      name: a.name,
-      type: a.type,
-      currency: a.currency,
-      groupKey: a.groupKey,
-      paymentBucketId: a.paymentBucketId,
-      balance: accountBalance(movements, a.id).toString(),
-    })),
-    buckets: buckets.map((b) => ({
+  const bucketDtos = buckets.map((b) => {
+    const allocatedTotal = sum(allocByBucket.get(b.id) ?? []).toString();
+    return {
       id: b.id,
       name: b.name,
-      type: b.type,
       currency: b.currency,
-      monthlyBudget: b.monthlyBudget?.toString() ?? null,
+      monthlyTarget: b.monthlyTarget?.toString() ?? null,
       goalTarget: b.goalTarget?.toString() ?? null,
-      balance: bucketBalance(movements, b.id).toString(),
-      // El bucket reserve de pago se muestra agrupado bajo su tarjeta (CEO 2026-06-07).
+      available: bucketAvailable(movements, b.id, allocatedTotal).toString(),
       isPaymentBucket: paymentBucketIds.has(b.id),
-    })),
-  };
+    };
+  });
+
+  const accountDtos = accounts.map((a) => ({
+    id: a.id,
+    name: a.name,
+    type: a.type,
+    currency: a.currency,
+    paymentBucketId: a.paymentBucketId,
+    balance: accountBalance(movements, a.id).toString(),
+  }));
+
+  const currencies = ["ARS", "USD"] as const;
+  const toAssignDtos = currencies
+    .filter(
+      (cur) =>
+        accountDtos.some((a) => a.currency === cur) ||
+        bucketDtos.some((b) => b.currency === cur),
+    )
+    .map((cur) => {
+      const realBalances = accountDtos
+        .filter((a) => a.type !== "credit_card" && a.currency === cur)
+        .map((a) => a.balance);
+      const bucketAvails = bucketDtos
+        .filter((b) => b.currency === cur)
+        .map((b) => b.available);
+      return {
+        currency: cur,
+        amount: toAssign(realBalances, bucketAvails).toString(),
+      };
+    });
+
+  return { accounts: accountDtos, buckets: bucketDtos, toAssign: toAssignDtos };
 }
