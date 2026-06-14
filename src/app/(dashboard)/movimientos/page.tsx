@@ -15,7 +15,6 @@ type MovementType =
   | "expense"
   | "transfer"
   | "exchange"
-  | "bucket_transfer"
   | "credit_expense"
   | "credit_payment";
 
@@ -24,7 +23,6 @@ const MOVEMENT_TYPE_LABELS: Record<MovementType, string> = {
   expense: "Gasto",
   transfer: "Transferencia",
   exchange: "Cambio de moneda",
-  bucket_transfer: "Mover entre buckets",
   credit_expense: "Gasto con tarjeta",
   credit_payment: "Pago de tarjeta",
 };
@@ -41,8 +39,6 @@ export default function MovimientosPage() {
   const [accountFromId, setAccountFromId] = useState("");
   const [accountToId, setAccountToId] = useState("");
   const [bucketId, setBucketId] = useState("");
-  const [bucketFromId, setBucketFromId] = useState("");
-  const [bucketToId, setBucketToId] = useState("");
   const [amount, setAmount] = useState("");
   const [amountTo, setAmountTo] = useState("");
   const [description, setDescription] = useState("");
@@ -66,7 +62,7 @@ export default function MovimientosPage() {
   const realAccounts = accounts.filter((a) => a.type !== "credit_card");
   const cardAccounts = accounts.filter((a) => a.type === "credit_card");
   const assignableBuckets = buckets.filter((b) => !b.isPaymentBucket);
-  const categoryBuckets = assignableBuckets.filter((b) => b.type !== "reserve");
+  const categoryBuckets = assignableBuckets;
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -74,7 +70,7 @@ export default function MovimientosPage() {
     try {
       switch (type) {
         case "income":
-          create.mutate({ type, accountToId, amountTo: amount, bucketId: bucketId || undefined, description: desc });
+          create.mutate({ type, accountToId, amountTo: amount, description: desc });
           break;
         case "expense":
           create.mutate({ type, accountFromId, amountFrom: amount, bucketId: bucketId || undefined, description: desc });
@@ -84,9 +80,6 @@ export default function MovimientosPage() {
           break;
         case "exchange":
           create.mutate({ type, accountFromId, accountToId, amountFrom: amount, amountTo, description: desc });
-          break;
-        case "bucket_transfer":
-          create.mutate({ type, bucketFromId, bucketToId, amount, description: desc });
           break;
         case "credit_expense":
           create.mutate({ type, accountToId, bucketId, amountTo: amount, description: desc });
@@ -191,14 +184,7 @@ export default function MovimientosPage() {
               {(type === "credit_expense" || type === "credit_payment") &&
                 accountSelect(accountToId, setAccountToId, cardAccounts, "Tarjeta")}
 
-              {type === "bucket_transfer" && (
-                <>
-                  {bucketSelect(bucketFromId, setBucketFromId, assignableBuckets, "Desde el bucket")}
-                  {bucketSelect(bucketToId, setBucketToId, assignableBuckets, "Hacia el bucket")}
-                </>
-              )}
-
-              {(type === "income" || type === "expense") &&
+              {type === "expense" &&
                 bucketSelect(bucketId, setBucketId, assignableBuckets, "Bucket (opcional)", true)}
               {type === "credit_expense" &&
                 bucketSelect(bucketId, setBucketId, categoryBuckets, "Categoría")}
