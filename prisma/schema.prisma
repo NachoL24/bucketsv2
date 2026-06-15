@@ -121,10 +121,14 @@ model BucketPeriod {
   bucketId    String   @map("bucket_id") @db.Uuid
   periodStart DateTime @map("period_start") @db.Date
   allocated   Decimal  @db.Decimal(18, 4)
+  // De qué pozo salió la plata (default: la moneda del sobre = firme).
+  sourceCurrency Currency @default(ARS) @map("source_currency")
+  // Cotización destino-por-origen para el estimado (solo cuando source ≠ moneda del sobre).
+  indicativeRate Decimal? @map("indicative_rate") @db.Decimal(18, 8)
 
   bucket Bucket @relation(fields: [bucketId], references: [id], onDelete: Cascade)
 
-  @@unique([bucketId, periodStart])
+  @@unique([bucketId, periodStart, sourceCurrency])
   @@map("bucket_periods")
 }
 

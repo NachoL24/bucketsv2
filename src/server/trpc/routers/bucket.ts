@@ -76,12 +76,12 @@ export const bucketRouter = router({
       }
       const periodStart = currentPeriodStart();
       const existing = await ctx.db.bucketPeriod.findUnique({
-        where: { bucketId_periodStart: { bucketId: bucket.id, periodStart } },
+        where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency: bucket.currency } },
       });
       const next = money(existing?.allocated.toString() ?? "0").plus(money(input.amount)).toString();
       await ctx.db.bucketPeriod.upsert({
-        where: { bucketId_periodStart: { bucketId: bucket.id, periodStart } },
-        create: { bucketId: bucket.id, periodStart, allocated: input.amount },
+        where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency: bucket.currency } },
+        create: { bucketId: bucket.id, periodStart, allocated: input.amount, sourceCurrency: bucket.currency },
         update: { allocated: next },
       });
       return { id: bucket.id };
@@ -108,17 +108,17 @@ export const bucketRouter = router({
       const periodStart = currentPeriodStart();
       const amt = money(input.amount);
       await ctx.db.$transaction(async (tx) => {
-        for (const [bucketId, signed] of [
-          [from.id, amt.neg()],
-          [to.id, amt],
+        for (const [bucketId, signed, sourceCurrency] of [
+          [from.id, amt.neg(), from.currency],
+          [to.id, amt, to.currency],
         ] as const) {
           const existing = await tx.bucketPeriod.findUnique({
-            where: { bucketId_periodStart: { bucketId, periodStart } },
+            where: { bucketId_periodStart_sourceCurrency: { bucketId, periodStart, sourceCurrency } },
           });
           const next = money(existing?.allocated.toString() ?? "0").plus(signed).toString();
           await tx.bucketPeriod.upsert({
-            where: { bucketId_periodStart: { bucketId, periodStart } },
-            create: { bucketId, periodStart, allocated: signed.toString() },
+            where: { bucketId_periodStart_sourceCurrency: { bucketId, periodStart, sourceCurrency } },
+            create: { bucketId, periodStart, allocated: signed.toString(), sourceCurrency },
             update: { allocated: next },
           });
         }
