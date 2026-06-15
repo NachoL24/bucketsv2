@@ -37,6 +37,7 @@ enum MovementType {
   bucket_transfer
   credit_expense
   credit_payment
+  adjustment
 }
 
 model User {
