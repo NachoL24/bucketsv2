@@ -45,7 +45,11 @@ export default function CuentasPage() {
   }
 
   const onDone = async () => {
-    await utils.overview.get.invalidate();
+    // El saldo inicial crea un movimiento adjustment → refrescar también el historial.
+    await Promise.all([
+      utils.overview.get.invalidate(),
+      utils.movement.list.invalidate(),
+    ]);
     setOpen(false);
     resetForm();
     toast.success("Cuenta creada");
@@ -56,7 +60,11 @@ export default function CuentasPage() {
   const createCard = api.account.createCreditCard.useMutation({ onSuccess: onDone, onError });
   const setBalance = api.account.setBalance.useMutation({
     onSuccess: async () => {
-      await utils.overview.get.invalidate();
+      // El ajuste es un movimiento adjustment → refrescar también el historial.
+      await Promise.all([
+        utils.overview.get.invalidate(),
+        utils.movement.list.invalidate(),
+      ]);
       setAdjustFor(null);
       setTarget("");
       toast.success("Saldo ajustado");
