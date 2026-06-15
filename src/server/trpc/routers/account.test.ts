@@ -169,3 +169,53 @@ describe("account.archive", () => {
     expect(list).toHaveLength(0);
   });
 });
+
+describe("account.setBalance", () => {
+  async function bankWith(api: Awaited<ReturnType<typeof authedCaller>>, amount: string) {
+    return api.account.create({
+      name: "Galicia",
+      type: "bank",
+      currency: "ARS",
+      initialBalance: amount,
+    });
+  }
+
+  it("sube el saldo al monto real (delta positivo)", async () => {
+    const api = await authedCaller(userId);
+    const acc = await bankWith(api, "1000");
+    await api.account.setBalance({ id: acc.id, targetBalance: "1500" });
+    expect((await accountBalanceFor(db, acc.id)).toString()).toBe("1500");
+  });
+
+  it("baja el saldo al monto real (delta negativo)", async () => {
+    const api = await authedCaller(userId);
+    const acc = await bankWith(api, "1000");
+    await api.account.setBalance({ id: acc.id, targetBalance: "700" });
+    expect((await accountBalanceFor(db, acc.id)).toString()).toBe("700");
+  });
+
+  it("rechaza si el saldo ya coincide", async () => {
+    const api = await authedCaller(userId);
+    const acc = await bankWith(api, "1000");
+    await expect(
+      api.account.setBalance({ id: acc.id, targetBalance: "1000" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("no permite ajustar la cuenta de otro usuario (NOT_FOUND)", async () => {
+    const api = await authedCaller(userId);
+    const acc = await bankWith(api, "1000");
+    const otherApi = await authedCaller(otherUserId);
+    await expect(
+      otherApi.account.setBalance({ id: acc.id, targetBalance: "5000" }),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("rechaza ajustar una tarjeta de crédito", async () => {
+    const api = await authedCaller(userId);
+    const { account: card } = await api.account.createCreditCard({ name: "Visa", currency: "ARS" });
+    await expect(
+      api.account.setBalance({ id: card.id, targetBalance: "5000" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
