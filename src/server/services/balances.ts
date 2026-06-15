@@ -97,6 +97,52 @@ export function toAssign(
   );
 }
 
+// Fila de un período de fondeo. El allocated viene en la moneda de origen
+// (sourceCurrency). El indicative_rate es la cotización a la moneda del sobre
+// (unidades del sobre por unidad de origen). Si source == moneda del sobre,
+// la fila es "firme" y se toma 1:1 sin importar el rate.
+export interface PeriodRow {
+  sourceCurrency: string;
+  allocated: { toString(): string } | string | number;
+  indicativeRate: { toString(): string } | string | number | null;
+}
+
+// Disponible de un sobre = Σ(allocated × cotización a la moneda del sobre) +
+// efecto de los movimientos. Las filas firmes (source = moneda del sobre) usan
+// rate 1; las reservas (source ≠ moneda) usan su indicative_rate (estimado).
+export function bucketAvailableFromPeriods(
+  bucketCurrency: string,
+  rows: PeriodRow[],
+  movementEffect: Decimal,
+): Decimal {
+  let alloc = new Decimal(0);
+  for (const r of rows) {
+    const amount = money(String(r.allocated));
+    if (r.sourceCurrency === bucketCurrency) {
+      alloc = alloc.plus(amount); // firme, 1:1
+    } else {
+      const rate = r.indicativeRate == null ? new Decimal(0) : money(String(r.indicativeRate));
+      alloc = alloc.plus(amount.times(rate)); // estimado
+    }
+  }
+  return alloc.plus(movementEffect);
+}
+
+// "Para asignar" por moneda = real(moneda) − Σ allocated cuyo source = esa moneda.
+// El allocated ya viene en su moneda de origen, así que para source = moneda está en
+// esa unidad y se puede descontar directamente.
+export function toAssignByCurrency(
+  realByCurrency: Array<{ currency: string; balance: { toString(): string } | string | number }>,
+  sourcedAllocations: Array<{ sourceCurrency: string; allocated: { toString(): string } | string | number }>,
+): Array<{ currency: string; amount: string }> {
+  return realByCurrency.map(({ currency, balance }) => {
+    const assigned = sourcedAllocations
+      .filter((a) => a.sourceCurrency === currency)
+      .reduce((acc, a) => acc.plus(money(String(a.allocated))), new Decimal(0));
+    return { currency, amount: money(String(balance)).minus(assigned).toString() };
+  });
+}
+
 export const LEG_SELECT = {
   type: true,
   accountFromId: true,

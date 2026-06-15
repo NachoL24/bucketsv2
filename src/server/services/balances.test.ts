@@ -1,12 +1,49 @@
 import { describe, it, expect } from "vitest";
+import Decimal from "decimal.js";
 
 import {
   accountBalance,
   bucketBalance,
   bucketAvailable,
   toAssign,
+  bucketAvailableFromPeriods,
+  toAssignByCurrency,
   type MovementLeg,
+  type PeriodRow,
 } from "./balances";
+
+const NO_MOVS = new Decimal(0);
+
+describe("bucketAvailableFromPeriods", () => {
+  it("firme: source = moneda del sobre, sin rate", () => {
+    const rows: PeriodRow[] = [{ sourceCurrency: "ARS", allocated: "500000", indicativeRate: null }];
+    expect(bucketAvailableFromPeriods("ARS", rows, NO_MOVS).toString()).toBe("500000");
+  });
+
+  it("estimado: reserva USD en sobre ARS usa indicative_rate", () => {
+    const rows: PeriodRow[] = [{ sourceCurrency: "USD", allocated: "415", indicativeRate: "1205" }];
+    expect(bucketAvailableFromPeriods("ARS", rows, NO_MOVS).toString()).toBe("500075");
+  });
+
+  it("mezcla firme + reserva", () => {
+    const rows: PeriodRow[] = [
+      { sourceCurrency: "ARS", allocated: "500000", indicativeRate: null },
+      { sourceCurrency: "USD", allocated: "15", indicativeRate: "1205" },
+    ];
+    expect(bucketAvailableFromPeriods("ARS", rows, NO_MOVS).toString()).toBe("518075");
+  });
+});
+
+describe("toAssignByCurrency", () => {
+  it("una reserva USD descuenta del pozo USD, no del ARS", () => {
+    const res = toAssignByCurrency(
+      [{ currency: "USD", balance: "2000" }, { currency: "ARS", balance: "0" }],
+      [{ sourceCurrency: "USD", allocated: "415" }],
+    );
+    expect(res.find((r) => r.currency === "USD")!.amount).toBe("1585");
+    expect(res.find((r) => r.currency === "ARS")!.amount).toBe("0");
+  });
+});
 
 const mk = (over: Partial<MovementLeg>): MovementLeg => ({
   type: "expense",
