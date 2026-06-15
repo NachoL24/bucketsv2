@@ -40,8 +40,23 @@ describe("overview.get", () => {
     const bucketRow = ov.buckets.find((x) => x.id === b.id)!;
     expect(bucketRow.available).toBe("2500"); // 3000 fondeado − 500 gastado
     expect(bucketRow.monthlyTarget).toBe("100000");
-    // Para asignar ARS = real (10000 − 500 = 9500) − disponible buckets (2500) = 7000
+    // Para asignar ARS = real (10000 − 500 = 9500) − disponible buckets (2500) = 7000.
+    // Gastar de un sobre NO cambia "Para asignar": el gasto baja real y disponible
+    // por igual (presupuesto por sobres).
     expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("7000");
+  });
+
+  it("reservar USD para un sobre ARS descuenta del pozo USD, no del ARS", async () => {
+    const api = await authedCaller(userId);
+    const usd = await api.account.create({ name: "Walbit", type: "wallet", currency: "USD", initialBalance: "2000" });
+    await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
+    const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
+    await api.bucket.fund({ bucketId: comida.id, amount: "415", sourceCurrency: "USD", indicativeRate: "1205" });
+
+    const ov = await api.overview.get();
+    expect(ov.toAssign.find((t) => t.currency === "USD")!.amount).toBe("1585");
+    expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("0");
+    expect(ov.buckets.find((b) => b.id === comida.id)!.available).toBe("500075");
   });
 
   it("marca el bucket de pago de la tarjeta", async () => {

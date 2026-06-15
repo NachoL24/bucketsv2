@@ -128,18 +128,23 @@ export function bucketAvailableFromPeriods(
   return alloc.plus(movementEffect);
 }
 
-// "Para asignar" por moneda = real(moneda) − Σ allocated cuyo source = esa moneda.
-// El allocated ya viene en su moneda de origen, así que para source = moneda está en
-// esa unidad y se puede descontar directamente.
+// "Para asignar" por moneda = real(moneda) − Σ allocated cuyo source = esa moneda
+// − Σ efecto de movimientos sobre los sobres de esa moneda. El allocated ya viene en
+// su moneda de origen. El término del efecto evita que gastar de un sobre mueva el
+// "Para asignar" (el gasto baja real y disponible por igual).
 export function toAssignByCurrency(
   realByCurrency: Array<{ currency: string; balance: { toString(): string } | string | number }>,
   sourcedAllocations: Array<{ sourceCurrency: string; allocated: { toString(): string } | string | number }>,
+  bucketEffects: Array<{ currency: string; effect: { toString(): string } | string | number }> = [],
 ): Array<{ currency: string; amount: string }> {
   return realByCurrency.map(({ currency, balance }) => {
     const assigned = sourcedAllocations
       .filter((a) => a.sourceCurrency === currency)
       .reduce((acc, a) => acc.plus(money(String(a.allocated))), new Decimal(0));
-    return { currency, amount: money(String(balance)).minus(assigned).toString() };
+    const effect = bucketEffects
+      .filter((e) => e.currency === currency)
+      .reduce((acc, e) => acc.plus(money(String(e.effect))), new Decimal(0));
+    return { currency, amount: money(String(balance)).minus(assigned).minus(effect).toString() };
   });
 }
 
@@ -179,21 +184,27 @@ export async function bucketBalanceFor(
   return bucketBalance(movements, bucketId);
 }
 
-// Disponible real de un bucket consultando la DB: Σ allocated (bucket_periods) +
-// efecto neto de los movimientos. Usado por fund/detail y tests.
+// Disponible real de un bucket consultando la DB: considera moneda de origen y
+// cotización indicativa para reservas cross-moneda. Usado por fund/detail y tests.
 export async function bucketAvailableFor(
   db: PrismaClient,
   bucketId: string,
 ): Promise<Decimal> {
-  const [periods, movements] = await Promise.all([
-    db.bucketPeriod.findMany({ where: { bucketId }, select: { allocated: true } }),
+  const [bucket, periods, movements] = await Promise.all([
+    db.bucket.findUniqueOrThrow({ where: { id: bucketId }, select: { currency: true } }),
+    db.bucketPeriod.findMany({
+      where: { bucketId },
+      select: { allocated: true, sourceCurrency: true, indicativeRate: true },
+    }),
     db.movement.findMany({
-      where: {
-        OR: [{ bucketId }, { bucketFromId: bucketId }, { bucketToId: bucketId }],
-      },
+      where: { OR: [{ bucketId }, { bucketFromId: bucketId }, { bucketToId: bucketId }] },
       select: LEG_SELECT,
     }),
   ]);
-  const allocatedTotal = sum(periods.map((p) => p.allocated.toString()));
-  return allocatedTotal.plus(bucketBalance(movements, bucketId));
+  const rows: PeriodRow[] = periods.map((p) => ({
+    sourceCurrency: p.sourceCurrency,
+    allocated: p.allocated.toString(),
+    indicativeRate: p.indicativeRate?.toString() ?? null,
+  }));
+  return bucketAvailableFromPeriods(bucket.currency, rows, bucketBalance(movements, bucketId));
 }
