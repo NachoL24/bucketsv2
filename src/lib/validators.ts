@@ -22,3 +22,9 @@ export const positiveMoneyString = moneyString.refine(
   (s) => money(s).gt(0),
   "El monto debe ser mayor a 0",
 );
+
+/** Monto mayor o igual a 0 (≥ 0). Para saldos iniciales / reales. */
+export const nonNegativeMoneyString = moneyString.refine(
+  (s) => money(s).gte(0),
+  "El monto no puede ser negativo",
+);

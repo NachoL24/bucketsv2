@@ -1,9 +1,11 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
-import { formatMoney } from "@/lib/money";
+import { formatMoney, money } from "@/lib/money";
+import { nonNegativeMoneyString } from "@/lib/validators";
 import { accountBalanceFor } from "@/server/services/balances";
 import { createCreditCard } from "@/server/services/credit-cards";
+import { adjustmentMovementData, createMovement } from "@/server/services/movements";
 import { protectedProcedure, router } from "../trpc";
 
 // Path genérico de creación: bank/wallet/cash. La tarjeta de crédito tiene su
@@ -13,20 +15,31 @@ const createInput = z.object({
   type: z.enum(["bank", "wallet", "cash"]),
   currency: z.enum(["ARS", "USD"]),
   groupKey: z.string().min(1).optional(),
+  initialBalance: nonNegativeMoneyString.optional(),
 });
 
 export const accountRouter = router({
   create: protectedProcedure
     .input(createInput)
     .mutation(async ({ ctx, input }) => {
-      return ctx.db.account.create({
-        data: {
-          userId: ctx.session.user.id,
-          name: input.name,
-          type: input.type,
-          currency: input.currency,
-          groupKey: input.groupKey,
-        },
+      return ctx.db.$transaction(async (tx) => {
+        const account = await tx.account.create({
+          data: {
+            userId: ctx.session.user.id,
+            name: input.name,
+            type: input.type,
+            currency: input.currency,
+            groupKey: input.groupKey,
+          },
+        });
+        // Saldo inicial = primer adjustment (cae en "Para asignar"). Mismo helper
+        // que la reconciliación → única fuente de verdad del signo→pata.
+        if (input.initialBalance && money(input.initialBalance).gt(0)) {
+          await tx.movement.create({
+            data: adjustmentMovementData(account, input.initialBalance, new Date()),
+          });
+        }
+        return account;
       });
     }),
 
@@ -105,5 +118,40 @@ export const accountRouter = router({
         data: { archivedAt: new Date() },
       });
       return { id: input.id };
+    }),
+
+  // Puesta a punto: el usuario ingresa el saldo REAL absoluto; la app calcula el
+  // delta contra el saldo derivado y lo registra como un adjustment. Solo cuentas
+  // reales. El delta cae en "Para asignar".
+  // targetBalance es ≥ 0 a propósito: en V1 las cuentas reales no modelan
+  // sobregiro (overdraft). Si más adelante hace falta, se relaja el validador.
+  setBalance: protectedProcedure
+    .input(z.object({ id: z.string().uuid(), targetBalance: nonNegativeMoneyString }))
+    .mutation(async ({ ctx, input }) => {
+      const acc = await ctx.db.account.findFirst({
+        where: { id: input.id, userId: ctx.session.user.id, archivedAt: null },
+      });
+      if (!acc) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Cuenta no encontrada." });
+      }
+      if (acc.type === "credit_card") {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "El ajuste de saldo es solo para cuentas reales (no tarjetas).",
+        });
+      }
+      const current = await accountBalanceFor(ctx.db, acc.id);
+      const delta = money(input.targetBalance).minus(current);
+      if (delta.isZero()) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "El saldo ya coincide con la realidad.",
+        });
+      }
+      return createMovement(ctx.db, ctx.session.user.id, {
+        type: "adjustment",
+        accountId: acc.id,
+        delta: delta.toString(),
+      });
     }),
 });
