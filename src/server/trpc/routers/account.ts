@@ -1,9 +1,11 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
-import { formatMoney } from "@/lib/money";
+import { formatMoney, money } from "@/lib/money";
+import { nonNegativeMoneyString } from "@/lib/validators";
 import { accountBalanceFor } from "@/server/services/balances";
 import { createCreditCard } from "@/server/services/credit-cards";
+import { adjustmentMovementData } from "@/server/services/movements";
 import { protectedProcedure, router } from "../trpc";
 
 // Path genérico de creación: bank/wallet/cash. La tarjeta de crédito tiene su
@@ -13,20 +15,31 @@ const createInput = z.object({
   type: z.enum(["bank", "wallet", "cash"]),
   currency: z.enum(["ARS", "USD"]),
   groupKey: z.string().min(1).optional(),
+  initialBalance: nonNegativeMoneyString.optional(),
 });
 
 export const accountRouter = router({
   create: protectedProcedure
     .input(createInput)
     .mutation(async ({ ctx, input }) => {
-      return ctx.db.account.create({
-        data: {
-          userId: ctx.session.user.id,
-          name: input.name,
-          type: input.type,
-          currency: input.currency,
-          groupKey: input.groupKey,
-        },
+      return ctx.db.$transaction(async (tx) => {
+        const account = await tx.account.create({
+          data: {
+            userId: ctx.session.user.id,
+            name: input.name,
+            type: input.type,
+            currency: input.currency,
+            groupKey: input.groupKey,
+          },
+        });
+        // Saldo inicial = primer adjustment (cae en "Para asignar"). Mismo helper
+        // que la reconciliación → única fuente de verdad del signo→pata.
+        if (input.initialBalance && money(input.initialBalance).gt(0)) {
+          await tx.movement.create({
+            data: adjustmentMovementData(account, input.initialBalance, new Date()),
+          });
+        }
+        return account;
       });
     }),
 
