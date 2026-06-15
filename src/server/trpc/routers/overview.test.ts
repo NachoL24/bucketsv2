@@ -48,7 +48,7 @@ describe("overview.get", () => {
 
   it("reservar USD para un sobre ARS descuenta del pozo USD, no del ARS", async () => {
     const api = await authedCaller(userId);
-    const usd = await api.account.create({ name: "Walbit", type: "wallet", currency: "USD", initialBalance: "2000" });
+    await api.account.create({ name: "Walbit", type: "wallet", currency: "USD", initialBalance: "2000" });
     await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
     const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
     await api.bucket.fund({ bucketId: comida.id, amount: "415", sourceCurrency: "USD", indicativeRate: "1205" });
