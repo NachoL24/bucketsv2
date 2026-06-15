@@ -69,6 +69,10 @@ export default function BucketsPage() {
 
   const buckets = overview.data?.buckets ?? [];
   const toAssign = overview.data?.toAssign ?? [];
+  const accounts = overview.data?.accounts ?? [];
+
+  // Multi-currency: el usuario tiene cuentas en más de una moneda
+  const isMultiCurrency = new Set(accounts.map((a) => a.currency)).size > 1;
 
   return (
     <div className="flex flex-col gap-4">
@@ -205,9 +209,14 @@ export default function BucketsPage() {
                       : ""}
                   </p>
                 </div>
-                <p className="font-medium tabular-nums">
-                  {formatCurrency(b.available, b.currency)}
-                </p>
+                <div className="text-right">
+                  <p className="font-medium tabular-nums">
+                    {formatCurrency(b.available, b.currency)}
+                  </p>
+                  {isMultiCurrency && (
+                    <p className="text-xs text-muted-foreground">estimado</p>
+                  )}
+                </div>
               </CardContent>
             </Card>
           </Link>

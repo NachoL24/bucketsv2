@@ -21,16 +21,35 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 
+const selectClass =
+  "rounded-lg border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+
 export default function BucketDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const utils = api.useUtils();
   const detail = api.bucket.detail.useQuery({ id });
+  const overview = api.overview.get.useQuery();
 
   const [amount, setAmount] = useState("");
+
+  // Editar
   const [editOpen, setEditOpen] = useState(false);
   const [name, setName] = useState("");
   const [monthlyTarget, setMonthlyTarget] = useState("");
+
+  // Convertir
+  const [convertOpen, setConvertOpen] = useState(false);
+  const [convertSourceCurrency, setConvertSourceCurrency] = useState("");
+  const [convertAmount, setConvertAmount] = useState("");
+  const [convertRate, setConvertRate] = useState("");
+  const [convertFromAccount, setConvertFromAccount] = useState("");
+  const [convertToAccount, setConvertToAccount] = useState("");
+
+  // Sacar a Para asignar
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [removeSourceCurrency, setRemoveSourceCurrency] = useState("");
+  const [removeAmount, setRemoveAmount] = useState("");
 
   const refresh = async () => {
     await Promise.all([
@@ -62,6 +81,34 @@ export default function BucketDetailPage() {
     },
     onError: (e) => toast.error(e.message),
   });
+  const convert = api.bucket.convert.useMutation({
+    onSuccess: async () => {
+      await Promise.all([
+        utils.bucket.detail.invalidate({ id }),
+        utils.overview.get.invalidate(),
+        utils.movement.list.invalidate(),
+      ]);
+      setConvertOpen(false);
+      setConvertAmount("");
+      setConvertRate("");
+      setConvertFromAccount("");
+      setConvertToAccount("");
+      toast.success("Conversión registrada");
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const removeReservation = api.bucket.removeReservation.useMutation({
+    onSuccess: async () => {
+      await Promise.all([
+        utils.bucket.detail.invalidate({ id }),
+        utils.overview.get.invalidate(),
+      ]);
+      setRemoveOpen(false);
+      setRemoveAmount("");
+      toast.success("Reserva devuelta a Para asignar");
+    },
+    onError: (e) => toast.error(e.message),
+  });
 
   if (detail.isLoading) {
     return <p className="text-sm text-muted-foreground">Cargando...</p>;
@@ -78,6 +125,23 @@ export default function BucketDetailPage() {
   }
 
   const d = detail.data;
+  const accounts = overview.data?.accounts ?? [];
+
+  // Multi-currency: el usuario tiene cuentas en más de una moneda
+  const isMultiCurrency = new Set(accounts.map((a) => a.currency)).size > 1;
+
+  // Monedas distintas a la del bucket que el usuario posee
+  const otherCurrencies = [...new Set(accounts.map((a) => a.currency))].filter(
+    (c) => c !== d.currency,
+  );
+
+  // Cuentas de origen (moneda distinta al bucket) y destino (misma moneda)
+  const accountsOfOtherCurrencies = accounts.filter(
+    (a) => a.currency !== d.currency && a.type !== "credit_card",
+  );
+  const accountsOfBucketCurrency = accounts.filter(
+    (a) => a.currency === d.currency && a.type !== "credit_card",
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -93,37 +157,29 @@ export default function BucketDetailPage() {
               {d.isPaymentBucket ? " · pago de tarjeta" : ""}
             </p>
           </div>
-          <p className="text-2xl font-semibold tabular-nums">
-            {formatCurrency(d.available, d.currency)}
-          </p>
+          <div className="text-right">
+            <p className="text-2xl font-semibold tabular-nums">
+              {formatCurrency(d.available, d.currency)}
+            </p>
+            {isMultiCurrency && (
+              <p className="text-xs text-muted-foreground">estimado</p>
+            )}
+          </div>
         </div>
       </div>
 
       {!d.isPaymentBucket && (
         <Card>
           <CardContent className="py-4">
-            <form
-              className="flex items-end gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!amount.trim()) return;
-                fund.mutate({ bucketId: id, amount: amount.trim() });
-              }}
-            >
-              <div className="flex flex-1 flex-col gap-2">
-                <Label htmlFor="amount">Fondear este mes</Label>
-                <Input
-                  id="amount"
-                  inputMode="decimal"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  placeholder="0"
-                />
-              </div>
-              <Button type="submit" disabled={fund.isPending}>
-                {fund.isPending ? "..." : "Fondear"}
-              </Button>
-            </form>
+            <FondearForm
+              bucketCurrency={d.currency}
+              isMultiCurrency={isMultiCurrency}
+              accounts={accounts}
+              amount={amount}
+              setAmount={setAmount}
+              isPending={fund.isPending}
+              onSubmit={(payload) => fund.mutate({ bucketId: id, ...payload })}
+            />
           </CardContent>
         </Card>
       )}
@@ -186,6 +242,196 @@ export default function BucketDetailPage() {
           >
             Archivar
           </Button>
+
+          {/* Convertir reserva — solo multi-moneda */}
+          {isMultiCurrency && (
+            <Dialog
+              open={convertOpen}
+              onOpenChange={(o) => {
+                setConvertOpen(o);
+                if (o && otherCurrencies[0]) {
+                  setConvertSourceCurrency(otherCurrencies[0]);
+                  setConvertFromAccount(accountsOfOtherCurrencies[0]?.id ?? "");
+                  setConvertToAccount(accountsOfBucketCurrency[0]?.id ?? "");
+                }
+              }}
+            >
+              <DialogTrigger render={<Button variant="outline" size="sm">Convertir</Button>} />
+              <DialogContent>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!convertAmount.trim() || !convertRate.trim() || !convertFromAccount || !convertToAccount) return;
+                    convert.mutate({
+                      bucketId: id,
+                      sourceCurrency: convertSourceCurrency as "ARS" | "USD",
+                      amount: convertAmount.trim(),
+                      rate: convertRate.trim(),
+                      fromAccountId: convertFromAccount,
+                      toAccountId: convertToAccount,
+                    });
+                  }}
+                  className="flex flex-col gap-4"
+                >
+                  <DialogHeader>
+                    <DialogTitle>Convertir reserva</DialogTitle>
+                    <DialogDescription>
+                      Registrá el cambio real y convertí la reserva a {d.currency} firme.
+                    </DialogDescription>
+                  </DialogHeader>
+
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="conv-src-cur">Moneda de origen</Label>
+                    <select
+                      id="conv-src-cur"
+                      className={selectClass}
+                      value={convertSourceCurrency}
+                      onChange={(e) => {
+                        setConvertSourceCurrency(e.target.value);
+                        const acc = accounts.find(
+                          (a) => a.currency === e.target.value && a.type !== "credit_card",
+                        );
+                        setConvertFromAccount(acc?.id ?? "");
+                      }}
+                    >
+                      {otherCurrencies.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="conv-amount">
+                      Monto ({convertSourceCurrency || otherCurrencies[0]})
+                    </Label>
+                    <Input
+                      id="conv-amount"
+                      inputMode="decimal"
+                      value={convertAmount}
+                      onChange={(e) => setConvertAmount(e.target.value)}
+                      placeholder="0"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="conv-rate">
+                      Cotización real (1 {convertSourceCurrency || otherCurrencies[0]} = ? {d.currency})
+                    </Label>
+                    <Input
+                      id="conv-rate"
+                      inputMode="decimal"
+                      value={convertRate}
+                      onChange={(e) => setConvertRate(e.target.value)}
+                      placeholder="0"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="conv-from">Cuenta de origen ({convertSourceCurrency || otherCurrencies[0]})</Label>
+                    <select
+                      id="conv-from"
+                      className={selectClass}
+                      value={convertFromAccount}
+                      onChange={(e) => setConvertFromAccount(e.target.value)}
+                    >
+                      {accountsOfOtherCurrencies
+                        .filter((a) => a.currency === (convertSourceCurrency || otherCurrencies[0]))
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>{a.name}</option>
+                        ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="conv-to">Cuenta de destino ({d.currency})</Label>
+                    <select
+                      id="conv-to"
+                      className={selectClass}
+                      value={convertToAccount}
+                      onChange={(e) => setConvertToAccount(e.target.value)}
+                    >
+                      {accountsOfBucketCurrency.map((a) => (
+                        <option key={a.id} value={a.id}>{a.name}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <DialogFooter>
+                    <Button type="submit" disabled={convert.isPending}>
+                      {convert.isPending ? "Convirtiendo..." : "Convertir"}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+          )}
+
+          {/* Sacar a Para asignar — solo multi-moneda */}
+          {isMultiCurrency && (
+            <Dialog
+              open={removeOpen}
+              onOpenChange={(o) => {
+                setRemoveOpen(o);
+                if (o && otherCurrencies[0]) {
+                  setRemoveSourceCurrency(otherCurrencies[0]);
+                }
+              }}
+            >
+              <DialogTrigger render={<Button variant="ghost" size="sm">Sacar a Para asignar</Button>} />
+              <DialogContent>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!removeAmount.trim() || !removeSourceCurrency) return;
+                    removeReservation.mutate({
+                      bucketId: id,
+                      sourceCurrency: removeSourceCurrency as "ARS" | "USD",
+                      amount: removeAmount.trim(),
+                    });
+                  }}
+                  className="flex flex-col gap-4"
+                >
+                  <DialogHeader>
+                    <DialogTitle>Sacar reserva a Para asignar</DialogTitle>
+                    <DialogDescription>
+                      Devolvé el monto reservado al pool de Para asignar de esa moneda.
+                    </DialogDescription>
+                  </DialogHeader>
+
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="rem-src-cur">Moneda de la reserva</Label>
+                    <select
+                      id="rem-src-cur"
+                      className={selectClass}
+                      value={removeSourceCurrency}
+                      onChange={(e) => setRemoveSourceCurrency(e.target.value)}
+                    >
+                      {otherCurrencies.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="rem-amount">Monto ({removeSourceCurrency})</Label>
+                    <Input
+                      id="rem-amount"
+                      inputMode="decimal"
+                      value={removeAmount}
+                      onChange={(e) => setRemoveAmount(e.target.value)}
+                      placeholder="0"
+                    />
+                  </div>
+
+                  <DialogFooter>
+                    <Button type="submit" disabled={removeReservation.isPending}>
+                      {removeReservation.isPending ? "Sacando..." : "Sacar"}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+          )}
         </div>
       )}
 
@@ -227,5 +473,119 @@ export default function BucketDetailPage() {
         )}
       </section>
     </div>
+  );
+}
+
+// ─────────────────────────────────────────────
+// Sub-componente del formulario de fondeo
+// ─────────────────────────────────────────────
+type Account = {
+  id: string;
+  name: string;
+  currency: string;
+  type: string;
+};
+
+type FondearPayload =
+  | { amount: string }
+  | { amount: string; sourceCurrency: "ARS" | "USD"; indicativeRate: string };
+
+function FondearForm({
+  bucketCurrency,
+  isMultiCurrency,
+  accounts,
+  amount,
+  setAmount,
+  isPending,
+  onSubmit,
+}: {
+  bucketCurrency: string;
+  isMultiCurrency: boolean;
+  accounts: Account[];
+  amount: string;
+  setAmount: (v: string) => void;
+  isPending: boolean;
+  onSubmit: (payload: FondearPayload) => void;
+}) {
+  const currencies = [...new Set(accounts.map((a) => a.currency))];
+  const [sourceCurrency, setSourceCurrency] = useState(bucketCurrency);
+  const [indicativeRate, setIndicativeRate] = useState("");
+
+  const isCross = isMultiCurrency && sourceCurrency !== bucketCurrency;
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!amount.trim()) return;
+    if (isCross) {
+      if (!indicativeRate.trim()) return;
+      onSubmit({
+        amount: amount.trim(),
+        sourceCurrency: sourceCurrency as "ARS" | "USD",
+        indicativeRate: indicativeRate.trim(),
+      });
+    } else {
+      onSubmit({ amount: amount.trim() });
+    }
+  }
+
+  return (
+    <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
+      {isMultiCurrency && (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="fund-src-cur">¿Con qué moneda fondeás?</Label>
+          <select
+            id="fund-src-cur"
+            className={selectClass}
+            value={sourceCurrency}
+            onChange={(e) => {
+              setSourceCurrency(e.target.value);
+              setIndicativeRate("");
+            }}
+          >
+            {currencies.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <div className={`flex ${isMultiCurrency ? "flex-col gap-2" : "items-end gap-2"}`}>
+        <div className="flex flex-1 flex-col gap-2">
+          <Label htmlFor="amount">Fondear este mes</Label>
+          <Input
+            id="amount"
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            placeholder="0"
+          />
+        </div>
+
+        {isCross && (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="fund-rate">
+              Cotización (1 {sourceCurrency} = ? {bucketCurrency})
+            </Label>
+            <Input
+              id="fund-rate"
+              inputMode="decimal"
+              value={indicativeRate}
+              onChange={(e) => setIndicativeRate(e.target.value)}
+              placeholder="0"
+            />
+          </div>
+        )}
+
+        {isMultiCurrency ? (
+          <Button type="submit" disabled={isPending} className="self-start">
+            {isPending ? "..." : "Fondear"}
+          </Button>
+        ) : (
+          <Button type="submit" disabled={isPending}>
+            {isPending ? "..." : "Fondear"}
+          </Button>
+        )}
+      </div>
+    </form>
   );
 }
