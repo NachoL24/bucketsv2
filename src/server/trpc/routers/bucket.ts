@@ -181,6 +181,33 @@ export const bucketRouter = router({
       };
     }),
 
+  // Sacar una reserva de vuelta a "Para asignar": decrementa el allocated de la fila
+  // con sourceCurrency ≠ bucket.currency, liberando ese monto al pool de esa moneda.
+  removeReservation: protectedProcedure
+    .input(z.object({ bucketId: z.string().uuid(), sourceCurrency: currency, amount: positiveMoneyString }))
+    .mutation(async ({ ctx, input }) => {
+      const bucket = await ctx.db.bucket.findFirst({
+        where: { id: input.bucketId, userId: ctx.session.user.id, archivedAt: null },
+      });
+      if (!bucket) throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
+      if (input.sourceCurrency === bucket.currency) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Eso es fondeo firme, no una reserva; usá reasignar." });
+      }
+      const periodStart = currentPeriodStart();
+      const row = await ctx.db.bucketPeriod.findUnique({
+        where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency: input.sourceCurrency } },
+      });
+      const reserved = money(row?.allocated.toString() ?? "0");
+      if (money(input.amount).gt(reserved)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "No podés sacar más de lo reservado." });
+      }
+      await ctx.db.bucketPeriod.update({
+        where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency: input.sourceCurrency } },
+        data: { allocated: reserved.minus(money(input.amount)).toString() },
+      });
+      return { ok: true };
+    }),
+
   // Convertir una reserva: registra el exchange real y re-apunta el período
   // bajando la fila de origen y subiendo la fila firme en la moneda del sobre.
   convert: protectedProcedure

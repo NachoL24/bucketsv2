@@ -51,3 +51,39 @@ describe("bucket.convert", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 });
+
+describe("bucket.removeReservation", () => {
+  it("saca parte de la reserva: baja allocated y libera Para asignar de esa moneda", async () => {
+    const api = await authedCaller(userId);
+    await api.account.create({ name: "Walbit", type: "wallet", currency: "USD", initialBalance: "2000" });
+    const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
+    await api.bucket.fund({ bucketId: comida.id, amount: "415", sourceCurrency: "USD", indicativeRate: "1205" });
+
+    await api.bucket.removeReservation({ bucketId: comida.id, sourceCurrency: "USD", amount: "15" });
+
+    const row = await db.bucketPeriod.findFirst({ where: { bucketId: comida.id, sourceCurrency: "USD" } });
+    expect(row!.allocated.toString()).toBe("400");
+
+    const ov = await api.overview.get();
+    expect(ov.toAssign.find((t) => t.currency === "USD")!.amount).toBe("1600"); // 2000 − 400
+  });
+
+  it("rechaza sacar más de lo reservado", async () => {
+    const api = await authedCaller(userId);
+    await api.account.create({ name: "Walbit", type: "wallet", currency: "USD", initialBalance: "2000" });
+    const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
+    await api.bucket.fund({ bucketId: comida.id, amount: "415", sourceCurrency: "USD", indicativeRate: "1205" });
+    await expect(
+      api.bucket.removeReservation({ bucketId: comida.id, sourceCurrency: "USD", amount: "500" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("rechaza 'sacar' la moneda firme del sobre (eso es reasignar, no una reserva)", async () => {
+    const api = await authedCaller(userId);
+    const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
+    await api.bucket.fund({ bucketId: comida.id, amount: "1000" });
+    await expect(
+      api.bucket.removeReservation({ bucketId: comida.id, sourceCurrency: "ARS", amount: "100" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
