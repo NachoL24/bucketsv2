@@ -65,8 +65,15 @@ export const bucketRouter = router({
   }),
 
   // Fondear: suma al allocated del mes actual (upsert del período). NO es un movimiento.
+  // Si sourceCurrency difiere de la moneda del sobre, es una reserva estimada y requiere
+  // indicativeRate (cotización: unidades del sobre por unidad de origen).
   fund: protectedProcedure
-    .input(z.object({ bucketId: z.string().uuid(), amount: positiveMoneyString }))
+    .input(z.object({
+      bucketId: z.string().uuid(),
+      amount: positiveMoneyString,
+      sourceCurrency: currency.optional(),
+      indicativeRate: positiveMoneyString.optional(),
+    }))
     .mutation(async ({ ctx, input }) => {
       const bucket = await ctx.db.bucket.findFirst({
         where: { id: input.bucketId, userId: ctx.session.user.id, archivedAt: null },
@@ -74,15 +81,21 @@ export const bucketRouter = router({
       if (!bucket) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
       }
+      const sourceCurrency = input.sourceCurrency ?? bucket.currency;
+      const isReservation = sourceCurrency !== bucket.currency;
+      if (isReservation && !input.indicativeRate) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Reservar desde otra moneda necesita una cotización." });
+      }
+      const indicativeRate = isReservation ? input.indicativeRate! : null;
       const periodStart = currentPeriodStart();
       const existing = await ctx.db.bucketPeriod.findUnique({
-        where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency: bucket.currency } },
+        where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency } },
       });
       const next = money(existing?.allocated.toString() ?? "0").plus(money(input.amount)).toString();
       await ctx.db.bucketPeriod.upsert({
-        where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency: bucket.currency } },
-        create: { bucketId: bucket.id, periodStart, allocated: input.amount, sourceCurrency: bucket.currency },
-        update: { allocated: next },
+        where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency } },
+        create: { bucketId: bucket.id, periodStart, allocated: input.amount, sourceCurrency, indicativeRate },
+        update: { allocated: next, indicativeRate },
       });
       return { id: bucket.id };
     }),

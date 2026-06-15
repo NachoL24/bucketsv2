@@ -33,6 +33,36 @@ describe("bucket.fund", () => {
   });
 });
 
+describe("bucket.fund — cross-moneda", () => {
+  it("fondear con moneda de origen distinta crea una fila de reserva", async () => {
+    const api = await authedCaller(userId);
+    const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
+    await api.bucket.fund({ bucketId: comida.id, amount: "415", sourceCurrency: "USD", indicativeRate: "1205" });
+    const rows = await db.bucketPeriod.findMany({ where: { bucketId: comida.id } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.sourceCurrency).toBe("USD");
+    expect(rows[0]!.allocated.toString()).toBe("415");
+    expect(rows[0]!.indicativeRate!.toString()).toBe("1205");
+  });
+
+  it("fondear sin sourceCurrency usa la moneda del sobre (firme, sin rate)", async () => {
+    const api = await authedCaller(userId);
+    const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
+    await api.bucket.fund({ bucketId: comida.id, amount: "1000" });
+    const rows = await db.bucketPeriod.findMany({ where: { bucketId: comida.id } });
+    expect(rows[0]!.sourceCurrency).toBe("ARS");
+    expect(rows[0]!.indicativeRate).toBeNull();
+  });
+
+  it("fondear con source ≠ moneda del sobre exige indicativeRate", async () => {
+    const api = await authedCaller(userId);
+    const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
+    await expect(
+      api.bucket.fund({ bucketId: comida.id, amount: "415", sourceCurrency: "USD" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
+
 describe("bucket.reassign", () => {
   it("mueve plata de un bucket a otro sin cambiar el total asignado", async () => {
     const api = await authedCaller(userId);
