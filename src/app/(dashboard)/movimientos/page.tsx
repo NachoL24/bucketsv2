@@ -18,13 +18,31 @@ type MovementType =
   | "credit_expense"
   | "credit_payment";
 
-const MOVEMENT_TYPE_LABELS: Record<MovementType, string> = {
+// Tipos que el usuario PUEDE cargar a mano (alimentan el dropdown). `adjustment`
+// NO está acá: se crea solo desde flujos de cuenta (saldo inicial / ajustar saldo).
+const SELECTABLE_TYPES: MovementType[] = [
+  "income",
+  "expense",
+  "transfer",
+  "exchange",
+  "credit_expense",
+  "credit_payment",
+];
+
+const SELECTABLE_TYPE_LABELS: Record<MovementType, string> = {
   income: "Ingreso",
   expense: "Gasto",
   transfer: "Transferencia",
   exchange: "Cambio de moneda",
   credit_expense: "Gasto con tarjeta",
   credit_payment: "Pago de tarjeta",
+};
+
+// Labels para MOSTRAR en el historial. Incluye los que no son cargables pero sí
+// aparecen listados (adjustment).
+const MOVEMENT_LABELS: Record<string, string> = {
+  ...SELECTABLE_TYPE_LABELS,
+  adjustment: "Ajuste de saldo",
 };
 
 const selectClass =
@@ -166,9 +184,9 @@ export default function MovimientosPage() {
                   value={type}
                   onChange={(e) => setType(e.target.value as MovementType)}
                 >
-                  {(Object.keys(MOVEMENT_TYPE_LABELS) as MovementType[]).map((t) => (
+                  {SELECTABLE_TYPES.map((t) => (
                     <option key={t} value={t}>
-                      {MOVEMENT_TYPE_LABELS[t]}
+                      {SELECTABLE_TYPE_LABELS[t]}
                     </option>
                   ))}
                 </select>
@@ -248,7 +266,7 @@ export default function MovimientosPage() {
               <CardContent className="flex items-center justify-between py-3">
                 <div>
                   <p className="text-sm font-medium">
-                    {MOVEMENT_TYPE_LABELS[m.type as MovementType]}
+                    {MOVEMENT_LABELS[m.type] ?? m.type}
                     {m.description ? ` · ${m.description}` : ""}
                   </p>
                   <p className="text-xs text-muted-foreground">
