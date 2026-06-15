@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import Decimal from "decimal.js";
-import type { PrismaClient } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import type { PrismaClient, Currency } from "@prisma/client";
 
 import { money } from "@/lib/money";
 import { bucketBalanceFor } from "./balances";
@@ -65,6 +66,13 @@ export type CreateMovementInput =
       amount: string;
       occurredAt?: string;
       description?: string;
+    }
+  | {
+      type: "adjustment";
+      accountId: string;
+      delta: string; // firmado: + sube el saldo, − lo baja
+      occurredAt?: string;
+      description?: string;
     };
 
 function badRequest(message: string): never {
@@ -107,6 +115,37 @@ async function assertNotPaymentBucket(
       "Ese bucket es la reserva de pago de una tarjeta; se mueve con gastos/pagos de tarjeta.",
     );
   }
+}
+
+// Arma el `data` de un movimiento de ajuste de saldo. ÚNICA fuente de verdad del
+// mapeo signo→pata: delta>0 entra por accountTo (+), delta<0 sale por accountFrom (−),
+// monto siempre positivo.
+//
+// Exportada a propósito: la usan DOS callers — el `case "adjustment"` de
+// createMovement (reconciliación) y la tx de fondeo inicial en account.create.
+// PRECONDICIONES que el caller DEBE garantizar (este helper NO valida):
+//   - `deltaSigned` ≠ 0 (un delta 0 caería en la pata negativa, que sería incorrecto).
+//   - `account` es una cuenta real (no credit_card): ajustar deuda rompería R6-C.
+// createMovement chequea ambas; account.create las cumple por construcción
+// (initialBalance > 0 y el input solo admite bank/wallet/cash).
+export function adjustmentMovementData(
+  account: { id: string; userId: string; currency: Currency },
+  deltaSigned: string,
+  occurredAt: Date,
+  description?: string,
+): Prisma.MovementUncheckedCreateInput {
+  const delta = money(deltaSigned);
+  const amount = delta.abs().toString();
+  const leg = delta.gt(0)
+    ? { accountToId: account.id, amountTo: amount, currencyTo: account.currency }
+    : { accountFromId: account.id, amountFrom: amount, currencyFrom: account.currency };
+  return {
+    userId: account.userId,
+    type: "adjustment",
+    occurredAt,
+    description,
+    ...leg,
+  };
 }
 
 export async function createMovement(
@@ -296,6 +335,21 @@ export async function createMovement(
           currencyTo: card.currency,
           bucketFromId: card.paymentBucketId,
         },
+      });
+    }
+
+    case "adjustment": {
+      // Solo cuentas reales: una tarjeta no "tiene plata", tiene deuda espejada
+      // por su bucket reserve (R6-C). Reconciliar deuda es otro flujo.
+      const acc = await loadAccount(db, userId, input.accountId);
+      if (acc.type === "credit_card") {
+        badRequest("El ajuste de saldo es solo para cuentas reales (no tarjetas).");
+      }
+      if (money(input.delta).isZero()) {
+        badRequest("El ajuste no puede ser cero.");
+      }
+      return db.movement.create({
+        data: adjustmentMovementData(acc, input.delta, occurredAt, input.description),
       });
     }
   }
