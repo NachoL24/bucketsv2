@@ -6,6 +6,7 @@ import { positiveMoneyString } from "@/lib/validators";
 import { currentPeriodStart } from "@/server/services/buckets";
 import { bucketHistory } from "@/server/services/bucket-history";
 import { bucketAvailableFor } from "@/server/services/balances";
+import { convertReservation } from "@/server/services/reservations";
 import { protectedProcedure, router } from "../trpc";
 
 const currency = z.enum(["ARS", "USD"]);
@@ -179,6 +180,19 @@ export const bucketRouter = router({
         history,
       };
     }),
+
+  // Convertir una reserva: registra el exchange real y re-apunta el período
+  // bajando la fila de origen y subiendo la fila firme en la moneda del sobre.
+  convert: protectedProcedure
+    .input(z.object({
+      bucketId: z.string().uuid(),
+      sourceCurrency: currency,
+      amount: positiveMoneyString,
+      rate: positiveMoneyString,
+      fromAccountId: z.string().uuid(),
+      toAccountId: z.string().uuid(),
+    }))
+    .mutation(({ ctx, input }) => convertReservation(ctx.db, ctx.session.user.id, input)),
 
   archive: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
