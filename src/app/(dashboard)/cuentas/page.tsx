@@ -33,11 +33,15 @@ export default function CuentasPage() {
   const [name, setName] = useState("");
   const [type, setType] = useState<AccountType>("bank");
   const [currency, setCurrency] = useState<Currency>("ARS");
+  const [initialBalance, setInitialBalance] = useState("");
+  const [adjustFor, setAdjustFor] = useState<{ id: string; name: string } | null>(null);
+  const [target, setTarget] = useState("");
 
   function resetForm() {
     setName("");
     setType("bank");
     setCurrency("ARS");
+    setInitialBalance("");
   }
 
   const onDone = async () => {
@@ -50,6 +54,16 @@ export default function CuentasPage() {
 
   const createAccount = api.account.create.useMutation({ onSuccess: onDone, onError });
   const createCard = api.account.createCreditCard.useMutation({ onSuccess: onDone, onError });
+  const setBalance = api.account.setBalance.useMutation({
+    onSuccess: async () => {
+      await utils.overview.get.invalidate();
+      setAdjustFor(null);
+      setTarget("");
+      toast.success("Saldo ajustado");
+    },
+    onError,
+  });
+
   const archive = api.account.archive.useMutation({
     onSuccess: async () => {
       await utils.overview.get.invalidate();
@@ -66,7 +80,12 @@ export default function CuentasPage() {
     if (type === "credit_card") {
       createCard.mutate({ name: name.trim(), currency });
     } else {
-      createAccount.mutate({ name: name.trim(), type, currency });
+      createAccount.mutate({
+        name: name.trim(),
+        type,
+        currency,
+        initialBalance: initialBalance.trim() || undefined,
+      });
     }
   }
 
@@ -127,6 +146,22 @@ export default function CuentasPage() {
                 </select>
               </div>
 
+              {type !== "credit_card" && (
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="initialBalance">Saldo inicial (opcional)</Label>
+                  <Input
+                    id="initialBalance"
+                    inputMode="decimal"
+                    value={initialBalance}
+                    onChange={(e) => setInitialBalance(e.target.value)}
+                    placeholder="0"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    La plata que ya tenés en esta cuenta. Queda lista para asignar.
+                  </p>
+                </div>
+              )}
+
               {type === "credit_card" && (
                 <p className="text-sm text-muted-foreground">
                   Se va a crear automáticamente su bucket de pago.
@@ -174,6 +209,18 @@ export default function CuentasPage() {
                       <p className="text-xs text-muted-foreground">deuda</p>
                     )}
                   </div>
+                  {!isCard && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setAdjustFor({ id: a.id, name: a.name });
+                        setTarget("");
+                      }}
+                    >
+                      Ajustar saldo
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="sm"
@@ -188,6 +235,50 @@ export default function CuentasPage() {
           );
         })}
       </div>
+
+      <Dialog
+        open={adjustFor !== null}
+        onOpenChange={(o) => {
+          if (!o) {
+            setAdjustFor(null);
+            setTarget("");
+          }
+        }}
+      >
+        <DialogContent>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (adjustFor) setBalance.mutate({ id: adjustFor.id, targetBalance: target });
+            }}
+            className="flex flex-col gap-4"
+          >
+            <DialogHeader>
+              <DialogTitle>Ajustar saldo</DialogTitle>
+              <DialogDescription>
+                ¿Cuánta plata tenés realmente en {adjustFor?.name}? La app calcula el
+                ajuste sola.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="target">Saldo real</Label>
+              <Input
+                id="target"
+                inputMode="decimal"
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+                placeholder="0"
+                autoFocus
+              />
+            </div>
+            <DialogFooter>
+              <Button type="submit" disabled={setBalance.isPending}>
+                {setBalance.isPending ? "Ajustando..." : "Ajustar"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
