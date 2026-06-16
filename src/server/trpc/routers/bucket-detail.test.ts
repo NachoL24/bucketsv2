@@ -51,4 +51,20 @@ describe("bucket.detail", () => {
     expect(d.history[0].spent).toBe("300");
     expect(d.history[0].available).toBe("700");
   });
+
+  it("la grilla acumula firme + reserva del mismo mes (no la pisa) y coincide con el disponible", async () => {
+    const api = await authedCaller(userId);
+    await api.account.create({ name: "Walbit", type: "wallet", currency: "USD", initialBalance: "2000" });
+    const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
+    // Dos filas en el mismo período: firme ARS 1000 + reserva USD 415 @ 1205.
+    await api.bucket.fund({ bucketId: comida.id, amount: "1000" });
+    await api.bucket.fund({ bucketId: comida.id, amount: "415", sourceCurrency: "USD", indicativeRate: "1205" });
+
+    const d = await api.bucket.detail({ id: comida.id });
+    // 1000 firme + 415 × 1205 (500075) estimado = 501075.
+    expect(d.available).toBe("501075");
+    expect(d.history).toHaveLength(1); // un solo mes, acumulado (no pisado)
+    expect(d.history[0].allocated).toBe("501075");
+    expect(d.history[0].available).toBe(d.available);
+  });
 });

@@ -8,6 +8,9 @@ const TZ = "America/Argentina/Buenos_Aires";
 interface PeriodRow {
   periodStart: string;
   allocated: { toString(): string } | string | number;
+  // Multi-moneda: de qué pozo salió. Ausente o == moneda del sobre ⇒ firme (1:1).
+  sourceCurrency?: string;
+  indicativeRate?: { toString(): string } | string | number | null;
 }
 interface MovementRow {
   type: string;
@@ -40,10 +43,25 @@ export function bucketHistory(
   periods: PeriodRow[],
   movements: MovementRow[],
   bucketId: string,
+  bucketCurrency?: string,
 ): HistoryRow[] {
+  // Puede haber VARIAS filas por mes (firme + reservas en otra moneda): se acumulan,
+  // convirtiendo las reservas a la moneda del sobre por su cotización (igual que
+  // bucketAvailableFromPeriods). Filas firmes (o sin moneda) van 1:1.
   const allocByMonth = new Map<string, Decimal>();
   for (const p of periods) {
-    allocByMonth.set(p.periodStart, money(String(p.allocated)));
+    const amount = money(String(p.allocated));
+    const isReservation =
+      bucketCurrency !== undefined &&
+      p.sourceCurrency !== undefined &&
+      p.sourceCurrency !== bucketCurrency;
+    const contribution = isReservation
+      ? amount.times(p.indicativeRate == null ? new Decimal(0) : money(String(p.indicativeRate)))
+      : amount;
+    allocByMonth.set(
+      p.periodStart,
+      (allocByMonth.get(p.periodStart) ?? new Decimal(0)).plus(contribution),
+    );
   }
 
   const spentByMonth = new Map<string, Decimal>();

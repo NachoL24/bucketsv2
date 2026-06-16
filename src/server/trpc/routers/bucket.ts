@@ -151,7 +151,7 @@ export const bucketRouter = router({
       }
       const [available, periods, movements, card] = await Promise.all([
         bucketAvailableFor(ctx.db, bucket.id),
-        ctx.db.bucketPeriod.findMany({ where: { bucketId: bucket.id }, select: { periodStart: true, allocated: true } }),
+        ctx.db.bucketPeriod.findMany({ where: { bucketId: bucket.id }, select: { periodStart: true, allocated: true, sourceCurrency: true, indicativeRate: true } }),
         ctx.db.movement.findMany({
           where: { bucketId: bucket.id },
           select: { type: true, bucketId: true, amountFrom: true, amountTo: true, occurredAt: true },
@@ -159,7 +159,12 @@ export const bucketRouter = router({
         ctx.db.account.findFirst({ where: { userId: ctx.session.user.id, paymentBucketId: bucket.id }, select: { id: true } }),
       ]);
       const history = bucketHistory(
-        periods.map((p) => ({ periodStart: p.periodStart.toISOString().slice(0, 10), allocated: p.allocated.toString() })),
+        periods.map((p) => ({
+          periodStart: p.periodStart.toISOString().slice(0, 10),
+          allocated: p.allocated.toString(),
+          sourceCurrency: p.sourceCurrency,
+          indicativeRate: p.indicativeRate?.toString() ?? null,
+        })),
         movements.map((m) => ({
           type: m.type,
           bucketId: m.bucketId,
@@ -168,6 +173,7 @@ export const bucketRouter = router({
           occurredAt: m.occurredAt.toISOString(),
         })),
         bucket.id,
+        bucket.currency,
       );
       return {
         id: bucket.id,
