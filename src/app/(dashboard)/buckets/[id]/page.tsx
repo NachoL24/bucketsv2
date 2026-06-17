@@ -97,7 +97,7 @@ export default function BucketDetailPage() {
     },
     onError: (e) => toast.error(e.message),
   });
-  const removeReservation = api.bucket.removeReservation.useMutation({
+  const withdraw = api.bucket.withdraw.useMutation({
     onSuccess: async () => {
       await Promise.all([
         utils.bucket.detail.invalidate({ id }),
@@ -105,7 +105,7 @@ export default function BucketDetailPage() {
       ]);
       setRemoveOpen(false);
       setRemoveAmount("");
-      toast.success("Reserva devuelta a Para asignar");
+      toast.success("Devuelto a Para asignar");
     },
     onError: (e) => toast.error(e.message),
   });
@@ -142,6 +142,11 @@ export default function BucketDetailPage() {
   const accountsOfBucketCurrency = accounts.filter(
     (a) => a.currency === d.currency && a.type !== "credit_card",
   );
+
+  // Máximo a sacar de la moneda elegida = lo fondeado este mes en esa moneda.
+  const withdrawMax = d.funding.find(
+    (f) => f.sourceCurrency === removeSourceCurrency,
+  )?.amount;
 
   return (
     <div className="flex flex-col gap-6">
@@ -366,14 +371,14 @@ export default function BucketDetailPage() {
             </Dialog>
           )}
 
-          {/* Sacar a Para asignar — solo multi-moneda */}
-          {isMultiCurrency && (
+          {/* Sacar a Para asignar — si el sobre tiene algo fondeado este mes */}
+          {d.funding.length > 0 && (
             <Dialog
               open={removeOpen}
               onOpenChange={(o) => {
                 setRemoveOpen(o);
-                if (o && otherCurrencies[0]) {
-                  setRemoveSourceCurrency(otherCurrencies[0]);
+                if (o && d.funding[0]) {
+                  setRemoveSourceCurrency(d.funding[0].sourceCurrency);
                 }
               }}
             >
@@ -383,7 +388,7 @@ export default function BucketDetailPage() {
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (!removeAmount.trim() || !removeSourceCurrency) return;
-                    removeReservation.mutate({
+                    withdraw.mutate({
                       bucketId: id,
                       sourceCurrency: removeSourceCurrency as "ARS" | "USD",
                       amount: removeAmount.trim(),
@@ -392,22 +397,24 @@ export default function BucketDetailPage() {
                   className="flex flex-col gap-4"
                 >
                   <DialogHeader>
-                    <DialogTitle>Sacar reserva a Para asignar</DialogTitle>
+                    <DialogTitle>Sacar a Para asignar</DialogTitle>
                     <DialogDescription>
-                      Devolvé el monto reservado al pool de Para asignar de esa moneda.
+                      Devolvé fondeo de este sobre al pool de Para asignar de su moneda.
                     </DialogDescription>
                   </DialogHeader>
 
                   <div className="flex flex-col gap-2">
-                    <Label htmlFor="rem-src-cur">Moneda de la reserva</Label>
+                    <Label htmlFor="rem-src-cur">Moneda</Label>
                     <select
                       id="rem-src-cur"
                       className={selectClass}
                       value={removeSourceCurrency}
                       onChange={(e) => setRemoveSourceCurrency(e.target.value)}
                     >
-                      {otherCurrencies.map((c) => (
-                        <option key={c} value={c}>{c}</option>
+                      {d.funding.map((f) => (
+                        <option key={f.sourceCurrency} value={f.sourceCurrency}>
+                          {f.sourceCurrency} — máx {formatCurrency(f.amount, f.sourceCurrency)}
+                        </option>
                       ))}
                     </select>
                   </div>
@@ -421,11 +428,16 @@ export default function BucketDetailPage() {
                       onChange={(e) => setRemoveAmount(e.target.value)}
                       placeholder="0"
                     />
+                    {withdrawMax && (
+                      <p className="text-xs text-muted-foreground">
+                        Máximo a sacar: {formatCurrency(withdrawMax, removeSourceCurrency)}
+                      </p>
+                    )}
                   </div>
 
                   <DialogFooter>
-                    <Button type="submit" disabled={removeReservation.isPending}>
-                      {removeReservation.isPending ? "Sacando..." : "Sacar"}
+                    <Button type="submit" disabled={withdraw.isPending}>
+                      {withdraw.isPending ? "Sacando..." : "Sacar"}
                     </Button>
                   </DialogFooter>
                 </form>

@@ -175,6 +175,16 @@ export const bucketRouter = router({
         bucket.id,
         bucket.currency,
       );
+      // Fondeo del MES ACTUAL desglosado por moneda (firme + reservas): es el tope
+      // que se puede "Sacar a Para asignar" de cada moneda.
+      const periodStartNow = currentPeriodStart().toISOString().slice(0, 10);
+      const funding = periods
+        .filter(
+          (p) =>
+            p.periodStart.toISOString().slice(0, 10) === periodStartNow &&
+            money(p.allocated.toString()).gt(0),
+        )
+        .map((p) => ({ sourceCurrency: p.sourceCurrency, amount: p.allocated.toString() }));
       return {
         id: bucket.id,
         name: bucket.name,
@@ -183,33 +193,33 @@ export const bucketRouter = router({
         goalTarget: bucket.goalTarget?.toString() ?? null,
         available: available.toString(),
         isPaymentBucket: card !== null,
+        funding,
         history,
       };
     }),
 
-  // Sacar una reserva de vuelta a "Para asignar": decrementa el allocated de la fila
-  // con sourceCurrency ≠ bucket.currency, liberando ese monto al pool de esa moneda.
-  removeReservation: protectedProcedure
+  // Sacar a "Para asignar": baja el allocated de la fila de esa moneda del MES ACTUAL,
+  // devolviendo el monto al pool de Para asignar de esa moneda. Sirve tanto para la
+  // moneda del sobre (des-presupuestar lo firme) como para una reserva en otra moneda.
+  // El tope es lo fondeado este mes en esa moneda (consistente con fund/reassign).
+  withdraw: protectedProcedure
     .input(z.object({ bucketId: z.string().uuid(), sourceCurrency: currency, amount: positiveMoneyString }))
     .mutation(async ({ ctx, input }) => {
       const bucket = await ctx.db.bucket.findFirst({
         where: { id: input.bucketId, userId: ctx.session.user.id, archivedAt: null },
       });
       if (!bucket) throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
-      if (input.sourceCurrency === bucket.currency) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Eso es fondeo firme, no una reserva; usá reasignar." });
-      }
       const periodStart = currentPeriodStart();
       const row = await ctx.db.bucketPeriod.findUnique({
         where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency: input.sourceCurrency } },
       });
-      const reserved = money(row?.allocated.toString() ?? "0");
-      if (money(input.amount).gt(reserved)) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "No podés sacar más de lo reservado." });
+      const fundedNow = money(row?.allocated.toString() ?? "0");
+      if (money(input.amount).gt(fundedNow)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "No podés sacar más de lo fondeado este mes en esa moneda." });
       }
       await ctx.db.bucketPeriod.update({
         where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency: input.sourceCurrency } },
-        data: { allocated: reserved.minus(money(input.amount)).toString() },
+        data: { allocated: fundedNow.minus(money(input.amount)).toString() },
       });
       return { ok: true };
     }),

@@ -67,4 +67,15 @@ describe("bucket.detail", () => {
     expect(d.history[0].allocated).toBe("501075");
     expect(d.history[0].available).toBe(d.available);
   });
+
+  it("expone el desglose de fondeo del mes por moneda (firme + reservas) = tope para sacar", async () => {
+    const api = await authedCaller(userId);
+    const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
+    await api.bucket.fund({ bucketId: comida.id, amount: "1000" }); // firme ARS
+    await api.bucket.fund({ bucketId: comida.id, amount: "415", sourceCurrency: "USD", indicativeRate: "1205" });
+
+    const d = await api.bucket.detail({ id: comida.id });
+    expect(d.funding.find((f) => f.sourceCurrency === "ARS")!.amount).toBe("1000");
+    expect(d.funding.find((f) => f.sourceCurrency === "USD")!.amount).toBe("415");
+  });
 });

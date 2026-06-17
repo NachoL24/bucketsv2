@@ -52,14 +52,14 @@ describe("bucket.convert", () => {
   });
 });
 
-describe("bucket.removeReservation", () => {
+describe("bucket.withdraw", () => {
   it("saca parte de la reserva: baja allocated y libera Para asignar de esa moneda", async () => {
     const api = await authedCaller(userId);
     await api.account.create({ name: "Walbit", type: "wallet", currency: "USD", initialBalance: "2000" });
     const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
     await api.bucket.fund({ bucketId: comida.id, amount: "415", sourceCurrency: "USD", indicativeRate: "1205" });
 
-    await api.bucket.removeReservation({ bucketId: comida.id, sourceCurrency: "USD", amount: "15" });
+    await api.bucket.withdraw({ bucketId: comida.id, sourceCurrency: "USD", amount: "15" });
 
     const row = await db.bucketPeriod.findFirst({ where: { bucketId: comida.id, sourceCurrency: "USD" } });
     expect(row!.allocated.toString()).toBe("400");
@@ -68,22 +68,28 @@ describe("bucket.removeReservation", () => {
     expect(ov.toAssign.find((t) => t.currency === "USD")!.amount).toBe("1600"); // 2000 − 400
   });
 
-  it("rechaza sacar más de lo reservado", async () => {
+  it("saca la moneda firme del sobre (des-presupuestar) y libera Para asignar de esa moneda", async () => {
+    const api = await authedCaller(userId);
+    await api.account.create({ name: "Galicia", type: "bank", currency: "ARS", initialBalance: "5000" });
+    const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
+    await api.bucket.fund({ bucketId: comida.id, amount: "1000" });
+
+    await api.bucket.withdraw({ bucketId: comida.id, sourceCurrency: "ARS", amount: "400" });
+
+    const row = await db.bucketPeriod.findFirst({ where: { bucketId: comida.id, sourceCurrency: "ARS" } });
+    expect(row!.allocated.toString()).toBe("600");
+
+    const ov = await api.overview.get();
+    expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("4400"); // 5000 − 600
+  });
+
+  it("rechaza sacar más de lo fondeado este mes en esa moneda", async () => {
     const api = await authedCaller(userId);
     await api.account.create({ name: "Walbit", type: "wallet", currency: "USD", initialBalance: "2000" });
     const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
     await api.bucket.fund({ bucketId: comida.id, amount: "415", sourceCurrency: "USD", indicativeRate: "1205" });
     await expect(
-      api.bucket.removeReservation({ bucketId: comida.id, sourceCurrency: "USD", amount: "500" }),
-    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-  });
-
-  it("rechaza 'sacar' la moneda firme del sobre (eso es reasignar, no una reserva)", async () => {
-    const api = await authedCaller(userId);
-    const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
-    await api.bucket.fund({ bucketId: comida.id, amount: "1000" });
-    await expect(
-      api.bucket.removeReservation({ bucketId: comida.id, sourceCurrency: "ARS", amount: "100" }),
+      api.bucket.withdraw({ bucketId: comida.id, sourceCurrency: "USD", amount: "500" }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 });
