@@ -9,8 +9,10 @@ import {
   bucketAvailableFromPeriods,
   toAssignByCurrency,
   bucketSliceEffects,
+  bucketAvailableFromSlices,
   type MovementLeg,
   type PeriodRow,
+  type BucketSlices,
 } from "./balances";
 
 const NO_MOVS = new Decimal(0);
@@ -275,5 +277,32 @@ describe("bucketSliceEffects", () => {
     const fx = bucketSliceEffects(movs, "pago", "ARS");
     expect(fx.firm.toString()).toBe("-207700");
     expect(Object.keys(fx.reserves)).toHaveLength(0);
+  });
+});
+
+describe("bucketAvailableFromSlices", () => {
+  const rows: PeriodRow[] = [{ sourceCurrency: "USD", allocated: "200", indicativeRate: "1300" }];
+
+  it("valúa slices con la cotización de referencia si está", () => {
+    const fx: BucketSlices = { firm: new Decimal(0), reserves: {} };
+    // ref 1400 pisa el indicativeRate 1300 de la fila.
+    expect(bucketAvailableFromSlices("ARS", rows, fx, "1400").toString()).toBe("280000");
+  });
+
+  it("sin referencia: fallback al indicativeRate de las filas", () => {
+    const fx: BucketSlices = { firm: new Decimal(0), reserves: {} };
+    expect(bucketAvailableFromSlices("ARS", rows, fx, null).toString()).toBe("260000");
+  });
+
+  it("efectos de reserva se netean con las filas de esa moneda", () => {
+    // Reservó US$200, un gasto consumió US$153.85 → slice US$46.15 a ref 1300.
+    const fx: BucketSlices = { firm: new Decimal(0), reserves: { USD: new Decimal("-153.85") } };
+    expect(bucketAvailableFromSlices("ARS", rows, fx, "1300").toString()).toBe("59995");
+  });
+
+  it("firme = filas firmes + efecto firme, sin cotización", () => {
+    const r: PeriodRow[] = [{ sourceCurrency: "ARS", allocated: "50000", indicativeRate: null }];
+    const fx: BucketSlices = { firm: new Decimal(-20000), reserves: {} };
+    expect(bucketAvailableFromSlices("ARS", r, fx, "9999").toString()).toBe("30000");
   });
 });

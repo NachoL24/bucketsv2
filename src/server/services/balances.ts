@@ -267,6 +267,74 @@ export function bucketSliceEffects(
   return s;
 }
 
+// Disponible del sobre = firme (filas firmes + efecto firme) + cada slice de
+// reserva (filas de esa moneda + efectos marcados) valuado a la cotización de
+// REFERENCIA del usuario. Fallback sin referencia: promedio ponderado de los
+// indicativeRate de las filas de esa moneda (comportamiento Fase 1); si tampoco
+// hay, 0 (conservador). La referencia siempre es ARS por USD → fxConvert.
+export function bucketAvailableFromSlices(
+  bucketCurrency: string,
+  rows: PeriodRow[],
+  effects: BucketSlices,
+  fxRateUsdArs: string | null,
+): Decimal {
+  let total = effects.firm;
+  const reserveCcys = new Set<string>([
+    ...rows.filter((r) => r.sourceCurrency !== bucketCurrency).map((r) => r.sourceCurrency),
+    ...Object.keys(effects.reserves),
+  ]);
+  for (const r of rows) {
+    if (r.sourceCurrency === bucketCurrency) total = total.plus(money(String(r.allocated)));
+  }
+  for (const ccy of reserveCcys) {
+    const ccyRows = rows.filter((r) => r.sourceCurrency === ccy);
+    const allocated = ccyRows.reduce((a, r) => a.plus(money(String(r.allocated))), new Decimal(0));
+    const slice = allocated.plus(effects.reserves[ccy] ?? new Decimal(0));
+    let value: Decimal;
+    if (fxRateUsdArs != null) {
+      value = fxConvert(slice, ccy, bucketCurrency, money(fxRateUsdArs));
+    } else {
+      const weighted = ccyRows.reduce(
+        (a, r) =>
+          a.plus(
+            money(String(r.allocated)).times(
+              r.indicativeRate == null ? new Decimal(0) : money(String(r.indicativeRate)),
+            ),
+          ),
+        new Decimal(0),
+      );
+      const avgRate = allocated.isZero() ? new Decimal(0) : weighted.div(allocated);
+      value = slice.times(avgRate); // rate por fila ya es "moneda del sobre por unidad de origen"
+    }
+    total = total.plus(value);
+  }
+  return total;
+}
+
+/** Slices actuales de un bucket desde la DB (filas de fondeo + efectos marcados), en moneda de origen. */
+export async function bucketSlicesFor(
+  db: PrismaClient,
+  bucketId: string,
+): Promise<{ currency: string; firm: Decimal; reserves: Record<string, Decimal> }> {
+  const [bucket, periods, movements] = await Promise.all([
+    db.bucket.findUniqueOrThrow({ where: { id: bucketId }, select: { currency: true } }),
+    db.bucketPeriod.findMany({ where: { bucketId }, select: { allocated: true, sourceCurrency: true } }),
+    db.movement.findMany({
+      where: { OR: [{ bucketId }, { bucketFromId: bucketId }, { bucketToId: bucketId }] },
+      select: LEG_SELECT,
+    }),
+  ]);
+  const fx = bucketSliceEffects(movements.map(toLeg), bucketId, bucket.currency);
+  let firm = fx.firm;
+  const reserves = { ...fx.reserves };
+  for (const p of periods) {
+    const amt = money(p.allocated.toString());
+    if (p.sourceCurrency === bucket.currency) firm = firm.plus(amt);
+    else reserves[p.sourceCurrency] = (reserves[p.sourceCurrency] ?? new Decimal(0)).plus(amt);
+  }
+  return { currency: bucket.currency, firm, reserves };
+}
+
 export async function accountBalanceFor(
   db: PrismaClient,
   accountId: string,
@@ -296,6 +364,7 @@ export async function bucketBalanceFor(
 export async function bucketAvailableFor(
   db: PrismaClient,
   bucketId: string,
+  fxRateUsdArs: string | null = null,
 ): Promise<Decimal> {
   const [bucket, periods, movements] = await Promise.all([
     db.bucket.findUniqueOrThrow({ where: { id: bucketId }, select: { currency: true } }),
@@ -313,5 +382,10 @@ export async function bucketAvailableFor(
     allocated: p.allocated.toString(),
     indicativeRate: p.indicativeRate?.toString() ?? null,
   }));
-  return bucketAvailableFromPeriods(bucket.currency, rows, bucketBalance(movements.map(toLeg), bucketId));
+  return bucketAvailableFromSlices(
+    bucket.currency,
+    rows,
+    bucketSliceEffects(movements.map(toLeg), bucketId, bucket.currency),
+    fxRateUsdArs,
+  );
 }
