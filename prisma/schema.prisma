@@ -47,6 +47,10 @@ model User {
   displayName      String?          @map("display_name")
   subscriptionTier SubscriptionTier @default(free) @map("subscription_tier")
   defaultCurrency  Currency         @default(ARS) @map("default_currency")
+  // Cotización de referencia (pesos por dólar). La setea el usuario a mano;
+  // valúa TODOS los estimados en vivo y pre-carga formularios. Nullable: el
+  // usuario mono-moneda nunca la ve ni la necesita.
+  fxRateUsdArs Decimal? @map("fx_rate_usd_ars") @db.Decimal(18, 8)
   timezone         String           @default("America/Argentina/Buenos_Aires")
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
@@ -156,6 +160,12 @@ model Movement {
   bucketFromId String?  @map("bucket_from_id") @db.Uuid
   bucketToId   String?  @map("bucket_to_id") @db.Uuid
   bucketDelta  Decimal? @map("bucket_delta") @db.Decimal(18, 4)
+  // Fase 2 multi-moneda: delta al slice de RESERVA del bucket primario (bucketId)
+  // en reserveCurrency (positivo entra, negativo sale). bucketDelta pasa a ser
+  // siempre la parte FIRME (moneda del sobre). Null = movimiento sin marca
+  // (comportamiento pre-Fase 2). Ver spec 2026-07-04 §3.
+  reserveDelta    Decimal?  @map("reserve_delta") @db.Decimal(18, 4)
+  reserveCurrency Currency? @map("reserve_currency")
 
   source    String   @default("web")
   notes     String?
