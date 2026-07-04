@@ -51,4 +51,10 @@ describe("fxConvert", () => {
   it("ARS→USD divide por arsPerUsd", () => {
     expect(fxConvert(money("91000"), "ARS", "USD", money("1300")).toString()).toBe("70");
   });
+  it("par no soportado lanza error", () => {
+    expect(() => fxConvert(money("1"), "USD", "EUR", money("1300"))).toThrow();
+  });
+  it("rate 0 lanza error", () => {
+    expect(() => fxConvert(money("1"), "USD", "ARS", money("0"))).toThrow();
+  });
 });

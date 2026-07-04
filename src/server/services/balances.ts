@@ -205,6 +205,7 @@ function addSlice(s: BucketSlices, bucketCurrency: string, ccy: string, amt: Dec
 //   moneda tarjeta. Legado (sin marca): amountTo a ambos, como siempre.
 // - credit_payment: firme del bucket de pago baja por amountFrom (sin cambios).
 // - bucket_transfer / expense legado: bucketDelta firme (sin cambios).
+// Precondición: bucketId ≠ bucketToId en credit_expense (la categoría nunca es el bucket de pago; lo garantiza assertNotPaymentBucket).
 export function bucketSliceEffects(
   movements: MovementLeg[],
   bucketId: string,
@@ -212,9 +213,9 @@ export function bucketSliceEffects(
 ): BucketSlices {
   const s: BucketSlices = { firm: new Decimal(0), reserves: {} };
   for (const m of movements) {
-    const marked = m.reserveDelta != null || (m.type === "credit_expense" && m.bucketDelta != null);
-
     if (m.type === "credit_expense") {
+      const marked = m.reserveDelta != null || m.bucketDelta != null;
+
       if (m.bucketId === bucketId) {
         if (marked) {
           s.firm = s.firm.plus(dec(m.bucketDelta));
@@ -226,7 +227,6 @@ export function bucketSliceEffects(
       if (m.bucketToId === bucketId) {
         if (marked) {
           const rate = dec(m.fxRate);
-          const safeRate = rate.isZero() ? new Decimal(1) : rate;
           const cardCcy = m.currencyTo ?? bucketCurrency;
           const catCcy = m.bucketCurrency ?? cardCcy;
           const firmGiven = dec(m.bucketDelta).abs();
@@ -235,10 +235,15 @@ export function bucketSliceEffects(
           addSlice(s, bucketCurrency, catCcy, firmGiven);
           if (m.reserveCurrency) addSlice(s, bucketCurrency, m.reserveCurrency, resGiven);
           // Split diff en moneda tarjeta (clamp a 0: residuos de redondeo).
-          const givenInCard = fxConvert(firmGiven, catCcy, cardCcy, safeRate)
-            .plus(m.reserveCurrency ? fxConvert(resGiven, m.reserveCurrency, cardCcy, safeRate) : new Decimal(0));
-          const diff = dec(m.amountTo).minus(givenInCard);
-          if (diff.gt(0)) addSlice(s, bucketCurrency, cardCcy, diff);
+          // Si el rate es 0 y hay conversión real pendiente, se degrada sin diff: inventar rate=1 daría montos 1300× incorrectos.
+          const needsConvert = (catCcy !== cardCcy && firmGiven.gt(0)) || (m.reserveCurrency != null && m.reserveCurrency !== cardCcy && resGiven.gt(0));
+          if (!(needsConvert && rate.isZero())) {
+            const safeRate = needsConvert ? rate : new Decimal(1);
+            const givenInCard = fxConvert(firmGiven, catCcy, cardCcy, safeRate)
+              .plus(m.reserveCurrency ? fxConvert(resGiven, m.reserveCurrency, cardCcy, safeRate) : new Decimal(0));
+            const diff = dec(m.amountTo).minus(givenInCard);
+            if (diff.gt(0)) addSlice(s, bucketCurrency, cardCcy, diff);
+          }
         } else {
           s.firm = s.firm.plus(dec(m.amountTo)); // legado
         }
@@ -270,7 +275,7 @@ export async function accountBalanceFor(
     where: { OR: [{ accountFromId: accountId }, { accountToId: accountId }] },
     select: LEG_SELECT,
   });
-  return accountBalance(movements, accountId);
+  return accountBalance(movements.map(toLeg), accountId);
 }
 
 export async function bucketBalanceFor(
@@ -283,7 +288,7 @@ export async function bucketBalanceFor(
     },
     select: LEG_SELECT,
   });
-  return bucketBalance(movements, bucketId);
+  return bucketBalance(movements.map(toLeg), bucketId);
 }
 
 // Disponible real de un bucket consultando la DB: considera moneda de origen y
@@ -308,5 +313,5 @@ export async function bucketAvailableFor(
     allocated: p.allocated.toString(),
     indicativeRate: p.indicativeRate?.toString() ?? null,
   }));
-  return bucketAvailableFromPeriods(bucket.currency, rows, bucketBalance(movements, bucketId));
+  return bucketAvailableFromPeriods(bucket.currency, rows, bucketBalance(movements.map(toLeg), bucketId));
 }

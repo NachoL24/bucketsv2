@@ -227,7 +227,7 @@ describe("bucketSliceEffects", () => {
     const pago = bucketSliceEffects(movs, "pago", "ARS");
     expect(pago.reserves.USD.toString()).toBe("153.85");
     // Split diff = 200000 − fxConvert(153.85 USD→ARS, 1300) = −5 → clamp a 0, nunca negativo.
-    expect(pago.firm.gte(0)).toBe(true);
+    expect(pago.firm.toString()).toBe("0");
   });
 
   it("credit_expense flujo 1 (Uruguay): US$30 de reserva + $91.000 firmes; el pago USD recibe firme USD + slice ARS", () => {
@@ -274,5 +274,6 @@ describe("bucketSliceEffects", () => {
     ];
     const fx = bucketSliceEffects(movs, "pago", "ARS");
     expect(fx.firm.toString()).toBe("-207700");
+    expect(Object.keys(fx.reserves)).toHaveLength(0);
   });
 });

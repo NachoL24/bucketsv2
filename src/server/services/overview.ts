@@ -6,6 +6,7 @@ import {
   bucketBalance,
   bucketAvailableFromPeriods,
   toAssignByCurrency,
+  toLeg,
   LEG_SELECT,
   type PeriodRow,
 } from "./balances";
@@ -14,7 +15,7 @@ import {
 // como STRING (no Prisma.Decimal): el tipo del cliente coincide con el runtime.
 // Calcula todo con UNA query de movimientos + una de períodos + reducers en memoria.
 export async function getOverview(db: PrismaClient, userId: string) {
-  const [accounts, buckets, movements, periodsRaw] = await Promise.all([
+  const [accounts, buckets, movementsRaw, periodsRaw] = await Promise.all([
     db.account.findMany({
       where: { userId, archivedAt: null },
       orderBy: { createdAt: "asc" },
@@ -29,6 +30,7 @@ export async function getOverview(db: PrismaClient, userId: string) {
       select: { bucketId: true, allocated: true, sourceCurrency: true, indicativeRate: true },
     }),
   ]);
+  const movements = movementsRaw.map(toLeg);
 
   // Agrupar filas de períodos por bucket para los reducers cross-moneda
   const rowsByBucket = new Map<string, PeriodRow[]>();

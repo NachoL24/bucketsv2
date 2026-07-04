@@ -63,6 +63,7 @@ export function fxConvert(
   arsPerUsd: Decimal,
 ): Decimal {
   if (from === to) return amount;
+  if (arsPerUsd.isZero()) throw new Error("arsPerUsd no puede ser 0");
   if (from === "USD" && to === "ARS") return amount.times(arsPerUsd);
   if (from === "ARS" && to === "USD") return amount.div(arsPerUsd);
   throw new Error(`Par de monedas no soportado: ${from}→${to}`);
