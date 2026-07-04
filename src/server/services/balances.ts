@@ -1,7 +1,7 @@
 import Decimal from "decimal.js";
 import type { PrismaClient } from "@prisma/client";
 
-import { money, sum } from "@/lib/money";
+import { money, sum, fxConvert } from "@/lib/money";
 
 // Cálculo de balances DERIVADOS de los movimientos (§2.2). No se almacenan.
 // Para V1 (un solo usuario dogfooding) reducimos en TS; si se vuelve caro,
@@ -15,10 +15,16 @@ export interface MovementLeg {
   accountToId: string | null;
   amountFrom: { toString(): string } | string | number | null;
   amountTo: { toString(): string } | string | number | null;
+  currencyTo: string | null;
   bucketId: string | null;
   bucketFromId: string | null;
   bucketToId: string | null;
   bucketDelta: { toString(): string } | string | number | null;
+  reserveDelta: { toString(): string } | string | number | null;
+  reserveCurrency: string | null;
+  fxRate: { toString(): string } | string | number | null;
+  /** Moneda del bucket primario (bucketId). Prisma: `bucket: { select: { currency } }` aplanado por el caller. */
+  bucketCurrency: string | null;
 }
 
 function dec(v: MovementLeg["amountFrom"]): Decimal {
@@ -154,11 +160,107 @@ export const LEG_SELECT = {
   accountToId: true,
   amountFrom: true,
   amountTo: true,
+  currencyTo: true,
   bucketId: true,
   bucketFromId: true,
   bucketToId: true,
   bucketDelta: true,
+  reserveDelta: true,
+  reserveCurrency: true,
+  fxRate: true,
+  bucket: { select: { currency: true } },
 } as const;
+
+/** Aplana el select de Prisma a MovementLeg (bucket.currency → bucketCurrency). */
+export function toLeg(m: {
+  bucket: { currency: string } | null;
+  [k: string]: unknown;
+}): MovementLeg {
+  const { bucket, ...rest } = m;
+  return { ...(rest as Omit<MovementLeg, "bucketCurrency">), bucketCurrency: bucket?.currency ?? null };
+}
+
+/** Efectos de los movimientos sobre un bucket, separados por slice de moneda. */
+export interface BucketSlices {
+  firm: Decimal;
+  reserves: Record<string, Decimal>;
+}
+
+function addReserve(s: BucketSlices, ccy: string, amt: Decimal) {
+  if (amt.isZero()) return;
+  s.reserves[ccy] = (s.reserves[ccy] ?? new Decimal(0)).plus(amt);
+}
+
+/** Suma amt al slice que corresponda: firme si ccy es la del bucket, reserva si no. */
+function addSlice(s: BucketSlices, bucketCurrency: string, ccy: string, amt: Decimal) {
+  if (ccy === bucketCurrency) s.firm = s.firm.plus(amt);
+  else addReserve(s, ccy, amt);
+}
+
+// Efectos por slice. Reglas (spec 2026-07-04 §3-§4):
+// - Marcado (reserveDelta/bucketDelta nuevos): bucketDelta = firme del bucket
+//   primario; reserveDelta = slice reserveCurrency del bucket primario.
+// - credit_expense: el bucket de pago (bucketToId) recibe los MISMOS slices que
+//   entrega la categoría (regla de oro) + la diferencia del split como firme en
+//   moneda tarjeta. Legado (sin marca): amountTo a ambos, como siempre.
+// - credit_payment: firme del bucket de pago baja por amountFrom (sin cambios).
+// - bucket_transfer / expense legado: bucketDelta firme (sin cambios).
+export function bucketSliceEffects(
+  movements: MovementLeg[],
+  bucketId: string,
+  bucketCurrency: string,
+): BucketSlices {
+  const s: BucketSlices = { firm: new Decimal(0), reserves: {} };
+  for (const m of movements) {
+    const marked = m.reserveDelta != null || (m.type === "credit_expense" && m.bucketDelta != null);
+
+    if (m.type === "credit_expense") {
+      if (m.bucketId === bucketId) {
+        if (marked) {
+          s.firm = s.firm.plus(dec(m.bucketDelta));
+          if (m.reserveCurrency) addReserve(s, m.reserveCurrency, dec(m.reserveDelta));
+        } else {
+          s.firm = s.firm.minus(dec(m.amountTo)); // legado
+        }
+      }
+      if (m.bucketToId === bucketId) {
+        if (marked) {
+          const rate = dec(m.fxRate);
+          const safeRate = rate.isZero() ? new Decimal(1) : rate;
+          const cardCcy = m.currencyTo ?? bucketCurrency;
+          const catCcy = m.bucketCurrency ?? cardCcy;
+          const firmGiven = dec(m.bucketDelta).abs();
+          const resGiven = dec(m.reserveDelta).abs();
+          // Regla de oro: llegan los mismos slices que entregó la categoría.
+          addSlice(s, bucketCurrency, catCcy, firmGiven);
+          if (m.reserveCurrency) addSlice(s, bucketCurrency, m.reserveCurrency, resGiven);
+          // Split diff en moneda tarjeta (clamp a 0: residuos de redondeo).
+          const givenInCard = fxConvert(firmGiven, catCcy, cardCcy, safeRate)
+            .plus(m.reserveCurrency ? fxConvert(resGiven, m.reserveCurrency, cardCcy, safeRate) : new Decimal(0));
+          const diff = dec(m.amountTo).minus(givenInCard);
+          if (diff.gt(0)) addSlice(s, bucketCurrency, cardCcy, diff);
+        } else {
+          s.firm = s.firm.plus(dec(m.amountTo)); // legado
+        }
+      }
+      continue;
+    }
+
+    if (m.type === "credit_payment") {
+      if (m.bucketFromId === bucketId) s.firm = s.firm.minus(dec(m.amountFrom));
+      continue;
+    }
+
+    // expense / exchange marcado / bucket_transfer / futuro: patas genéricas.
+    if (m.bucketId === bucketId) {
+      s.firm = s.firm.plus(dec(m.bucketDelta));
+      if (m.reserveCurrency) addReserve(s, m.reserveCurrency, dec(m.reserveDelta));
+    }
+    if (m.bucketToId === bucketId) s.firm = s.firm.plus(dec(m.bucketDelta));
+    if (m.bucketFromId === bucketId) s.firm = s.firm.minus(dec(m.bucketDelta));
+  }
+  return s;
+}
 
 export async function accountBalanceFor(
   db: PrismaClient,

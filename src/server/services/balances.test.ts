@@ -8,6 +8,7 @@ import {
   toAssign,
   bucketAvailableFromPeriods,
   toAssignByCurrency,
+  bucketSliceEffects,
   type MovementLeg,
   type PeriodRow,
 } from "./balances";
@@ -51,10 +52,15 @@ const mk = (over: Partial<MovementLeg>): MovementLeg => ({
   accountToId: null,
   amountFrom: null,
   amountTo: null,
+  currencyTo: null,
   bucketId: null,
   bucketFromId: null,
   bucketToId: null,
   bucketDelta: null,
+  reserveDelta: null,
+  reserveCurrency: null,
+  fxRate: null,
+  bucketCurrency: null,
   ...over,
 });
 
@@ -179,5 +185,94 @@ describe("toAssign", () => {
 
   it("listas vacías = 0", () => {
     expect(toAssign([], []).toString()).toBe("0");
+  });
+});
+
+describe("bucketSliceEffects", () => {
+  it("expense marcado: firme y reserva por separado", () => {
+    // Gasto US$100 con cuenta USD contra sobre ARS: consumió US$30 de reserva
+    // + $91.000 firmes (70 × 1300).
+    const movs = [mk({
+      type: "expense", bucketId: "b1",
+      bucketDelta: "-91000", reserveDelta: "-30", reserveCurrency: "USD", fxRate: "1300",
+    })];
+    const fx = bucketSliceEffects(movs, "b1", "ARS");
+    expect(fx.firm.toString()).toBe("-91000");
+    expect(fx.reserves.USD.toString()).toBe("-30");
+  });
+
+  it("expense legado (sin marca): bucketDelta va todo a firme", () => {
+    const movs = [mk({ type: "expense", bucketId: "b1", bucketDelta: "-5000" })];
+    const fx = bucketSliceEffects(movs, "b1", "ARS");
+    expect(fx.firm.toString()).toBe("-5000");
+    expect(Object.keys(fx.reserves)).toHaveLength(0);
+  });
+
+  it("credit_expense legado: categoría baja y reserva de pago sube por amountTo", () => {
+    const movs = [mk({ type: "credit_expense", bucketId: "cat", bucketToId: "pago", amountTo: "5000" })];
+    expect(bucketSliceEffects(movs, "cat", "ARS").firm.toString()).toBe("-5000");
+    expect(bucketSliceEffects(movs, "pago", "ARS").firm.toString()).toBe("5000");
+  });
+
+  it("credit_expense flujo 2: el slice USD viaja de la categoría al bucket de pago", () => {
+    // Gasto $200.000 con Visa ARS; la categoría ARS entregó US$153.85 de su reserva.
+    const movs = [mk({
+      type: "credit_expense", bucketId: "cat", bucketToId: "pago",
+      amountTo: "200000", currencyTo: "ARS", bucketCurrency: "ARS",
+      bucketDelta: null, reserveDelta: "-153.85", reserveCurrency: "USD", fxRate: "1300",
+    })];
+    const cat = bucketSliceEffects(movs, "cat", "ARS");
+    expect(cat.firm.toString()).toBe("0");
+    expect(cat.reserves.USD.toString()).toBe("-153.85");
+    const pago = bucketSliceEffects(movs, "pago", "ARS");
+    expect(pago.reserves.USD.toString()).toBe("153.85");
+    // Split diff = 200000 − fxConvert(153.85 USD→ARS, 1300) = −5 → clamp a 0, nunca negativo.
+    expect(pago.firm.gte(0)).toBe(true);
+  });
+
+  it("credit_expense flujo 1 (Uruguay): US$30 de reserva + $91.000 firmes; el pago USD recibe firme USD + slice ARS", () => {
+    const movs = [mk({
+      type: "credit_expense", bucketId: "cat", bucketToId: "pago",
+      amountTo: "100", currencyTo: "USD", bucketCurrency: "ARS",
+      bucketDelta: "-91000", reserveDelta: "-30", reserveCurrency: "USD", fxRate: "1300",
+    })];
+    const cat = bucketSliceEffects(movs, "cat", "ARS");
+    expect(cat.firm.toString()).toBe("-91000");
+    expect(cat.reserves.USD.toString()).toBe("-30");
+    const pago = bucketSliceEffects(movs, "pago", "USD");
+    // Recibe: 30 USD (misma moneda que el pago → firme) + slice ARS 91000
+    // + split diff = 100 − 30 − fxConvert(91000→USD) = 0.
+    expect(pago.firm.toString()).toBe("30");
+    expect(pago.reserves.ARS.toString()).toBe("91000");
+  });
+
+  it("credit_expense con split: la diferencia llega firme al bucket de pago en moneda tarjeta", () => {
+    // $100.000 con tarjeta ARS, mi parte $60.000 (todo firme), categoría ARS.
+    const movs = [mk({
+      type: "credit_expense", bucketId: "cat", bucketToId: "pago",
+      amountTo: "100000", currencyTo: "ARS", bucketCurrency: "ARS",
+      bucketDelta: "-60000", reserveDelta: null, fxRate: null,
+    })];
+    expect(bucketSliceEffects(movs, "cat", "ARS").firm.toString()).toBe("-60000");
+    expect(bucketSliceEffects(movs, "pago", "ARS").firm.toString()).toBe("100000");
+  });
+
+  it("exchange marcado (conversión sobre bucket de pago): reserva baja, firme sube", () => {
+    const movs = [mk({
+      type: "exchange", bucketId: "pago",
+      bucketDelta: "207700", reserveDelta: "-153.85", reserveCurrency: "USD", fxRate: "1350",
+    })];
+    const fx = bucketSliceEffects(movs, "pago", "ARS");
+    expect(fx.firm.toString()).toBe("207700");
+    expect(fx.reserves.USD.toString()).toBe("-153.85");
+  });
+
+  it("credit_payment y bucket_transfer: firme, como siempre", () => {
+    const movs = [
+      mk({ type: "credit_payment", bucketFromId: "pago", amountFrom: "200000" }),
+      mk({ type: "bucket_transfer", bucketFromId: "pago", bucketDelta: "7700" }),
+    ];
+    const fx = bucketSliceEffects(movs, "pago", "ARS");
+    expect(fx.firm.toString()).toBe("-207700");
   });
 });

@@ -51,3 +51,19 @@ export function roundMoney(value: MoneyInput): Decimal {
 export function formatMoney(value: MoneyInput): string {
   return money(value).toFixed(DISPLAY_DECIMALS, ROUNDING);
 }
+
+/**
+ * Convierte entre ARS y USD con la cotización normalizada como PESOS POR DÓLAR.
+ * Única función de conversión de la app: nunca operar rates a mano.
+ */
+export function fxConvert(
+  amount: Decimal,
+  from: string,
+  to: string,
+  arsPerUsd: Decimal,
+): Decimal {
+  if (from === to) return amount;
+  if (from === "USD" && to === "ARS") return amount.times(arsPerUsd);
+  if (from === "ARS" && to === "USD") return amount.div(arsPerUsd);
+  throw new Error(`Par de monedas no soportado: ${from}→${to}`);
+}
