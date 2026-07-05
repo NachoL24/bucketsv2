@@ -270,8 +270,14 @@ export function bucketSliceEffects(
 // Disponible del sobre = firme (filas firmes + efecto firme) + cada slice de
 // reserva (filas de esa moneda + efectos marcados) valuado a la cotización de
 // REFERENCIA del usuario. Fallback sin referencia: promedio ponderado de los
-// indicativeRate de las filas de esa moneda (comportamiento Fase 1); si tampoco
-// hay, 0 (conservador). La referencia siempre es ARS por USD → fxConvert.
+// indicativeRate de las filas de esa moneda (comportamiento Fase 1). Cuando
+// allocated=0 el avgRate es 0 y el slice se valúa en 0 — este caso es inalcanzable
+// en el flujo normal porque el fondeo siempre crea un bucketPeriod antes de generar
+// efectos de reserva. La referencia siempre es ARS por USD → fxConvert.
+/**
+ * @precondition `fxRateUsdArs`, si no es null, debe ser > 0 (garantizado por el
+ * CHECK `fx_rate_usd_ars_positive` en DB). `fxConvert` lanza si recibe 0.
+ */
 export function bucketAvailableFromSlices(
   bucketCurrency: string,
   rows: PeriodRow[],

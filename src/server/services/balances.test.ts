@@ -300,6 +300,23 @@ describe("bucketAvailableFromSlices", () => {
     expect(bucketAvailableFromSlices("ARS", rows, fx, "1300").toString()).toBe("59995");
   });
 
+  it("sin referencia + efectos de reserva: fallback ponderado aplica rate sobre el slice ya neteado", () => {
+    // slice = 200 − 153.85 = 46.15; avgRate = (200×1300)/200 = 1300 → 46.15×1300 = 59995
+    const fx: BucketSlices = { firm: new Decimal(0), reserves: { USD: new Decimal("-153.85") } };
+    expect(bucketAvailableFromSlices("ARS", rows, fx, null).toString()).toBe("59995");
+  });
+
+  it("sin referencia + múltiples filas a distinto rate: avgRate ponderado", () => {
+    // avgRate = (200×1300 + 100×1500)/300 = 410000/300 = 1366.666...
+    // value = 300 × 1366.666... — Decimal.js produce 410000.00000000000001 por el redondeo del avgRate intermedio
+    const multiRows: PeriodRow[] = [
+      { sourceCurrency: "USD", allocated: "200", indicativeRate: "1300" },
+      { sourceCurrency: "USD", allocated: "100", indicativeRate: "1500" },
+    ];
+    const fx: BucketSlices = { firm: new Decimal(0), reserves: {} };
+    expect(bucketAvailableFromSlices("ARS", multiRows, fx, null).toString()).toBe("410000.00000000000001");
+  });
+
   it("firme = filas firmes + efecto firme, sin cotización", () => {
     const r: PeriodRow[] = [{ sourceCurrency: "ARS", allocated: "50000", indicativeRate: null }];
     const fx: BucketSlices = { firm: new Decimal(-20000), reserves: {} };
