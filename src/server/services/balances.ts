@@ -1,7 +1,6 @@
 import Decimal from "decimal.js";
-import type { PrismaClient } from "@prisma/client";
 
-import { money, sum, fxConvert } from "@/lib/money";
+import { money, fxConvert } from "@/lib/money";
 
 // Cálculo de balances DERIVADOS de los movimientos (§2.2). No se almacenan.
 // Para V1 (un solo usuario dogfooding) reducimos en TS; si se vuelve caro,
@@ -51,56 +50,6 @@ export function accountBalance(
     }
   }
   return bal;
-}
-
-// Balance de un bucket = delta del bucket primario (income +, expense -) más lo
-// que entra por bucket_transfer (bucketTo) menos lo que sale (bucketFrom).
-// Los tipos de crédito se suman en su slice.
-export function bucketBalance(
-  movements: MovementLeg[],
-  bucketId: string,
-): Decimal {
-  let bal = new Decimal(0);
-  for (const m of movements) {
-    // Los tipos de crédito tocan DOS buckets con signos opuestos y un solo monto;
-    // no se pueden expresar con la única columna bucket_delta, así que se calculan
-    // type-aware desde amountTo/amountFrom.
-    if (m.type === "credit_expense") {
-      if (m.bucketId === bucketId) bal = bal.minus(dec(m.amountTo)); // categoría baja
-      if (m.bucketToId === bucketId) bal = bal.plus(dec(m.amountTo)); // reserve sube
-      continue;
-    }
-    if (m.type === "credit_payment") {
-      if (m.bucketFromId === bucketId) bal = bal.minus(dec(m.amountFrom)); // reserve baja
-      continue;
-    }
-    if (m.bucketId === bucketId) bal = bal.plus(dec(m.bucketDelta));
-    if (m.bucketToId === bucketId) bal = bal.plus(dec(m.bucketDelta));
-    if (m.bucketFromId === bucketId) bal = bal.minus(dec(m.bucketDelta));
-  }
-  return bal;
-}
-
-// Disponible de un sobre = lo asignado (Σ bucket_periods.allocated) + el efecto neto
-// de los movimientos sobre ese bucket (gasto −, transfer ±, crédito). El ingreso ya
-// no aporta a buckets (entra a "Para asignar").
-export function bucketAvailable(
-  movements: MovementLeg[],
-  bucketId: string,
-  allocatedTotal: { toString(): string } | string | number,
-): Decimal {
-  return money(String(allocatedTotal)).plus(bucketBalance(movements, bucketId));
-}
-
-// "Para asignar" de UNA moneda = plata real (cuentas bank/wallet/cash) menos lo ya
-// repartido en sobres. Derivado; el caller agrupa por moneda.
-export function toAssign(
-  realAccountBalances: Array<{ toString(): string } | string | number>,
-  bucketAvailables: Array<{ toString(): string } | string | number>,
-): Decimal {
-  return sum(realAccountBalances.map(String)).minus(
-    sum(bucketAvailables.map(String)),
-  );
 }
 
 // Fila de un período de fondeo. El allocated viene en la moneda de origen
@@ -315,24 +264,6 @@ export function bucketAvailableFromSlices(
   return total;
 }
 
-/** Slices actuales de un bucket desde la DB (filas de fondeo + efectos marcados), en moneda de origen. */
-export async function bucketSlicesFor(
-  db: PrismaClient,
-  bucketId: string,
-): Promise<{ currency: string; firm: Decimal; reserves: Record<string, Decimal> }> {
-  const [bucket, periods, movements] = await Promise.all([
-    db.bucket.findUniqueOrThrow({ where: { id: bucketId }, select: { currency: true } }),
-    db.bucketPeriod.findMany({ where: { bucketId }, select: { allocated: true, sourceCurrency: true } }),
-    db.movement.findMany({
-      where: { OR: [{ bucketId }, { bucketFromId: bucketId }, { bucketToId: bucketId }] },
-      select: LEG_SELECT,
-    }),
-  ]);
-  const effects = bucketSliceEffects(movements.map(toLeg), bucketId, bucket.currency);
-  const { firm, reserves } = combineSlices(bucket.currency, periods, effects);
-  return { currency: bucket.currency, firm, reserves };
-}
-
 // Efecto neto de los movimientos sobre TODOS los sobres, agrupado por la moneda
 // del SLICE (firme → moneda del sobre; reserva → reserveCurrency). Alimenta
 // toAssignByCurrency: así "Para asignar" descuenta en la moneda verdadera de la
@@ -354,57 +285,3 @@ export function bucketEffectsByCurrency(
   return out;
 }
 
-export async function accountBalanceFor(
-  db: PrismaClient,
-  accountId: string,
-): Promise<Decimal> {
-  const movements = await db.movement.findMany({
-    where: { OR: [{ accountFromId: accountId }, { accountToId: accountId }] },
-    select: LEG_SELECT,
-  });
-  return accountBalance(movements.map(toLeg), accountId);
-}
-
-export async function bucketBalanceFor(
-  db: PrismaClient,
-  bucketId: string,
-): Promise<Decimal> {
-  const movements = await db.movement.findMany({
-    where: {
-      OR: [{ bucketId }, { bucketFromId: bucketId }, { bucketToId: bucketId }],
-    },
-    select: LEG_SELECT,
-  });
-  return bucketBalance(movements.map(toLeg), bucketId);
-}
-
-// Disponible real de un bucket consultando la DB: considera moneda de origen y
-// cotización indicativa para reservas cross-moneda. Usado por fund/detail y tests.
-export async function bucketAvailableFor(
-  db: PrismaClient,
-  bucketId: string,
-  fxRateUsdArs: string | null = null,
-): Promise<Decimal> {
-  const [bucket, periods, movements] = await Promise.all([
-    db.bucket.findUniqueOrThrow({ where: { id: bucketId }, select: { currency: true } }),
-    db.bucketPeriod.findMany({
-      where: { bucketId },
-      select: { allocated: true, sourceCurrency: true, indicativeRate: true },
-    }),
-    db.movement.findMany({
-      where: { OR: [{ bucketId }, { bucketFromId: bucketId }, { bucketToId: bucketId }] },
-      select: LEG_SELECT,
-    }),
-  ]);
-  const rows: PeriodRow[] = periods.map((p) => ({
-    sourceCurrency: p.sourceCurrency,
-    allocated: p.allocated.toString(),
-    indicativeRate: p.indicativeRate?.toString() ?? null,
-  }));
-  return bucketAvailableFromSlices(
-    bucket.currency,
-    rows,
-    bucketSliceEffects(movements.map(toLeg), bucketId, bucket.currency),
-    fxRateUsdArs,
-  );
-}

@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
-import { accountBalanceFor, bucketBalanceFor } from "@/server/services/balances";
+import { accountBalanceFor, bucketSlicesFor } from "@/server/services/bucket-queries";
 import { resetDb } from "@/test/reset-db";
 
 async function authedCaller(userId: string) {
@@ -54,8 +54,8 @@ describe("credit_expense", () => {
     });
 
     expect((await accountBalanceFor(db, card.id)).toString()).toBe("5000"); // deuda
-    expect((await bucketBalanceFor(db, cat.id)).toString()).toBe("-5000");
-    expect((await bucketBalanceFor(db, paymentBucket.id)).toString()).toBe("5000");
+    expect((await bucketSlicesFor(db, cat.id)).firm.toString()).toBe("-5000");
+    expect((await bucketSlicesFor(db, paymentBucket.id)).firm.toString()).toBe("5000");
   });
 
   it("rechaza usar el bucket de pago como categoría", async () => {
@@ -100,7 +100,7 @@ describe("credit_payment", () => {
 
     expect((await accountBalanceFor(db, bank.id)).toString()).toBe("-2000");
     expect((await accountBalanceFor(db, card.id)).toString()).toBe("3000"); // deuda
-    expect((await bucketBalanceFor(db, paymentBucket.id)).toString()).toBe("3000");
+    expect((await bucketSlicesFor(db, paymentBucket.id)).firm.toString()).toBe("3000");
   });
 
   it("rechaza pagar más de lo reservado", async () => {

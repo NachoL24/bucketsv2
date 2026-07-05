@@ -4,7 +4,7 @@ import Decimal from "decimal.js";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
 import { createMovement } from "@/server/services/movements";
-import { accountBalanceFor, bucketSlicesFor } from "@/server/services/balances";
+import { accountBalanceFor, bucketSlicesFor } from "@/server/services/bucket-queries";
 import { getOverview } from "@/server/services/overview";
 import { createCreditCard } from "@/server/services/credit-cards";
 import type { Account, Bucket } from "@prisma/client";

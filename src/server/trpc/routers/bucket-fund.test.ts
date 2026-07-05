@@ -4,7 +4,7 @@ import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
-import { bucketAvailableFor } from "@/server/services/balances";
+import { bucketAvailableFor } from "@/server/services/bucket-queries";
 
 async function authedCaller(userId: string) {
   const ctx = await createTRPCContext({

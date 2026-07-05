@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import type { PrismaClient, Currency } from "@prisma/client";
 
 import { money } from "@/lib/money";
-import { bucketSlicesFor } from "./balances";
+import { bucketSlicesFor } from "./bucket-queries";
 import { planSliceConsumption, RateRequiredError } from "./slices";
 import type { ConsumptionPlan } from "./slices";
 

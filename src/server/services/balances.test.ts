@@ -3,9 +3,6 @@ import Decimal from "decimal.js";
 
 import {
   accountBalance,
-  bucketBalance,
-  bucketAvailable,
-  toAssign,
   toAssignByCurrency,
   bucketSliceEffects,
   bucketAvailableFromSlices,
@@ -78,29 +75,6 @@ describe("accountBalance", () => {
   });
 });
 
-describe("bucketBalance", () => {
-  it("aplica el delta del bucket primario y las transferencias entre buckets", () => {
-    const X = "buc-X";
-    const movs = [
-      mk({ type: "income", bucketId: X, bucketDelta: "1000" }),
-      mk({ type: "expense", bucketId: X, bucketDelta: "-300" }),
-      mk({
-        type: "bucket_transfer",
-        bucketFromId: X,
-        bucketToId: "buc-Y",
-        bucketDelta: "200",
-      }),
-      mk({
-        type: "bucket_transfer",
-        bucketFromId: "buc-Z",
-        bucketToId: X,
-        bucketDelta: "50",
-      }),
-    ];
-    expect(bucketBalance(movs, X).toString()).toBe("550"); // 1000 - 300 - 200 + 50
-  });
-});
-
 describe("balances con tipos de crédito", () => {
   const CARD = "acc-card";
   const REAL = "acc-real";
@@ -132,40 +106,6 @@ describe("balances con tipos de crédito", () => {
     expect(accountBalance(movs, REAL).toString()).toBe("-2000");
   });
 
-  it("la categoría baja y el reserve sigue la deuda (invariante reserve ≈ deuda)", () => {
-    expect(bucketBalance(movs, CAT).toString()).toBe("-5000");
-    expect(bucketBalance(movs, RESERVE).toString()).toBe("3000"); // 5000 - 2000
-    // invariante central: reserve de pago == deuda de la tarjeta
-    expect(bucketBalance(movs, RESERVE).toString()).toBe(
-      accountBalance(movs, CARD).toString(),
-    );
-  });
-});
-
-describe("bucketAvailable", () => {
-  const B = "buc-1";
-  const movs = [
-    mk({ type: "expense", bucketId: B, bucketDelta: "-300" }),
-    mk({ type: "expense", bucketId: B, bucketDelta: "-50" }),
-  ];
-
-  it("disponible = asignado − gastado", () => {
-    expect(bucketAvailable(movs, B, "1000").toString()).toBe("650");
-  });
-
-  it("sin asignación, disponible = 0 − gastado", () => {
-    expect(bucketAvailable(movs, B, "0").toString()).toBe("-350");
-  });
-});
-
-describe("toAssign", () => {
-  it("Para asignar = Σ cuentas reales − Σ disponible de buckets", () => {
-    expect(toAssign(["1000", "500"], ["650", "200"]).toString()).toBe("650");
-  });
-
-  it("listas vacías = 0", () => {
-    expect(toAssign([], []).toString()).toBe("0");
-  });
 });
 
 describe("bucketSliceEffects", () => {
