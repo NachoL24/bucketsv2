@@ -57,10 +57,10 @@ test("flujo de sobres: ingreso → fondear → gastar → disponible/grilla", as
   // gasto $500 desde Super
   await page.goto("/movimientos");
   await page.getByLabel("Tipo").selectOption("expense");
-  const origen = page.getByLabel("Cuenta origen");
+  const origen = page.getByLabel("Cuenta");
   await origen.selectOption({ label: "Galicia (ARS)" });
   await expect(origen).toHaveValue(/.+/);
-  const bucketSel = page.getByLabel("Bucket (opcional)");
+  const bucketSel = page.getByLabel("Categoría (opcional)");
   await bucketSel.selectOption({ label: "Super (ARS)" });
   await expect(bucketSel).toHaveValue(/.+/);
   await page.getByLabel("Monto").fill("500");

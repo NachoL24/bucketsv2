@@ -45,10 +45,10 @@ test("flujo crítico: signup → cuenta → tarjeta → gasto con tarjeta → da
   await page.getByRole("button", { name: "Crear" }).click();
   await expect(page.getByText("Salidas")).toBeVisible();
 
-  // gasto con tarjeta
+  // gasto con tarjeta: tipo "Gasto" + elegir la tarjeta como cuenta ⇒ credit_expense por atrás
   await page.goto("/movimientos");
-  await page.getByLabel("Tipo").selectOption("credit_expense");
-  const tarjeta = page.getByLabel("Tarjeta");
+  await page.getByLabel("Tipo").selectOption("expense");
+  const tarjeta = page.getByLabel("Cuenta");
   await tarjeta.selectOption({ label: "Visa (ARS)" });
   await expect(tarjeta).toHaveValue(/.+/); // espera el commit del estado en React
   const categoria = page.getByLabel("Categoría");
