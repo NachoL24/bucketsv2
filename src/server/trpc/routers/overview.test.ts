@@ -44,6 +44,7 @@ describe("overview.get", () => {
     // Gastar de un sobre NO cambia "Para asignar": el gasto baja real y disponible
     // por igual (presupuesto por sobres).
     expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("7000");
+    expect(ov.fxRateUsdArs).toBeNull();
   });
 
   it("reservar USD para un sobre ARS descuenta del pozo USD, no del ARS", async () => {

@@ -10,6 +10,7 @@ import {
   toAssignByCurrency,
   toLeg,
   LEG_SELECT,
+  type BucketSlices,
   type PeriodRow,
 } from "./balances";
 
@@ -54,6 +55,13 @@ export async function getOverview(db: PrismaClient, userId: string) {
       .filter((id): id is string => id !== null),
   );
 
+  // Pre-computar slice effects por bucket: evita el doble scan O(2×N×M) que ocurría
+  // al llamar bucketSliceEffects tanto en available como dentro de bucketEffectsByCurrency.
+  const sliceEffectsByBucket = new Map<string, BucketSlices>();
+  for (const b of buckets) {
+    sliceEffectsByBucket.set(b.id, bucketSliceEffects(legs, b.id, b.currency));
+  }
+
   const bucketDtos = buckets.map((b) => ({
     id: b.id,
     name: b.name,
@@ -63,7 +71,7 @@ export async function getOverview(db: PrismaClient, userId: string) {
     available: bucketAvailableFromSlices(
       b.currency,
       rowsByBucket.get(b.id) ?? [],
-      bucketSliceEffects(legs, b.id, b.currency),
+      sliceEffectsByBucket.get(b.id)!,
       fxRef,
     ).toString(),
     isPaymentBucket: paymentBucketIds.has(b.id),
@@ -102,7 +110,7 @@ export async function getOverview(db: PrismaClient, userId: string) {
 
   // Efecto neto de los movimientos sobre los sobres, agrupado por moneda del SLICE.
   // Así "Para asignar" no se mueve al gastar cross-moneda (la marca viaja en la moneda real).
-  const effByCcy = bucketEffectsByCurrency(legs, buckets.map((b) => ({ id: b.id, currency: b.currency })));
+  const effByCcy = bucketEffectsByCurrency(legs, buckets.map((b) => ({ id: b.id, currency: b.currency })), sliceEffectsByBucket);
   const bucketEffects = (["ARS", "USD"] as const).map((cur) => ({
     currency: cur,
     effect: (effByCcy[cur] ?? new Decimal(0)).toString(),

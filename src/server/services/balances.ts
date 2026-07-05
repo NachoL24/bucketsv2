@@ -327,13 +327,14 @@ export async function bucketSlicesFor(
 export function bucketEffectsByCurrency(
   movements: MovementLeg[],
   buckets: Array<{ id: string; currency: string }>,
+  sliceCache?: Map<string, BucketSlices>,
 ): Record<string, Decimal> {
   const out: Record<string, Decimal> = {};
   const add = (ccy: string, amt: Decimal) => {
     out[ccy] = (out[ccy] ?? new Decimal(0)).plus(amt);
   };
   for (const b of buckets) {
-    const fx = bucketSliceEffects(movements, b.id, b.currency);
+    const fx = sliceCache?.get(b.id) ?? bucketSliceEffects(movements, b.id, b.currency);
     add(b.currency, fx.firm);
     for (const [ccy, amt] of Object.entries(fx.reserves)) add(ccy, amt);
   }
