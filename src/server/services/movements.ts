@@ -62,6 +62,10 @@ export type CreateMovementInput =
       accountToId: string; // la tarjeta de crédito
       bucketId: string; // categoría del gasto (monthly|goal)
       amountTo: string;
+      /** Mi parte (split), en la moneda de la tarjeta. Default: el total. */
+      bucketAmount?: string;
+      /** Cotización ARS por USD (flujo cross-moneda o fallback si no hay en el user). */
+      rate?: string;
       occurredAt?: string;
       description?: string;
     }
@@ -306,8 +310,9 @@ export async function createMovement(
     }
 
     case "credit_expense": {
-      // Gasto con tarjeta: UN insert con tres patas (deuda +, categoría -, reserve +).
-      // El reserve (bucketToId) NO lo elige el usuario: es el de la tarjeta.
+      // Gasto con tarjeta: deuda +total (moneda tarjeta); la categoría entrega
+      // slices por MI PARTE (regla de consumo) y el bucket de pago recibe esos
+      // mismos slices + la diferencia del split como firme (regla de oro, spec §3).
       const card = await loadAccount(db, userId, input.accountToId);
       if (card.type !== "credit_card") {
         badRequest("La cuenta destino debe ser una tarjeta de crédito.");
@@ -316,11 +321,37 @@ export async function createMovement(
         badRequest("La tarjeta no tiene bucket de pago vinculado.");
       }
       const category = await loadBucket(db, userId, input.bucketId);
-      // La categoría no puede ser el bucket de pago de una tarjeta (lo mueve el flujo de crédito).
       await assertNotPaymentBucket(db, userId, category.id);
-      if (category.currency !== card.currency) {
-        badRequest("La categoría y la tarjeta deben ser de la misma moneda.");
+
+      const myShare = money(input.bucketAmount ?? input.amountTo);
+      if (myShare.gt(money(input.amountTo))) {
+        badRequest("Mi parte no puede superar el total del gasto.");
       }
+
+      // Cotización: la del input (gasto cross) o la de referencia del usuario (flujo 2).
+      const user = await db.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { fxRateUsdArs: true },
+      });
+      const arsPerUsd = input.rate ?? user.fxRateUsdArs?.toString() ?? null;
+
+      const slices = await bucketSlicesFor(db, category.id);
+      let plan;
+      try {
+        plan = planSliceConsumption({
+          bucketCurrency: category.currency,
+          spendCurrency: card.currency,
+          amount: myShare.toString(),
+          slices,
+          arsPerUsd,
+        });
+      } catch (e) {
+        if (e instanceof RateRequiredError) {
+          badRequest("Gasto en otra moneda: necesita una cotización (pesos por dólar).");
+        }
+        throw e;
+      }
+
       return db.movement.create({
         data: {
           ...base,
@@ -330,6 +361,7 @@ export async function createMovement(
           currencyTo: card.currency,
           bucketId: category.id,
           bucketToId: card.paymentBucketId,
+          ...planToSliceFields(plan, arsPerUsd),
         },
       });
     }

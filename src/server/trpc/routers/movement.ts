@@ -58,6 +58,8 @@ const createInput = z.discriminatedUnion("type", [
     accountToId: z.string().uuid(), // la tarjeta
     bucketId: z.string().uuid(), // categoría
     amountTo: positiveMoneyString,
+    bucketAmount: positiveMoneyString.optional(),
+    rate: positiveMoneyString.optional(),
     occurredAt,
     description,
   }),
