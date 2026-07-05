@@ -7,7 +7,7 @@ import { currentPeriodStart } from "@/server/services/buckets";
 import { bucketHistory } from "@/server/services/bucket-history";
 import { bucketAvailableFor } from "@/server/services/balances";
 import { convertReservation } from "@/server/services/reservations";
-import { convertPaymentSlice } from "@/server/services/slices";
+import { convertPaymentSlice } from "@/server/services/payment-bucket";
 import { protectedProcedure, router } from "../trpc";
 
 const currency = z.enum(["ARS", "USD"]);

@@ -1,9 +1,6 @@
 import Decimal from "decimal.js";
-import { TRPCError } from "@trpc/server";
-import type { PrismaClient } from "@prisma/client";
 
 import { money, roundMoney, fxConvert } from "@/lib/money";
-import { bucketSlicesFor } from "./balances";
 
 export class RateRequiredError extends Error {
   constructor() { super("RATE_REQUIRED"); this.name = "RateRequiredError"; }
@@ -82,65 +79,3 @@ export function planSliceConsumption(args: {
   };
 }
 
-function badRequest(message: string): never {
-  throw new TRPCError({ code: "BAD_REQUEST", message });
-}
-
-// Conversión de un slice del bucket de pago: UN movimiento exchange con marca de
-// bucket (spec §4). Derivado: borrar el movimiento restaura el slice. NO muta
-// bucket_periods (eso es convertReservation, para reservas de FONDEO no gastadas).
-export async function convertPaymentSlice(
-  db: PrismaClient,
-  userId: string,
-  input: {
-    bucketId: string;
-    sliceCurrency: "ARS" | "USD";
-    amount: string;   // en sliceCurrency
-    rate: string;     // moneda del sobre por unidad del slice
-    fromAccountId: string;
-    toAccountId: string;
-  },
-) {
-  const bucket = await db.bucket.findFirst({ where: { id: input.bucketId, userId, archivedAt: null } });
-  if (!bucket) throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
-  const card = await db.account.findFirst({ where: { userId, paymentBucketId: bucket.id } });
-  if (!card) badRequest("Esta conversión es solo para buckets de pago de tarjeta.");
-  if (input.sliceCurrency === bucket.currency) badRequest("Ese slice ya está en la moneda del sobre.");
-
-  const slices = await bucketSlicesFor(db, bucket.id);
-  const pending = slices.reserves[input.sliceCurrency] ?? new Decimal(0);
-  const amount = money(input.amount);
-  if (amount.lte(0)) badRequest("El monto debe ser mayor a 0.");
-  if (amount.gt(pending)) badRequest("No podés convertir más que el slice pendiente.");
-
-  const [from, to] = await Promise.all([
-    db.account.findFirst({ where: { id: input.fromAccountId, userId, archivedAt: null } }),
-    db.account.findFirst({ where: { id: input.toAccountId, userId, archivedAt: null } }),
-  ]);
-  if (!from || !to) throw new TRPCError({ code: "NOT_FOUND", message: "Cuenta no encontrada." });
-  if (from.currency !== input.sliceCurrency) badRequest("La cuenta de origen debe ser de la moneda del slice.");
-  if (to.currency !== bucket.currency) badRequest("La cuenta de destino debe ser de la moneda del sobre.");
-
-  const firmGained = roundMoney(amount.times(money(input.rate)));
-  // fxRate del movimiento normalizado ARS por USD:
-  const arsPerUsd = input.sliceCurrency === "USD" ? money(input.rate) : new Decimal(1).div(money(input.rate));
-
-  return db.movement.create({
-    data: {
-      userId,
-      type: "exchange",
-      occurredAt: new Date(),
-      accountFromId: from.id,
-      accountToId: to.id,
-      amountFrom: amount.toString(),
-      amountTo: firmGained.toString(),
-      currencyFrom: from.currency,
-      currencyTo: to.currency,
-      fxRate: roundMoney(arsPerUsd).toString(),
-      bucketId: bucket.id,
-      bucketDelta: firmGained.toString(),          // firme sube
-      reserveDelta: amount.neg().toString(),        // slice baja
-      reserveCurrency: input.sliceCurrency,
-    },
-  });
-}

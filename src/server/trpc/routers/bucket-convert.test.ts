@@ -175,3 +175,57 @@ describe("bucket.convertPaymentSlice", () => {
     );
   });
 });
+
+describe("bucket.convertPaymentSlice — fxRate invertido (slice ARS en bucket USD)", () => {
+  // Caso Uruguay: tarjeta USD + categoría ARS deja slice ARS en el bucket de pago USD.
+  // Convierte ese slice ARS→USD y verifica el fxRate normalizado (arsPerUsd = 1/rate).
+  it("slice ARS en bucket de pago USD: firme USD sube, fxRate normalizado", async () => {
+    const api = await authedCaller(userId);
+
+    // Tarjeta USD → bucket de pago en USD.
+    const { account: visaUsd, paymentBucket } = await api.account.createCreditCard({ name: "Visa USD", currency: "USD" });
+
+    // Categoría ARS (sin reservas). El credit_expense cruzado generará reserves.ARS en el bucket de pago.
+    const compras = await api.bucket.create({ name: "Compras", currency: "ARS" });
+
+    // 70 USD contra categoría ARS, rate=1000 (ARS/USD):
+    //   planSliceConsumption → firmPart=70000 ARS, reservePart=0.
+    //   Regla de oro: el bucket de pago USD recibe reserves.ARS=70000.
+    await createMovement(db, userId, {
+      type: "credit_expense",
+      accountToId: visaUsd.id,
+      bucketId: compras.id,
+      amountTo: "70",
+      rate: "1000",
+    });
+
+    // Cuentas para la conversión ARS→USD.
+    const galiciaArs = await api.account.create({ name: "Galicia ARS", type: "bank", currency: "ARS", initialBalance: "100000" });
+    const walbitUsd = await api.account.create({ name: "Walbit USD", type: "wallet", currency: "USD" });
+
+    // Convertir 70000 ARS → USD. rate = 0.001 (USD por ARS = 1/1000).
+    //   firmGained = 70000 × 0.001 = 70 USD.
+    //   arsPerUsd = 1 / 0.001 = 1000.
+    const mov = await api.bucket.convertPaymentSlice({
+      bucketId: paymentBucket.id,
+      sliceCurrency: "ARS",
+      amount: "70000",
+      rate: "0.001",
+      fromAccountId: galiciaArs.id,
+      toAccountId: walbitUsd.id,
+    });
+
+    const slices = await bucketSlicesFor(db, paymentBucket.id);
+    // Slice ARS baja a 0.
+    expect((slices.reserves.ARS ?? new Decimal(0)).toString()).toBe("0");
+    // Firme USD sube: 70000 × 0.001 = 70.
+    expect(slices.firm.toString()).toBe("70");
+    // Cuenta ARS origen debitada: 100000 − 70000 = 30000.
+    expect((await accountBalanceFor(db, galiciaArs.id)).toString()).toBe("30000");
+    // Cuenta USD destino acreditada.
+    expect((await accountBalanceFor(db, walbitUsd.id)).toString()).toBe("70");
+    // fxRate normalizado: arsPerUsd = 1 / 0.001 = 1000.
+    const movement = await db.movement.findUniqueOrThrow({ where: { id: mov.id } });
+    expect(movement.fxRate?.toString()).toBe("1000");
+  });
+});
