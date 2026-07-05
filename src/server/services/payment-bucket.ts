@@ -69,15 +69,15 @@ export async function convertPaymentSlice(
   });
 }
 
-/** Deuda actual de la tarjeta dueña del bucket de pago + firme del bucket. */
+/** Deuda actual de la tarjeta dueña del bucket de pago + firme + moneda del bucket. */
 async function paymentBucketState(db: PrismaClient, userId: string, bucketId: string) {
   const card = await db.account.findFirst({ where: { userId, paymentBucketId: bucketId } });
   if (!card) badRequest("Esta operación es solo para buckets de pago de tarjeta.");
-  const [{ firm }, debt] = await Promise.all([
+  const [{ firm, currency }, debt] = await Promise.all([
     bucketSlicesFor(db, bucketId),
     accountBalanceFor(db, card.id),
   ]);
-  return { card, firm, debt };
+  return { firm, debt, currency };
 }
 
 // Sacar excedente (spec §4): movimiento de UNA pata de bucket — el firme baja y
@@ -87,8 +87,10 @@ export async function paymentWithdrawExcess(
   userId: string,
   input: { bucketId: string; amount: string },
 ) {
+  if (money(input.amount).lte(0)) badRequest("El monto debe ser mayor a 0.");
   const { firm, debt } = await paymentBucketState(db, userId, input.bucketId);
   const excess = firm.minus(debt);
+  if (excess.lte(0)) badRequest("No hay excedente: el firme no supera la deuda.");
   if (money(input.amount).gt(excess)) {
     badRequest("No podés sacar más que el excedente (firme − deuda).");
   }
@@ -112,8 +114,10 @@ export async function paymentCover(
   userId: string,
   input: { bucketId: string; amount: string; fromBucketId?: string },
 ) {
-  const { firm, debt } = await paymentBucketState(db, userId, input.bucketId);
+  if (money(input.amount).lte(0)) badRequest("El monto debe ser mayor a 0.");
+  const { firm, debt, currency } = await paymentBucketState(db, userId, input.bucketId);
   const shortfall = debt.minus(firm);
+  if (shortfall.lte(0)) badRequest("No hay faltante: el firme ya cubre la deuda.");
   if (money(input.amount).gt(shortfall)) {
     badRequest("No podés cubrir más que el faltante (deuda − firme).");
   }
@@ -123,8 +127,7 @@ export async function paymentCover(
       where: { id: input.fromBucketId, userId, archivedAt: null },
     });
     if (!from) throw new TRPCError({ code: "NOT_FOUND", message: "Bucket de origen no encontrado." });
-    const target = await db.bucket.findUniqueOrThrow({ where: { id: input.bucketId }, select: { currency: true } });
-    if (from.currency !== target.currency) badRequest("Cubrir faltante es en la moneda del bucket de pago.");
+    if (from.currency !== currency) badRequest("Cubrir faltante es en la moneda del bucket de pago.");
     fromBucketId = from.id;
   }
   return db.movement.create({

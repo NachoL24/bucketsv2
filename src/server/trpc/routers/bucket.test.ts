@@ -211,5 +211,6 @@ describe("bucket.paymentCover", () => {
     const m = await db.movement.findFirst({ orderBy: { createdAt: "desc" } });
     expect(m!.bucketToId).toBe(paymentBucketId2);
     expect(m!.bucketFromId).toBeNull();
+    expect((await bucketSlicesFor(db, paymentBucketId2)).firm.toString()).toBe("3000");
   });
 });
