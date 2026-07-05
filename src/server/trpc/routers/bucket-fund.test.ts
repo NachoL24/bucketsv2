@@ -77,11 +77,8 @@ describe("bucket.withdraw — guard bucket de pago", () => {
   it("rechaza withdraw sobre el bucket de pago de una tarjeta", async () => {
     const api = await authedCaller(userId);
     const { paymentBucket } = await api.account.createCreditCard({ name: "Visa ARS", currency: "ARS" });
-    // Insertamos una fila de período directamente para que el check de balance
-    // no se dispare antes que el guard del payment bucket.
-    await db.bucketPeriod.create({
-      data: { bucketId: paymentBucket.id, periodStart: new Date("2026-07-01"), allocated: "1000", sourceCurrency: "ARS" },
-    });
+    // El guard del payment bucket corre ANTES del check de balance, así que rechaza
+    // sin necesidad de fondear el bucket.
     await expect(
       api.bucket.withdraw({ bucketId: paymentBucket.id, sourceCurrency: "ARS", amount: "500" }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
