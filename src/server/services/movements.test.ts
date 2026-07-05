@@ -351,3 +351,57 @@ describe("createMovement: credit_expense (cross-moneda + split)", () => {
     expect(Object.keys(pago.reserves)).toHaveLength(0);
   });
 });
+
+describe("createMovement: credit_payment (tope con firme)", () => {
+  it("credit_payment: no se puede pagar más que el FIRME de la reserva (los slices no cuentan)", async () => {
+    // Setup: tarjeta ARS, banco ARS, sobre ARS con reserva USD.
+    const bancoArs = await db.account.create({
+      data: { userId, name: "Banco ARS", type: "bank", currency: "ARS" },
+    });
+    const { account: visaArs } = await createCreditCard(db, userId, {
+      name: "Visa ARS",
+      currency: "ARS",
+    });
+    const bucket = await db.bucket.create({
+      data: { userId, name: "Super ARS", currency: "ARS" },
+    });
+    await db.bucketPeriod.create({
+      data: {
+        bucketId: bucket.id,
+        periodStart: new Date("2026-07-01"),
+        allocated: "200",
+        sourceCurrency: "USD",
+        indicativeRate: "1300",
+      },
+    });
+    // Usuario con cotización de referencia (necesaria para flujo 2).
+    await db.user.update({
+      where: { id: userId },
+      data: { fxRateUsdArs: "1300" },
+    });
+
+    // Gasto flujo 2: $200.000 contra tarjeta ARS; la categoría ARS entrega
+    // US$153.8462 de su reserva al bucket de pago → firme del pago = 0.
+    await createMovement(db, userId, {
+      type: "credit_expense",
+      accountToId: visaArs.id,
+      bucketId: bucket.id,
+      amountTo: "200000",
+    });
+
+    // Verificar setup: el bucket de pago tiene slice USD pero firme 0.
+    const pago = await bucketSlicesFor(db, visaArs.paymentBucketId!);
+    expect(pago.firm.toString()).toBe("0");
+    expect((pago.reserves["USD"] ?? new Decimal(0)).gt(0)).toBe(true);
+
+    // Intentar pagar $200.000 → rechaza porque el firme es 0.
+    await expect(
+      createMovement(db, userId, {
+        type: "credit_payment",
+        accountFromId: bancoArs.id,
+        accountToId: visaArs.id,
+        amount: "200000",
+      }),
+    ).rejects.toThrow(/reservado|firme/i);
+  });
+});

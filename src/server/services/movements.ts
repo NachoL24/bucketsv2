@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import type { PrismaClient, Currency } from "@prisma/client";
 
 import { money } from "@/lib/money";
-import { bucketBalanceFor, bucketSlicesFor } from "./balances";
+import { bucketSlicesFor } from "./balances";
 import { planSliceConsumption, RateRequiredError } from "./slices";
 import type { ConsumptionPlan } from "./slices";
 
@@ -386,9 +386,9 @@ export async function createMovement(
       if (real.currency !== card.currency) {
         badRequest("Pago en otra moneda: se modela como exchange + pago, no como credit_payment directo.");
       }
-      const reserveBalance = await bucketBalanceFor(db, card.paymentBucketId);
-      if (money(input.amount).gt(reserveBalance)) {
-        badRequest("No podés pagar más de lo reservado en el bucket de pago.");
+      const { firm } = await bucketSlicesFor(db, card.paymentBucketId);
+      if (money(input.amount).gt(firm)) {
+        badRequest("No podés pagar más que el firme del bucket de pago. Convertí los slices pendientes primero.");
       }
       return db.movement.create({
         data: {
