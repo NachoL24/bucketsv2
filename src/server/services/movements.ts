@@ -4,7 +4,9 @@ import { Prisma } from "@prisma/client";
 import type { PrismaClient, Currency } from "@prisma/client";
 
 import { money } from "@/lib/money";
-import { bucketBalanceFor } from "./balances";
+import { bucketSlicesFor } from "./bucket-queries";
+import { planSliceConsumption, RateRequiredError } from "./slices";
+import type { ConsumptionPlan } from "./slices";
 
 // Lógica de creación de movimientos con validación de invariantes (§2.5).
 // Los 5 tipos simples son un INSERT único cada uno: como los balances son
@@ -23,6 +25,10 @@ export type CreateMovementInput =
       accountFromId: string;
       amountFrom: string;
       bucketId?: string;
+      /** Mi parte (split), en la moneda del gasto. Default: el total. */
+      bucketAmount?: string;
+      /** Cotización ARS por USD si el gasto cruza moneda y la reserva no alcanza. */
+      rate?: string;
       occurredAt?: string;
       description?: string;
     }
@@ -56,6 +62,10 @@ export type CreateMovementInput =
       accountToId: string; // la tarjeta de crédito
       bucketId: string; // categoría del gasto (monthly|goal)
       amountTo: string;
+      /** Mi parte (split), en la moneda de la tarjeta. Default: el total. */
+      bucketAmount?: string;
+      /** Cotización ARS por USD (flujo cross-moneda o fallback si no hay en el user). */
+      rate?: string;
       occurredAt?: string;
       description?: string;
     }
@@ -77,6 +87,18 @@ export type CreateMovementInput =
 
 function badRequest(message: string): never {
   throw new TRPCError({ code: "BAD_REQUEST", message });
+}
+
+function planToSliceFields(
+  plan: ConsumptionPlan,
+  fxFallback: string | null = null,
+): Pick<Prisma.MovementUncheckedCreateInput, "bucketDelta" | "reserveDelta" | "reserveCurrency" | "fxRate"> {
+  return {
+    bucketDelta: money(plan.firmPart).isZero() ? null : money(plan.firmPart).neg().toString(),
+    reserveDelta: money(plan.reservePart).isZero() ? null : money(plan.reservePart).neg().toString(),
+    reserveCurrency: money(plan.reservePart).isZero() ? null : (plan.reserveCurrency as Currency | null),
+    fxRate: plan.fxArsPerUsd ?? fxFallback,
+  };
 }
 
 async function loadAccount(db: PrismaClient, userId: string, id: string) {
@@ -173,16 +195,40 @@ export async function createMovement(
 
     case "expense": {
       const acc = await loadAccount(db, userId, input.accountFromId);
-      let bucketId: string | undefined;
-      let bucketDelta: string | undefined;
+      let bucketFields: Partial<Prisma.MovementUncheckedCreateInput> = {};
       if (input.bucketId) {
         const bucket = await loadBucket(db, userId, input.bucketId);
-        if (bucket.currency !== acc.currency) {
-          badRequest("El bucket y la cuenta deben ser de la misma moneda.");
-        }
         await assertNotPaymentBucket(db, userId, bucket.id);
-        bucketId = bucket.id;
-        bucketDelta = money(input.amountFrom).neg().toString(); // -
+        const myShare = money(input.bucketAmount ?? input.amountFrom);
+        if (myShare.gt(money(input.amountFrom))) {
+          badRequest("Mi parte no puede superar el total del gasto.");
+        }
+        // Cotización: la del input (gasto cross) o la de referencia del usuario (flujo directo).
+        // Solo carga el user si input.rate no vino (lazy load, igual que credit_expense).
+        const arsPerUsd =
+          input.rate ??
+          (await db.user.findUnique({ where: { id: userId }, select: { fxRateUsdArs: true } }))?.fxRateUsdArs?.toString() ??
+          null;
+        const slices = await bucketSlicesFor(db, bucket.id);
+        let plan;
+        try {
+          plan = planSliceConsumption({
+            bucketCurrency: bucket.currency,
+            spendCurrency: acc.currency,
+            amount: myShare.toString(),
+            slices,
+            arsPerUsd,
+          });
+        } catch (e) {
+          if (e instanceof RateRequiredError) {
+            badRequest("Gasto en otra moneda: necesita una cotización (pesos por dólar).");
+          }
+          throw e;
+        }
+        bucketFields = {
+          bucketId: bucket.id,
+          ...planToSliceFields(plan),
+        };
       }
       return db.movement.create({
         data: {
@@ -191,8 +237,7 @@ export async function createMovement(
           accountFromId: acc.id,
           amountFrom: input.amountFrom,
           currencyFrom: acc.currency,
-          bucketId,
-          bucketDelta,
+          ...bucketFields,
         },
       });
     }
@@ -271,8 +316,9 @@ export async function createMovement(
     }
 
     case "credit_expense": {
-      // Gasto con tarjeta: UN insert con tres patas (deuda +, categoría -, reserve +).
-      // El reserve (bucketToId) NO lo elige el usuario: es el de la tarjeta.
+      // Gasto con tarjeta: deuda +total (moneda tarjeta); la categoría entrega
+      // slices por MI PARTE (regla de consumo) y el bucket de pago recibe esos
+      // mismos slices + la diferencia del split como firme (regla de oro, spec §3).
       const card = await loadAccount(db, userId, input.accountToId);
       if (card.type !== "credit_card") {
         badRequest("La cuenta destino debe ser una tarjeta de crédito.");
@@ -281,11 +327,37 @@ export async function createMovement(
         badRequest("La tarjeta no tiene bucket de pago vinculado.");
       }
       const category = await loadBucket(db, userId, input.bucketId);
-      // La categoría no puede ser el bucket de pago de una tarjeta (lo mueve el flujo de crédito).
       await assertNotPaymentBucket(db, userId, category.id);
-      if (category.currency !== card.currency) {
-        badRequest("La categoría y la tarjeta deben ser de la misma moneda.");
+
+      const myShare = money(input.bucketAmount ?? input.amountTo);
+      if (myShare.gt(money(input.amountTo))) {
+        badRequest("Mi parte no puede superar el total del gasto.");
       }
+
+      // Cotización: la del input (gasto cross) o la de referencia del usuario (flujo 2).
+      // Solo carga el user si input.rate no vino (lazy load).
+      const arsPerUsd =
+        input.rate ??
+        (await db.user.findUnique({ where: { id: userId }, select: { fxRateUsdArs: true } }))?.fxRateUsdArs?.toString() ??
+        null;
+
+      const slices = await bucketSlicesFor(db, category.id);
+      let plan;
+      try {
+        plan = planSliceConsumption({
+          bucketCurrency: category.currency,
+          spendCurrency: card.currency,
+          amount: myShare.toString(),
+          slices,
+          arsPerUsd,
+        });
+      } catch (e) {
+        if (e instanceof RateRequiredError) {
+          badRequest("Gasto en otra moneda: necesita una cotización (pesos por dólar).");
+        }
+        throw e;
+      }
+
       return db.movement.create({
         data: {
           ...base,
@@ -295,6 +367,7 @@ export async function createMovement(
           currencyTo: card.currency,
           bucketId: category.id,
           bucketToId: card.paymentBucketId,
+          ...planToSliceFields(plan, arsPerUsd),
         },
       });
     }
@@ -319,9 +392,9 @@ export async function createMovement(
       if (real.currency !== card.currency) {
         badRequest("Pago en otra moneda: se modela como exchange + pago, no como credit_payment directo.");
       }
-      const reserveBalance = await bucketBalanceFor(db, card.paymentBucketId);
-      if (money(input.amount).gt(reserveBalance)) {
-        badRequest("No podés pagar más de lo reservado en el bucket de pago.");
+      const { firm } = await bucketSlicesFor(db, card.paymentBucketId);
+      if (money(input.amount).gt(firm)) {
+        badRequest("No podés pagar más que el firme del bucket de pago. Convertí los slices pendientes primero.");
       }
       return db.movement.create({
         data: {

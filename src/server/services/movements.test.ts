@@ -1,10 +1,13 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import Decimal from "decimal.js";
 
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
 import { createMovement } from "@/server/services/movements";
-import { accountBalanceFor } from "@/server/services/balances";
+import { accountBalanceFor, bucketSlicesFor } from "@/server/services/bucket-queries";
+import { getOverview } from "@/server/services/overview";
 import { createCreditCard } from "@/server/services/credit-cards";
+import type { Account, Bucket } from "@prisma/client";
 
 let userId: string;
 
@@ -84,5 +87,383 @@ describe("createMovement: adjustment", () => {
       delta: "-50",
     });
     expect(neg.currencyFrom).toBe("USD");
+  });
+});
+
+describe("createMovement: expense (cross-moneda + split)", () => {
+  let arsAccount: Account;
+  let usdAccount: Account;
+  let arsBucket: Bucket;
+  let arsBucketSinReserva: Bucket;
+
+  beforeEach(async () => {
+    arsAccount = await db.account.create({
+      data: { userId, name: "Galicia ARS", type: "bank", currency: "ARS" },
+    });
+    usdAccount = await db.account.create({
+      data: { userId, name: "Galicia USD", type: "bank", currency: "USD" },
+    });
+    arsBucket = await db.bucket.create({
+      data: { userId, name: "Comida ARS", currency: "ARS" },
+    });
+    // Fondear arsBucket con US$30 de reserva
+    await db.bucketPeriod.create({
+      data: {
+        bucketId: arsBucket.id,
+        periodStart: new Date("2026-07-01"),
+        allocated: "30",
+        sourceCurrency: "USD",
+        indicativeRate: "1300",
+      },
+    });
+    arsBucketSinReserva = await db.bucket.create({
+      data: { userId, name: "Sin Reserva ARS", currency: "ARS" },
+    });
+  });
+
+  it("expense cross-moneda: consume reserva 1:1 y el resto firme con cotización", async () => {
+    // Sobre ARS con reserva de US$30 fondeada; gasto de US$100 desde cuenta USD.
+    const m = await createMovement(db, userId, {
+      type: "expense",
+      accountFromId: usdAccount.id,
+      amountFrom: "100",
+      bucketId: arsBucket.id,
+      rate: "1300",
+    });
+    expect(m.reserveDelta?.toString()).toBe("-30");
+    expect(m.reserveCurrency).toBe("USD");
+    expect(m.bucketDelta?.toString()).toBe("-91000");
+    expect(m.fxRate?.toString()).toBe("1300");
+  });
+
+  it("expense con split: el sobre solo descuenta mi parte", async () => {
+    const m = await createMovement(db, userId, {
+      type: "expense",
+      accountFromId: arsAccount.id,
+      amountFrom: "100000",
+      bucketId: arsBucket.id,
+      bucketAmount: "60000",
+    });
+    expect(m.amountFrom?.toString()).toBe("100000");
+    expect(m.bucketDelta?.toString()).toBe("-60000");
+    expect(m.reserveDelta).toBeNull();
+    expect(m.reserveCurrency).toBeNull();
+    expect(m.fxRate).toBeNull();
+  });
+
+  it("expense cross-moneda + split: solo mi parte se convierte vía slices", async () => {
+    // arsBucket tiene US$30 de reserva; mi parte es US$50 del total de US$100.
+    // Consume: 30 reserva 1:1 + (50-30=20) × 1300 = 26000 firme.
+    const m = await createMovement(db, userId, {
+      type: "expense",
+      accountFromId: usdAccount.id,
+      amountFrom: "100",
+      bucketId: arsBucket.id,
+      bucketAmount: "50",
+      rate: "1300",
+    });
+    expect(m.amountFrom?.toString()).toBe("100");
+    expect(m.reserveDelta?.toString()).toBe("-30");
+    expect(m.bucketDelta?.toString()).toBe("-26000");
+    expect(m.fxRate?.toString()).toBe("1300");
+  });
+
+  it("expense rechaza bucketAmount mayor al total", async () => {
+    await expect(
+      createMovement(db, userId, {
+        type: "expense",
+        accountFromId: arsAccount.id,
+        amountFrom: "100",
+        bucketId: arsBucket.id,
+        bucketAmount: "200",
+      }),
+    ).rejects.toThrow(/mi parte/i);
+  });
+
+  it("expense cross-moneda sin cotización ni reserva suficiente: pide cotización", async () => {
+    await expect(
+      createMovement(db, userId, {
+        type: "expense",
+        accountFromId: usdAccount.id,
+        amountFrom: "100",
+        bucketId: arsBucketSinReserva.id,
+      }),
+    ).rejects.toThrow(/cotización/i);
+  });
+
+  it("expense same-currency puramente firme: fxRate queda null aunque user tenga cotización", async () => {
+    // Regresión: antes del fix, planToSliceFields recibía arsPerUsd del user como
+    // fxFallback y lo estampaba en fxRate aunque no hubiera conversión alguna.
+    await db.user.update({ where: { id: userId }, data: { fxRateUsdArs: "1300" } });
+
+    // Sobre ARS fondeado con firme ARS (sourceCurrency === bucket.currency).
+    const bucketFirme = await db.bucket.create({
+      data: { userId, name: "Comida ARS firme", currency: "ARS" },
+    });
+    await db.bucketPeriod.create({
+      data: {
+        bucketId: bucketFirme.id,
+        periodStart: new Date("2026-07-01"),
+        allocated: "300000",
+        sourceCurrency: "ARS",
+        indicativeRate: null,
+      },
+    });
+
+    const m = await createMovement(db, userId, {
+      type: "expense",
+      accountFromId: arsAccount.id,
+      amountFrom: "5000",
+      bucketId: bucketFirme.id,
+    });
+
+    expect(m.fxRate).toBeNull();
+    expect(m.bucketDelta?.toString()).toBe("-5000");
+    expect(m.reserveDelta).toBeNull();
+    expect(m.reserveCurrency).toBeNull();
+  });
+
+  it("expense directo ARS usa fxRateUsdArs del user como fallback (simetría con credit_expense)", async () => {
+    // Usuario con cotización de referencia 1300 ARS/USD.
+    await db.user.update({ where: { id: userId }, data: { fxRateUsdArs: "1300" } });
+
+    // Sobre ARS fondeado SOLO con reserva USD: US$200, sin firme.
+    const bucket = await db.bucket.create({ data: { userId, name: "Vacaciones ARS", currency: "ARS" } });
+    await db.bucketPeriod.create({
+      data: {
+        bucketId: bucket.id,
+        periodStart: new Date("2026-07-01"),
+        allocated: "200",
+        sourceCurrency: "USD",
+        indicativeRate: "1300",
+      },
+    });
+
+    // Gasto DIRECTO (efectivo/débito) de $200.000 ARS en el sobre, SIN pasar rate.
+    // Debe consumir la reserva USD: 200000 / 1300 ≈ 153.8462 USD.
+    const m = await createMovement(db, userId, {
+      type: "expense",
+      accountFromId: arsAccount.id,
+      amountFrom: "200000",
+      bucketId: bucket.id,
+    });
+
+    expect(m.reserveCurrency).toBe("USD");
+    expect(m.reserveDelta?.toString()).toBe("-153.8462");
+    expect(m.bucketDelta).toBeNull();
+  });
+});
+
+describe("createMovement: credit_expense (cross-moneda + split)", () => {
+  let visaArs: Account;
+  let visaUsd: Account;
+  let superBucket: Bucket;
+  let comprasArs: Bucket;
+  let usdToAssignBefore: string;
+  let arsToAssignBefore: string;
+
+  beforeEach(async () => {
+    // El flujo 2 necesita cotización de referencia para consumir reservas.
+    await db.user.update({
+      where: { id: userId },
+      data: { fxRateUsdArs: "1300" },
+    });
+
+    const visaArsResult = await createCreditCard(db, userId, { name: "Visa ARS", currency: "ARS" });
+    visaArs = visaArsResult.account;
+    const visaUsdResult = await createCreditCard(db, userId, { name: "Visa USD", currency: "USD" });
+    visaUsd = visaUsdResult.account;
+
+    // Sobre ARS fondeado con US$200 de reserva (flujo 2 y split).
+    superBucket = await db.bucket.create({
+      data: { userId, name: "Super ARS", currency: "ARS" },
+    });
+    await db.bucketPeriod.create({
+      data: {
+        bucketId: superBucket.id,
+        periodStart: new Date("2026-07-01"),
+        allocated: "200",
+        sourceCurrency: "USD",
+        indicativeRate: "1300",
+      },
+    });
+
+    // Sobre ARS fondeado con US$30 de reserva (flujo Uruguay cross-moneda).
+    comprasArs = await db.bucket.create({
+      data: { userId, name: "Compras ARS", currency: "ARS" },
+    });
+    await db.bucketPeriod.create({
+      data: {
+        bucketId: comprasArs.id,
+        periodStart: new Date("2026-07-01"),
+        allocated: "30",
+        sourceCurrency: "USD",
+        indicativeRate: "1300",
+      },
+    });
+
+    // Capturar "Para asignar" antes de cualquier gasto para verificar que no se mueve.
+    const overviewBefore = await getOverview(db, userId);
+    usdToAssignBefore = overviewBefore.toAssign.find((t) => t.currency === "USD")?.amount ?? "0";
+    arsToAssignBefore = overviewBefore.toAssign.find((t) => t.currency === "ARS")?.amount ?? "0";
+  });
+
+  it("credit_expense flujo 2: marca el consumo de reserva y Para asignar no se mueve", async () => {
+    // Sobre ARS con US$200 de reserva; tarjeta ARS; sin cotización en el input
+    // → usa fxRateUsdArs del usuario (1300). Gasto $200.000 consume 200000/1300 ≈ 153.8462 USD.
+    const m = await createMovement(db, userId, {
+      type: "credit_expense",
+      accountToId: visaArs.id,
+      bucketId: superBucket.id,
+      amountTo: "200000",
+    });
+    expect(m.reserveCurrency).toBe("USD");
+    expect(m.reserveDelta?.toString()).toBe("-153.8462");
+    expect(m.bucketDelta).toBeNull();
+
+    const overviewAfter = await getOverview(db, userId);
+    const usd = overviewAfter.toAssign.find((t) => t.currency === "USD")!;
+    const ars = overviewAfter.toAssign.find((t) => t.currency === "ARS")!;
+    expect(usd.amount).toBe(usdToAssignBefore);
+    expect(ars.amount).toBe(arsToAssignBefore);
+
+    // Regla de oro: el bucket de pago recibe los mismos slices que entregó la categoría.
+    // US$153.8462 de reserva viajan al pago; el diff (200000 - 153.8462×1300 = -0.06) se clampa a 0.
+    const pago = await bucketSlicesFor(db, visaArs.paymentBucketId!);
+    expect((pago.reserves["USD"] ?? new Decimal(0)).toString()).toBe("153.8462");
+    expect(pago.firm.toString()).toBe("0");
+  });
+
+  it("credit_expense cross-moneda (Uruguay): tarjeta USD contra sobre ARS", async () => {
+    // comprasArs tiene US$30 de reserva; tarjeta USD; gasto US$100.
+    // Algoritmo: 30 a reserva 1:1, resto 70 × 1300 = $91.000 al firme.
+    const m = await createMovement(db, userId, {
+      type: "credit_expense",
+      accountToId: visaUsd.id,
+      bucketId: comprasArs.id,
+      amountTo: "100",
+      rate: "1300",
+    });
+    expect(m.amountTo?.toString()).toBe("100");
+    expect(m.currencyTo).toBe("USD");
+    expect(m.reserveDelta?.toString()).toBe("-30");
+    expect(m.bucketDelta?.toString()).toBe("-91000");
+
+    // Regla de oro: el bucket de pago (USD) recibe los mismos slices que entregó la categoría.
+    // Firm: los US$30 de reserva viajan 1:1 (misma moneda que el pago). Reserva: $91.000 ARS de la parte firme.
+    // Diff: 100 - (91000/1300 + 30) = 100 - (70 + 30) = 0 → no hay split.
+    const pago = await bucketSlicesFor(db, visaUsd.paymentBucketId!);
+    expect(pago.firm.toString()).toBe("30");
+    expect((pago.reserves["ARS"] ?? new Decimal(0)).toString()).toBe("91000");
+  });
+
+  it("credit_expense con split: deuda y reserva de pago completas, sobre solo mi parte", async () => {
+    // Total $100.000; mi parte $60.000. La deuda de la tarjeta sube 100.000
+    // y el bucket de pago la respalda entera (regla de oro).
+    // superBucket tiene US$200 reserve; 60000 ARS consume roundMoney(60000/1300)=46.1538 USD de reserva.
+    // El diff del split (100000 - 46.1538×1300) = 100000 - 59999.94 = 40000.06 ARS va firme al pago.
+    const m = await createMovement(db, userId, {
+      type: "credit_expense",
+      accountToId: visaArs.id,
+      bucketId: superBucket.id,
+      amountTo: "100000",
+      bucketAmount: "60000",
+    });
+    expect(m.amountTo?.toString()).toBe("100000");
+    expect((await accountBalanceFor(db, visaArs.id)).toString()).toBe("100000");
+
+    // Regla de oro: firm (40000.06) + reserva USD valuada a 1300 (46.1538×1300=59999.94) = 100000.
+    // Una regresión en bucketSliceEffects bucketToId rompe esta suma.
+    const pago = await bucketSlicesFor(db, visaArs.paymentBucketId!);
+    expect(pago.firm.toString()).toBe("40000.06");
+    expect((pago.reserves["USD"] ?? new Decimal(0)).toString()).toBe("46.1538");
+    expect(
+      pago.firm.plus((pago.reserves["USD"] ?? new Decimal(0)).times("1300")).toString(),
+    ).toBe("100000");
+  });
+
+  it("credit_expense rechaza mi parte mayor al total (split inválido)", async () => {
+    await expect(
+      createMovement(db, userId, {
+        type: "credit_expense",
+        accountToId: visaArs.id,
+        bucketId: superBucket.id,
+        amountTo: "1000",
+        bucketAmount: "2000",
+      }),
+    ).rejects.toThrow(/mi parte/i);
+  });
+
+  it("credit_expense same-currency sin reserva: todo firme, bucket de pago lo refleja", async () => {
+    // Sobre ARS sin reservas; tarjeta ARS; sin rate → funciona, todo sale del firme (descubierto).
+    // Verifica la ruta simple: bucketDelta = -amountTo, reserveDelta = null, pago.firm = amountTo.
+    const pureArs = await db.bucket.create({ data: { userId, name: "Puro ARS", currency: "ARS" } });
+    const m = await createMovement(db, userId, {
+      type: "credit_expense",
+      accountToId: visaArs.id,
+      bucketId: pureArs.id,
+      amountTo: "5000",
+    });
+    expect(m.bucketDelta?.toString()).toBe("-5000");
+    expect(m.reserveDelta).toBeNull();
+    expect(m.reserveCurrency).toBeNull();
+
+    const pago = await bucketSlicesFor(db, visaArs.paymentBucketId!);
+    expect(pago.firm.toString()).toBe("5000");
+    expect(Object.keys(pago.reserves)).toHaveLength(0);
+  });
+});
+
+describe("createMovement: credit_payment (tope con firme)", () => {
+  it("credit_payment: no se puede pagar más que el FIRME de la reserva (los slices no cuentan)", async () => {
+    // Setup: tarjeta ARS, banco ARS, sobre ARS con reserva USD.
+    const bancoArs = await db.account.create({
+      data: { userId, name: "Banco ARS", type: "bank", currency: "ARS" },
+    });
+    const { account: visaArs } = await createCreditCard(db, userId, {
+      name: "Visa ARS",
+      currency: "ARS",
+    });
+    const bucket = await db.bucket.create({
+      data: { userId, name: "Super ARS", currency: "ARS" },
+    });
+    await db.bucketPeriod.create({
+      data: {
+        bucketId: bucket.id,
+        periodStart: new Date("2026-07-01"),
+        allocated: "200",
+        sourceCurrency: "USD",
+        indicativeRate: "1300",
+      },
+    });
+    // Usuario con cotización de referencia (necesaria para flujo 2).
+    await db.user.update({
+      where: { id: userId },
+      data: { fxRateUsdArs: "1300" },
+    });
+
+    // Gasto flujo 2: $200.000 contra tarjeta ARS; la categoría ARS entrega
+    // US$153.8462 de su reserva al bucket de pago → firme del pago = 0.
+    await createMovement(db, userId, {
+      type: "credit_expense",
+      accountToId: visaArs.id,
+      bucketId: bucket.id,
+      amountTo: "200000",
+    });
+
+    // Verificar setup: el bucket de pago tiene slice USD pero firme 0.
+    const pago = await bucketSlicesFor(db, visaArs.paymentBucketId!);
+    expect(pago.firm.toString()).toBe("0");
+    expect((pago.reserves["USD"] ?? new Decimal(0)).gt(0)).toBe(true);
+
+    // Intentar pagar $200.000 → rechaza porque el firme es 0.
+    await expect(
+      createMovement(db, userId, {
+        type: "credit_payment",
+        accountFromId: bancoArs.id,
+        accountToId: visaArs.id,
+        amount: "200000",
+      }),
+    ).rejects.toThrow(/reservado|firme/i);
   });
 });

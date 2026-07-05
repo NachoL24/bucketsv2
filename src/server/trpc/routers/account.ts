@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { formatMoney, money } from "@/lib/money";
 import { nonNegativeMoneyString } from "@/lib/validators";
-import { accountBalanceFor } from "@/server/services/balances";
+import { accountBalanceFor } from "@/server/services/bucket-queries";
 import { createCreditCard } from "@/server/services/credit-cards";
 import { adjustmentMovementData, createMovement } from "@/server/services/movements";
 import { protectedProcedure, router } from "../trpc";

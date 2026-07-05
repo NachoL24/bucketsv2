@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
-import { accountBalanceFor, bucketAvailableFor } from "@/server/services/balances";
+import { accountBalanceFor, bucketAvailableFor } from "@/server/services/bucket-queries";
 import { resetDb } from "@/test/reset-db";
 
 async function authedCaller(userId: string) {

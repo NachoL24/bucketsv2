@@ -4,6 +4,7 @@ import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
+import { createMovement } from "@/server/services/movements";
 
 async function authedCaller(userId: string) {
   const ctx = await createTRPCContext({
@@ -77,5 +78,34 @@ describe("bucket.detail", () => {
     const d = await api.bucket.detail({ id: comida.id });
     expect(d.funding.find((f) => f.sourceCurrency === "ARS")!.amount).toBe("1000");
     expect(d.funding.find((f) => f.sourceCurrency === "USD")!.amount).toBe("415");
+  });
+
+  it("detail de bucket de pago incluye slices pendientes, firme y deuda", async () => {
+    const api = await authedCaller(userId);
+
+    // Cotización de referencia para flujo 2 (credit_expense sin rate explícito).
+    await db.user.update({ where: { id: userId }, data: { fxRateUsdArs: "1300" } });
+
+    // Tarjeta ARS → crea automáticamente el bucket de pago.
+    const { account: visaArs, paymentBucket } = await api.account.createCreditCard({ name: "Visa ARS", currency: "ARS" });
+
+    // Categoría ARS fondeada con US$200 de reserva.
+    const cat = await api.bucket.create({ name: "Super ARS", currency: "ARS" });
+    await api.bucket.fund({ bucketId: cat.id, amount: "200", sourceCurrency: "USD", indicativeRate: "1300" });
+
+    // credit_expense flujo 2: amountTo=200000 → reserveDelta=-153.8462 USD (200000/1300 redondeado a 4 dec).
+    // El bucket de pago recibe el slice USD por la regla de oro.
+    await createMovement(db, userId, {
+      type: "credit_expense",
+      accountToId: visaArs.id,
+      bucketId: cat.id,
+      amountTo: "200000",
+    });
+
+    const d = await api.bucket.detail({ id: paymentBucket.id });
+    expect(d.isPaymentBucket).toBe(true);
+    expect(d.slices).toEqual([{ currency: "USD", amount: "153.8462" }]);
+    expect(d.firm).toBe("0");
+    expect(d.debt).toBe("200000");
   });
 });

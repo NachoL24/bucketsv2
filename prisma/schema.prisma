@@ -47,6 +47,10 @@ model User {
   displayName      String?          @map("display_name")
   subscriptionTier SubscriptionTier @default(free) @map("subscription_tier")
   defaultCurrency  Currency         @default(ARS) @map("default_currency")
+  // Cotización de referencia (pesos por dólar). La setea el usuario a mano;
+  // valúa TODOS los estimados en vivo y pre-carga formularios. Nullable: el
+  // usuario mono-moneda nunca la ve ni la necesita.
+  fxRateUsdArs     Decimal?         @map("fx_rate_usd_ars") @db.Decimal(18, 8)
   timezone         String           @default("America/Argentina/Buenos_Aires")
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
@@ -61,20 +65,20 @@ model User {
 // Una cuenta = un lugar donde vive plata. Moneda inmutable post-create (se valida
 // en la capa de servicio). Balance NO se almacena: se deriva de movements (§2.2).
 model Account {
-  id         String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId     String      @map("user_id") @db.Uuid
-  name       String
-  type       AccountType
-  currency   Currency
+  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String      @map("user_id") @db.Uuid
+  name            String
+  type            AccountType
+  currency        Currency
   // Agrupación futura de cuentas hermanas (ej: Visa ARS + Visa USD). Nullable en V1.
-  groupKey String? @map("group_key")
+  groupKey        String?     @map("group_key")
   // Solo type='credit_card': bucket reserve que respalda el pago de la tarjeta.
   // Se autocrea y vincula al crear la tarjeta. FK DEFERRABLE + CHECK (credit_card
   // exige payment_bucket_id) se agregan como raw SQL en la migración (§2.2).
-  paymentBucketId String?   @map("payment_bucket_id") @db.Uuid
-  archivedAt      DateTime? @map("archived_at") @db.Timestamptz
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  paymentBucketId String?     @map("payment_bucket_id") @db.Uuid
+  archivedAt      DateTime?   @map("archived_at") @db.Timestamptz
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz
 
   user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   paymentBucket Bucket?    @relation("AccountPaymentBucket", fields: [paymentBucketId], references: [id], onDelete: Restrict)
@@ -96,12 +100,12 @@ model Bucket {
   currency      Currency
   monthlyTarget Decimal?  @map("monthly_target") @db.Decimal(18, 4)
   goalTarget    Decimal?  @map("goal_target") @db.Decimal(18, 4)
-  goalDeadline  DateTime?    @map("goal_deadline") @db.Date
+  goalDeadline  DateTime? @map("goal_deadline") @db.Date
   icon          String?
   color         String?
-  archivedAt    DateTime?    @map("archived_at") @db.Timestamptz
-  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+  archivedAt    DateTime? @map("archived_at") @db.Timestamptz
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   periods            BucketPeriod[]
@@ -117,10 +121,10 @@ model Bucket {
 // Asignación (fondeo) por mes de cada bucket. allocated = lo asignado ese mes.
 // El disponible y el arrastre se derivan al leer (sin cron). Ver design envelope.
 model BucketPeriod {
-  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  bucketId    String   @map("bucket_id") @db.Uuid
-  periodStart DateTime @map("period_start") @db.Date
-  allocated   Decimal  @db.Decimal(18, 4)
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  bucketId       String   @map("bucket_id") @db.Uuid
+  periodStart    DateTime @map("period_start") @db.Date
+  allocated      Decimal  @db.Decimal(18, 4)
   // De qué pozo salió la plata (default: la moneda del sobre = firme).
   sourceCurrency Currency @default(ARS) @map("source_currency")
   // Cotización destino-por-origen para el estimado (solo cuando source ≠ moneda del sobre).
@@ -152,10 +156,16 @@ model Movement {
   currencyTo    Currency? @map("currency_to")
   fxRate        Decimal?  @map("fx_rate") @db.Decimal(18, 8)
 
-  bucketId     String?  @map("bucket_id") @db.Uuid
-  bucketFromId String?  @map("bucket_from_id") @db.Uuid
-  bucketToId   String?  @map("bucket_to_id") @db.Uuid
-  bucketDelta  Decimal? @map("bucket_delta") @db.Decimal(18, 4)
+  bucketId        String?   @map("bucket_id") @db.Uuid
+  bucketFromId    String?   @map("bucket_from_id") @db.Uuid
+  bucketToId      String?   @map("bucket_to_id") @db.Uuid
+  bucketDelta     Decimal?  @map("bucket_delta") @db.Decimal(18, 4)
+  // Fase 2 multi-moneda: delta al slice de RESERVA del bucket primario (bucketId)
+  // en reserveCurrency (positivo entra, negativo sale). bucketDelta pasa a ser
+  // siempre la parte FIRME (moneda del sobre). Null = movimiento sin marca
+  // (comportamiento pre-Fase 2). Ver spec 2026-07-04 §3.
+  reserveDelta    Decimal?  @map("reserve_delta") @db.Decimal(18, 4)
+  reserveCurrency Currency? @map("reserve_currency")
 
   source    String   @default("web")
   notes     String?

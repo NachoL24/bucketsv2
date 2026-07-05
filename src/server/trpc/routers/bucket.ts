@@ -5,8 +5,10 @@ import { money } from "@/lib/money";
 import { positiveMoneyString } from "@/lib/validators";
 import { currentPeriodStart } from "@/server/services/buckets";
 import { bucketHistory } from "@/server/services/bucket-history";
-import { bucketAvailableFor } from "@/server/services/balances";
+import { bucketSliceEffects, bucketAvailableFromSlices, combineSlices, toLeg } from "@/server/services/balances";
+import { accountBalanceFor } from "@/server/services/bucket-queries";
 import { convertReservation } from "@/server/services/reservations";
+import { convertPaymentSlice, paymentWithdrawExcess, paymentCover } from "@/server/services/payment-bucket";
 import { protectedProcedure, router } from "../trpc";
 
 const currency = z.enum(["ARS", "USD"]);
@@ -82,6 +84,15 @@ export const bucketRouter = router({
       if (!bucket) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
       }
+      const paymentCard = await ctx.db.account.findFirst({
+        where: { userId: ctx.session.user.id, paymentBucketId: bucket.id },
+      });
+      if (paymentCard) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Ese bucket es la reserva de pago de una tarjeta; se maneja con gastos/pagos de tarjeta.",
+        });
+      }
       const sourceCurrency = input.sourceCurrency ?? bucket.currency;
       const isReservation = sourceCurrency !== bucket.currency;
       if (isReservation && !input.indicativeRate) {
@@ -149,28 +160,66 @@ export const bucketRouter = router({
       if (!bucket) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
       }
-      const [available, periods, movements, card] = await Promise.all([
-        bucketAvailableFor(ctx.db, bucket.id),
-        ctx.db.bucketPeriod.findMany({ where: { bucketId: bucket.id }, select: { periodStart: true, allocated: true, sourceCurrency: true, indicativeRate: true } }),
-        ctx.db.movement.findMany({
+      // fxRateUsdArs se necesita para bucketAvailableFromSlices.
+      const user = await ctx.db.user.findUniqueOrThrow({
+        where: { id: ctx.session.user.id },
+        select: { fxRateUsdArs: true },
+      });
+      const fxRef = user.fxRateUsdArs?.toString() ?? null;
+      // Carga periods y movements UNA sola vez (dedup: reemplaza bucketAvailableFor +
+      // bucketSlicesFor que reconsultaban bucket+periods+movements cada una).
+      // movements usa OR-where completa para que bucketSliceEffects vea todas las patas.
+      // bucketHistory filtra internamente por m.bucketId, así que la superset es segura.
+      const [periods, movements, card] = await Promise.all([
+        ctx.db.bucketPeriod.findMany({
           where: { bucketId: bucket.id },
-          select: { type: true, bucketId: true, amountFrom: true, amountTo: true, occurredAt: true },
+          select: { periodStart: true, allocated: true, sourceCurrency: true, indicativeRate: true },
+        }),
+        ctx.db.movement.findMany({
+          where: { OR: [{ bucketId: bucket.id }, { bucketFromId: bucket.id }, { bucketToId: bucket.id }] },
+          select: {
+            type: true,
+            accountFromId: true,
+            accountToId: true,
+            amountFrom: true,
+            amountTo: true,
+            currencyTo: true,
+            bucketId: true,
+            bucketFromId: true,
+            bucketToId: true,
+            bucketDelta: true,
+            reserveDelta: true,
+            reserveCurrency: true,
+            fxRate: true,
+            occurredAt: true,
+            bucket: { select: { currency: true } },
+          },
         }),
         ctx.db.account.findFirst({ where: { userId: ctx.session.user.id, paymentBucketId: bucket.id }, select: { id: true } }),
       ]);
+      const debt = card ? (await accountBalanceFor(ctx.db, card.id)).toString() : null;
+      // Derivar available, firm, reserves en memoria sin queries adicionales.
+      const mappedPeriods = periods.map((p) => ({
+        periodStart: p.periodStart.toISOString().slice(0, 10),
+        allocated: p.allocated.toString(),
+        sourceCurrency: p.sourceCurrency,
+        indicativeRate: p.indicativeRate?.toString() ?? null,
+      }));
+      const effects = bucketSliceEffects(movements.map(toLeg), bucket.id, bucket.currency);
+      const { firm, reserves } = combineSlices(bucket.currency, mappedPeriods, effects);
+      const available = bucketAvailableFromSlices(bucket.currency, mappedPeriods, effects, fxRef);
       const history = bucketHistory(
-        periods.map((p) => ({
-          periodStart: p.periodStart.toISOString().slice(0, 10),
-          allocated: p.allocated.toString(),
-          sourceCurrency: p.sourceCurrency,
-          indicativeRate: p.indicativeRate?.toString() ?? null,
-        })),
+        mappedPeriods,
         movements.map((m) => ({
           type: m.type,
           bucketId: m.bucketId,
           amountFrom: m.amountFrom?.toString() ?? null,
           amountTo: m.amountTo?.toString() ?? null,
           occurredAt: m.occurredAt.toISOString(),
+          bucketDelta: m.bucketDelta?.toString() ?? null,
+          reserveDelta: m.reserveDelta?.toString() ?? null,
+          reserveCurrency: m.reserveCurrency,
+          fxRate: m.fxRate?.toString() ?? null,
         })),
         bucket.id,
         bucket.currency,
@@ -178,13 +227,9 @@ export const bucketRouter = router({
       // Fondeo del MES ACTUAL desglosado por moneda (firme + reservas): es el tope
       // que se puede "Sacar a Para asignar" de cada moneda.
       const periodStartNow = currentPeriodStart().toISOString().slice(0, 10);
-      const funding = periods
-        .filter(
-          (p) =>
-            p.periodStart.toISOString().slice(0, 10) === periodStartNow &&
-            money(p.allocated.toString()).gt(0),
-        )
-        .map((p) => ({ sourceCurrency: p.sourceCurrency, amount: p.allocated.toString() }));
+      const funding = mappedPeriods
+        .filter((p) => p.periodStart === periodStartNow && money(p.allocated).gt(0))
+        .map((p) => ({ sourceCurrency: p.sourceCurrency, amount: p.allocated }));
       return {
         id: bucket.id,
         name: bucket.name,
@@ -195,6 +240,12 @@ export const bucketRouter = router({
         isPaymentBucket: card !== null,
         funding,
         history,
+        firm: firm.toString(),
+        slices: Object.entries(reserves)
+          .filter(([, v]) => !v.isZero())
+          .map(([currency, v]) => ({ currency, amount: v.toString() })),
+        debt,
+        fxRateUsdArs: fxRef,
       };
     }),
 
@@ -209,6 +260,15 @@ export const bucketRouter = router({
         where: { id: input.bucketId, userId: ctx.session.user.id, archivedAt: null },
       });
       if (!bucket) throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
+      const paymentCard = await ctx.db.account.findFirst({
+        where: { userId: ctx.session.user.id, paymentBucketId: bucket.id },
+      });
+      if (paymentCard) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Ese bucket es la reserva de pago de una tarjeta; se maneja con gastos/pagos de tarjeta.",
+        });
+      }
       const periodStart = currentPeriodStart();
       const row = await ctx.db.bucketPeriod.findUnique({
         where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency: input.sourceCurrency } },
@@ -236,6 +296,33 @@ export const bucketRouter = router({
       toAccountId: z.string().uuid(),
     }))
     .mutation(({ ctx, input }) => convertReservation(ctx.db, ctx.session.user.id, input)),
+
+  // Convertir un slice del bucket de pago (exchange marcado, derivado).
+  // Transforma la reserva en moneda de origen en firme en la moneda del sobre.
+  // Borrar el movimiento restaura el slice automáticamente.
+  convertPaymentSlice: protectedProcedure
+    .input(z.object({
+      bucketId: z.string().uuid(),
+      sliceCurrency: currency,
+      amount: positiveMoneyString,
+      rate: positiveMoneyString,
+      fromAccountId: z.string().uuid(),
+      toAccountId: z.string().uuid(),
+    }))
+    .mutation(({ ctx, input }) => convertPaymentSlice(ctx.db, ctx.session.user.id, input)),
+
+  // Sacar excedente del bucket de pago: baja el firme y "Para asignar" sube por derivación.
+  // Solo lo que sobra sobre la deuda: tope firme − deuda.
+  paymentWithdrawExcess: protectedProcedure
+    .input(z.object({ bucketId: z.string().uuid(), amount: positiveMoneyString }))
+    .mutation(({ ctx, input }) => paymentWithdrawExcess(ctx.db, ctx.session.user.id, input)),
+
+  // Cubrir faltante del bucket de pago: bucket_transfer hacia el bucket de pago.
+  // Desde otro sobre (fromBucketId) o desde Para asignar (sin fromBucketId).
+  // Tope: deuda − firme.
+  paymentCover: protectedProcedure
+    .input(z.object({ bucketId: z.string().uuid(), amount: positiveMoneyString, fromBucketId: z.string().uuid().optional() }))
+    .mutation(({ ctx, input }) => paymentCover(ctx.db, ctx.session.user.id, input)),
 
   archive: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))

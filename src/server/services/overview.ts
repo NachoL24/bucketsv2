@@ -1,12 +1,16 @@
+import Decimal from "decimal.js";
 import type { PrismaClient } from "@prisma/client";
 
 import { sum } from "@/lib/money";
 import {
   accountBalance,
-  bucketBalance,
-  bucketAvailableFromPeriods,
+  bucketSliceEffects,
+  bucketAvailableFromSlices,
+  bucketEffectsByCurrency,
   toAssignByCurrency,
+  toLeg,
   LEG_SELECT,
+  type BucketSlices,
   type PeriodRow,
 } from "./balances";
 
@@ -14,7 +18,7 @@ import {
 // como STRING (no Prisma.Decimal): el tipo del cliente coincide con el runtime.
 // Calcula todo con UNA query de movimientos + una de períodos + reducers en memoria.
 export async function getOverview(db: PrismaClient, userId: string) {
-  const [accounts, buckets, movements, periodsRaw] = await Promise.all([
+  const [accounts, buckets, movementsRaw, periodsRaw, user] = await Promise.all([
     db.account.findMany({
       where: { userId, archivedAt: null },
       orderBy: { createdAt: "asc" },
@@ -28,7 +32,10 @@ export async function getOverview(db: PrismaClient, userId: string) {
       where: { bucket: { userId } },
       select: { bucketId: true, allocated: true, sourceCurrency: true, indicativeRate: true },
     }),
+    db.user.findUniqueOrThrow({ where: { id: userId }, select: { fxRateUsdArs: true } }),
   ]);
+  const legs = movementsRaw.map(toLeg);
+  const fxRef = user.fxRateUsdArs?.toString() ?? null;
 
   // Agrupar filas de períodos por bucket para los reducers cross-moneda
   const rowsByBucket = new Map<string, PeriodRow[]>();
@@ -48,16 +55,24 @@ export async function getOverview(db: PrismaClient, userId: string) {
       .filter((id): id is string => id !== null),
   );
 
+  // Pre-computar slice effects por bucket: evita el doble scan O(2×N×M) que ocurría
+  // al llamar bucketSliceEffects tanto en available como dentro de bucketEffectsByCurrency.
+  const sliceEffectsByBucket = new Map<string, BucketSlices>();
+  for (const b of buckets) {
+    sliceEffectsByBucket.set(b.id, bucketSliceEffects(legs, b.id, b.currency));
+  }
+
   const bucketDtos = buckets.map((b) => ({
     id: b.id,
     name: b.name,
     currency: b.currency,
     monthlyTarget: b.monthlyTarget?.toString() ?? null,
     goalTarget: b.goalTarget?.toString() ?? null,
-    available: bucketAvailableFromPeriods(
+    available: bucketAvailableFromSlices(
       b.currency,
       rowsByBucket.get(b.id) ?? [],
-      bucketBalance(movements, b.id),
+      sliceEffectsByBucket.get(b.id)!,
+      fxRef,
     ).toString(),
     isPaymentBucket: paymentBucketIds.has(b.id),
   }));
@@ -68,7 +83,7 @@ export async function getOverview(db: PrismaClient, userId: string) {
     type: a.type,
     currency: a.currency,
     paymentBucketId: a.paymentBucketId,
-    balance: accountBalance(movements, a.id).toString(),
+    balance: accountBalance(legs, a.id).toString(),
   }));
 
   // "Para asignar" por moneda = saldo real − Σ allocated cuyo source = esa moneda.
@@ -93,16 +108,15 @@ export async function getOverview(db: PrismaClient, userId: string) {
     allocated: p.allocated.toString(),
   }));
 
-  // Efecto neto de los movimientos sobre los sobres de cada moneda (gasto, etc.).
-  // Necesario para que "Para asignar" no se mueva al gastar de un sobre.
+  // Efecto neto de los movimientos sobre los sobres, agrupado por moneda del SLICE.
+  // Así "Para asignar" no se mueve al gastar cross-moneda (la marca viaja en la moneda real).
+  const effByCcy = bucketEffectsByCurrency(legs, buckets.map((b) => ({ id: b.id, currency: b.currency })), sliceEffectsByBucket);
   const bucketEffects = (["ARS", "USD"] as const).map((cur) => ({
     currency: cur,
-    effect: sum(
-      buckets.filter((b) => b.currency === cur).map((b) => bucketBalance(movements, b.id).toString()),
-    ).toString(),
+    effect: (effByCcy[cur] ?? new Decimal(0)).toString(),
   }));
 
   const toAssignDtos = toAssignByCurrency(realByCurrency, sourcedAllocations, bucketEffects);
 
-  return { accounts: accountDtos, buckets: bucketDtos, toAssign: toAssignDtos };
+  return { accounts: accountDtos, buckets: bucketDtos, toAssign: toAssignDtos, fxRateUsdArs: fxRef };
 }

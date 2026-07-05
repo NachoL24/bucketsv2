@@ -4,7 +4,7 @@ import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
-import { bucketAvailableFor } from "@/server/services/balances";
+import { bucketAvailableFor } from "@/server/services/bucket-queries";
 
 async function authedCaller(userId: string) {
   const ctx = await createTRPCContext({
@@ -60,6 +60,36 @@ describe("bucket.fund — cross-moneda", () => {
     await expect(
       api.bucket.fund({ bucketId: comida.id, amount: "415", sourceCurrency: "USD" }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
+
+describe("bucket.fund — guard bucket de pago", () => {
+  it("rechaza fund sobre el bucket de pago de una tarjeta", async () => {
+    const api = await authedCaller(userId);
+    const { paymentBucket } = await api.account.createCreditCard({ name: "Visa ARS", currency: "ARS" });
+    await expect(
+      api.bucket.fund({ bucketId: paymentBucket.id, amount: "1000" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
+
+describe("bucket.withdraw — guard bucket de pago", () => {
+  it("rechaza withdraw sobre el bucket de pago de una tarjeta", async () => {
+    const api = await authedCaller(userId);
+    const { paymentBucket } = await api.account.createCreditCard({ name: "Visa ARS", currency: "ARS" });
+    // El guard del payment bucket corre ANTES del check de balance, así que rechaza
+    // sin necesidad de fondear el bucket.
+    await expect(
+      api.bucket.withdraw({ bucketId: paymentBucket.id, sourceCurrency: "ARS", amount: "500" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("withdraw sobre un bucket normal sigue funcionando", async () => {
+    const api = await authedCaller(userId);
+    const b = await api.bucket.create({ name: "Ahorro", currency: "ARS" });
+    await api.bucket.fund({ bucketId: b.id, amount: "500" });
+    await api.bucket.withdraw({ bucketId: b.id, sourceCurrency: "ARS", amount: "200" });
+    expect((await bucketAvailableFor(db, b.id)).toString()).toBe("300");
   });
 });
 
