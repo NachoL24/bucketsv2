@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import Decimal from "decimal.js";
 import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
-import { accountBalanceFor, bucketAvailableFor } from "@/server/services/balances";
+import { accountBalanceFor, bucketAvailableFor, bucketSlicesFor } from "@/server/services/balances";
+import { createMovement } from "@/server/services/movements";
 
 async function authedCaller(userId: string) {
   const ctx = await createTRPCContext({ session: { user: { id: userId }, expires: "2099-01-01" } });
@@ -91,5 +93,85 @@ describe("bucket.withdraw", () => {
     await expect(
       api.bucket.withdraw({ bucketId: comida.id, sourceCurrency: "USD", amount: "500" }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
+
+describe("bucket.convertPaymentSlice", () => {
+  // Fixture: Pago Visa ARS con slice de US$153.85 (flujo 2 crédito).
+  // Fórmula: 153.85 × 1300 = 200005 → roundMoney(200005/1300) = 153.85 exacto.
+  let paymentBucketId: string;
+  let walbitUsdId: string;
+  let galiciaArsId: string;
+  let usdBefore: Decimal;
+
+  beforeEach(async () => {
+    const api = await authedCaller(userId);
+
+    // Cotización de referencia para flujo 2 (sin rate en el input del credit_expense).
+    await db.user.update({ where: { id: userId }, data: { fxRateUsdArs: "1300" } });
+
+    // Cuentas para la conversión: wallet USD de salida, banco ARS de entrada.
+    const walbitUsd = await api.account.create({ name: "Walbit USD", type: "wallet", currency: "USD", initialBalance: "500" });
+    const galiciaArs = await api.account.create({ name: "Galicia ARS", type: "bank", currency: "ARS" });
+    walbitUsdId = walbitUsd.id;
+    galiciaArsId = galiciaArs.id;
+
+    // Tarjeta ARS → crea automáticamente el bucket de pago.
+    const { account: visaArs, paymentBucket } = await api.account.createCreditCard({ name: "Visa ARS", currency: "ARS" });
+    paymentBucketId = paymentBucket.id;
+
+    // Categoría ARS fondeada con US$200 de reserva.
+    const cat = await api.bucket.create({ name: "Super ARS", currency: "ARS" });
+    await api.bucket.fund({ bucketId: cat.id, amount: "200", sourceCurrency: "USD", indicativeRate: "1300" });
+
+    // credit_expense flujo 2: amountTo=200005 (=153.85×1300) → reserveDelta=-153.85 USD.
+    // El bucket de pago recibe el slice USD por la regla de oro.
+    await createMovement(db, userId, {
+      type: "credit_expense",
+      accountToId: visaArs.id,
+      bucketId: cat.id,
+      amountTo: "200005",
+    });
+
+    usdBefore = await accountBalanceFor(db, walbitUsdId);
+  });
+
+  it("convertPaymentSlice: exchange real + slice baja + firme sube (derivado)", async () => {
+    const api = await authedCaller(userId);
+    await api.bucket.convertPaymentSlice({
+      bucketId: paymentBucketId, sliceCurrency: "USD", amount: "153.85", rate: "1350",
+      fromAccountId: walbitUsdId, toAccountId: galiciaArsId,
+    });
+    const slices = await bucketSlicesFor(db, paymentBucketId);
+    expect((slices.reserves.USD ?? new Decimal(0)).toString()).toBe("0");
+    expect(slices.firm.toString()).toBe("207697.5"); // 153.85 × 1350
+    // Las cuentas se movieron de verdad.
+    expect((await accountBalanceFor(db, walbitUsdId)).toString()).toBe(usdBefore.minus("153.85").toString());
+  });
+
+  it("convertPaymentSlice: no se puede convertir más que el slice", async () => {
+    const api = await authedCaller(userId);
+    await expect(api.bucket.convertPaymentSlice({
+      bucketId: paymentBucketId, sliceCurrency: "USD", amount: "9999", rate: "1350",
+      fromAccountId: walbitUsdId, toAccountId: galiciaArsId,
+    })).rejects.toThrow(/slice|pendiente/i);
+  });
+
+  it("convertPaymentSlice: borrar el movimiento restaura el slice (todo derivado)", async () => {
+    const api = await authedCaller(userId);
+    const before = await bucketSlicesFor(db, paymentBucketId);
+
+    const mov = await api.bucket.convertPaymentSlice({
+      bucketId: paymentBucketId, sliceCurrency: "USD", amount: "100", rate: "1350",
+      fromAccountId: walbitUsdId, toAccountId: galiciaArsId,
+    });
+
+    await api.movement.delete({ id: mov.id });
+
+    const after = await bucketSlicesFor(db, paymentBucketId);
+    expect(after.firm.toString()).toBe(before.firm.toString());
+    expect((after.reserves.USD ?? new Decimal(0)).toString()).toBe(
+      (before.reserves.USD ?? new Decimal(0)).toString(),
+    );
   });
 });

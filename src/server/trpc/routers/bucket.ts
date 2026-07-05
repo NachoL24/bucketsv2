@@ -7,6 +7,7 @@ import { currentPeriodStart } from "@/server/services/buckets";
 import { bucketHistory } from "@/server/services/bucket-history";
 import { bucketAvailableFor } from "@/server/services/balances";
 import { convertReservation } from "@/server/services/reservations";
+import { convertPaymentSlice } from "@/server/services/slices";
 import { protectedProcedure, router } from "../trpc";
 
 const currency = z.enum(["ARS", "USD"]);
@@ -236,6 +237,20 @@ export const bucketRouter = router({
       toAccountId: z.string().uuid(),
     }))
     .mutation(({ ctx, input }) => convertReservation(ctx.db, ctx.session.user.id, input)),
+
+  // Convertir un slice del bucket de pago (exchange marcado, derivado).
+  // Transforma la reserva en moneda de origen en firme en la moneda del sobre.
+  // Borrar el movimiento restaura el slice automáticamente.
+  convertPaymentSlice: protectedProcedure
+    .input(z.object({
+      bucketId: z.string().uuid(),
+      sliceCurrency: currency,
+      amount: positiveMoneyString,
+      rate: positiveMoneyString,
+      fromAccountId: z.string().uuid(),
+      toAccountId: z.string().uuid(),
+    }))
+    .mutation(({ ctx, input }) => convertPaymentSlice(ctx.db, ctx.session.user.id, input)),
 
   archive: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
