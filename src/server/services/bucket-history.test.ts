@@ -42,6 +42,27 @@ describe("bucketHistory", () => {
     expect(rows[0].spent).toBe("130000"); // 91000 + 30×1300
   });
 
+  it("expense con split: spent usa mi parte (bucketDelta), no el total (amountFrom)", () => {
+    // bucketDelta = −60000 (mi parte); amountFrom = 100000 (total compartido); reserveDelta null
+    // Antes del fix, caía a legacy y devolvía amountFrom = 100000. Ahora debe dar 60000.
+    const rows = bucketHistory([], [{
+      type: "expense", bucketId: "b1", amountFrom: "100000", amountTo: null,
+      occurredAt: "2026-07-04T12:00:00Z",
+      bucketDelta: "-60000", reserveDelta: null,
+    }], "b1", "ARS");
+    expect(rows[0].spent).toBe("60000");
+  });
+
+  it("expense sin split (bucketDelta = −amountFrom) sigue dando el monto correcto", () => {
+    // Movimiento nuevo sin split: bucketDelta = −5000 = −amountFrom → marked=true, |bucketDelta| = 5000 = amountFrom.
+    const rows = bucketHistory([], [{
+      type: "expense", bucketId: "b1", amountFrom: "5000", amountTo: null,
+      occurredAt: "2026-07-04T12:00:00Z",
+      bucketDelta: "-5000", reserveDelta: null,
+    }], "b1", "ARS");
+    expect(rows[0].spent).toBe("5000");
+  });
+
   it("ignora gastos de otros buckets", () => {
     const rows = bucketHistory(
       [{ periodStart: "2026-01-01", allocated: "1000" }],

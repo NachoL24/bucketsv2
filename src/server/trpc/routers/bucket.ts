@@ -156,6 +156,10 @@ export const bucketRouter = router({
         select: { fxRateUsdArs: true },
       });
       const fxRef = user.fxRateUsdArs?.toString() ?? null;
+      // TODO: detail hace ~6 queries para datos solapados (bucketAvailableFor + bucketSlicesFor
+      // cargan cada una bucket+periods+movements, y detail carga periods+movements por separado).
+      // Dedup posible extendiendo el select de movements al LEG_SELECT completo + OR where,
+      // o exponiendo available desde bucketSlicesFor. Diferir si el volumen lo justifica.
       const [available, periods, movements, card, { firm, reserves }] = await Promise.all([
         bucketAvailableFor(ctx.db, bucket.id, fxRef),
         ctx.db.bucketPeriod.findMany({ where: { bucketId: bucket.id }, select: { periodStart: true, allocated: true, sourceCurrency: true, indicativeRate: true } }),

@@ -38,7 +38,10 @@ function monthKey(d: string | Date): string {
 // + |reserveDelta| convertido con el fxRate congelado del movimiento. Legado:
 // expense usa amountFrom; credit_expense usa amountTo.
 function spentAmount(m: MovementRow, bucketCurrency?: string): Decimal {
-  const marked = m.reserveDelta != null || (m.type === "credit_expense" && m.bucketDelta != null);
+  // Cualquier tipo con bucketDelta explícito es "marcado": expense con split tiene
+  // bucketDelta = −(mi parte) y reserveDelta null → debe usar |bucketDelta|, no amountFrom.
+  // Un expense viejo sin split tiene bucketDelta = −amountFrom → |bucketDelta| = amountFrom → mismo resultado.
+  const marked = m.reserveDelta != null || m.bucketDelta != null;
   if (marked && bucketCurrency) {
     const firm = money(String(m.bucketDelta ?? "0")).abs();
     const res = money(String(m.reserveDelta ?? "0")).abs();
