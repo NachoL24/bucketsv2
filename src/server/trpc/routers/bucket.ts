@@ -5,7 +5,7 @@ import { money } from "@/lib/money";
 import { positiveMoneyString } from "@/lib/validators";
 import { currentPeriodStart } from "@/server/services/buckets";
 import { bucketHistory } from "@/server/services/bucket-history";
-import { bucketAvailableFor, bucketSlicesFor, accountBalanceFor } from "@/server/services/balances";
+import { bucketSliceEffects, bucketAvailableFromSlices, combineSlices, toLeg, accountBalanceFor } from "@/server/services/balances";
 import { convertReservation } from "@/server/services/reservations";
 import { convertPaymentSlice, paymentWithdrawExcess, paymentCover } from "@/server/services/payment-bucket";
 import { protectedProcedure, router } from "../trpc";
@@ -159,34 +159,56 @@ export const bucketRouter = router({
       if (!bucket) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
       }
-      // Carga del user primero: fxRateUsdArs se necesita para bucketAvailableFor.
+      // fxRateUsdArs se necesita para bucketAvailableFromSlices.
       const user = await ctx.db.user.findUniqueOrThrow({
         where: { id: ctx.session.user.id },
         select: { fxRateUsdArs: true },
       });
       const fxRef = user.fxRateUsdArs?.toString() ?? null;
-      // TODO: detail hace ~6 queries para datos solapados (bucketAvailableFor + bucketSlicesFor
-      // cargan cada una bucket+periods+movements, y detail carga periods+movements por separado).
-      // Dedup posible extendiendo el select de movements al LEG_SELECT completo + OR where,
-      // o exponiendo available desde bucketSlicesFor. Diferir si el volumen lo justifica.
-      const [available, periods, movements, card, { firm, reserves }] = await Promise.all([
-        bucketAvailableFor(ctx.db, bucket.id, fxRef),
-        ctx.db.bucketPeriod.findMany({ where: { bucketId: bucket.id }, select: { periodStart: true, allocated: true, sourceCurrency: true, indicativeRate: true } }),
-        ctx.db.movement.findMany({
+      // Carga periods y movements UNA sola vez (dedup: reemplaza bucketAvailableFor +
+      // bucketSlicesFor que reconsultaban bucket+periods+movements cada una).
+      // movements usa OR-where completa para que bucketSliceEffects vea todas las patas.
+      // bucketHistory filtra internamente por m.bucketId, así que la superset es segura.
+      const [periods, movements, card] = await Promise.all([
+        ctx.db.bucketPeriod.findMany({
           where: { bucketId: bucket.id },
-          select: { type: true, bucketId: true, amountFrom: true, amountTo: true, occurredAt: true, bucketDelta: true, reserveDelta: true, reserveCurrency: true, fxRate: true },
+          select: { periodStart: true, allocated: true, sourceCurrency: true, indicativeRate: true },
+        }),
+        ctx.db.movement.findMany({
+          where: { OR: [{ bucketId: bucket.id }, { bucketFromId: bucket.id }, { bucketToId: bucket.id }] },
+          select: {
+            type: true,
+            accountFromId: true,
+            accountToId: true,
+            amountFrom: true,
+            amountTo: true,
+            currencyTo: true,
+            bucketId: true,
+            bucketFromId: true,
+            bucketToId: true,
+            bucketDelta: true,
+            reserveDelta: true,
+            reserveCurrency: true,
+            fxRate: true,
+            occurredAt: true,
+            bucket: { select: { currency: true } },
+          },
         }),
         ctx.db.account.findFirst({ where: { userId: ctx.session.user.id, paymentBucketId: bucket.id }, select: { id: true } }),
-        bucketSlicesFor(ctx.db, bucket.id),
       ]);
       const debt = card ? (await accountBalanceFor(ctx.db, card.id)).toString() : null;
+      // Derivar available, firm, reserves en memoria sin queries adicionales.
+      const mappedPeriods = periods.map((p) => ({
+        periodStart: p.periodStart.toISOString().slice(0, 10),
+        allocated: p.allocated.toString(),
+        sourceCurrency: p.sourceCurrency,
+        indicativeRate: p.indicativeRate?.toString() ?? null,
+      }));
+      const effects = bucketSliceEffects(movements.map(toLeg), bucket.id, bucket.currency);
+      const { firm, reserves } = combineSlices(bucket.currency, mappedPeriods, effects);
+      const available = bucketAvailableFromSlices(bucket.currency, mappedPeriods, effects, fxRef);
       const history = bucketHistory(
-        periods.map((p) => ({
-          periodStart: p.periodStart.toISOString().slice(0, 10),
-          allocated: p.allocated.toString(),
-          sourceCurrency: p.sourceCurrency,
-          indicativeRate: p.indicativeRate?.toString() ?? null,
-        })),
+        mappedPeriods,
         movements.map((m) => ({
           type: m.type,
           bucketId: m.bucketId,
@@ -204,13 +226,9 @@ export const bucketRouter = router({
       // Fondeo del MES ACTUAL desglosado por moneda (firme + reservas): es el tope
       // que se puede "Sacar a Para asignar" de cada moneda.
       const periodStartNow = currentPeriodStart().toISOString().slice(0, 10);
-      const funding = periods
-        .filter(
-          (p) =>
-            p.periodStart.toISOString().slice(0, 10) === periodStartNow &&
-            money(p.allocated.toString()).gt(0),
-        )
-        .map((p) => ({ sourceCurrency: p.sourceCurrency, amount: p.allocated.toString() }));
+      const funding = mappedPeriods
+        .filter((p) => p.periodStart === periodStartNow && money(p.allocated).gt(0))
+        .map((p) => ({ sourceCurrency: p.sourceCurrency, amount: p.allocated }));
       return {
         id: bucket.id,
         name: bucket.name,

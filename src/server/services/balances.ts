@@ -246,6 +246,25 @@ export function bucketSliceEffects(
   return s;
 }
 
+/**
+ * Combina los efectos de movimientos con las filas de fondeo para obtener firm/reserves.
+ * Puro (sin queries). Usado por bucketSlicesFor y bucket.detail.
+ */
+export function combineSlices(
+  bucketCurrency: string,
+  periodRows: Array<{ sourceCurrency: string; allocated: { toString(): string } | string | number }>,
+  effects: BucketSlices,
+): { firm: Decimal; reserves: Record<string, Decimal> } {
+  let firm = effects.firm;
+  const reserves = { ...effects.reserves };
+  for (const p of periodRows) {
+    const amt = money(String(p.allocated));
+    if (p.sourceCurrency === bucketCurrency) firm = firm.plus(amt);
+    else reserves[p.sourceCurrency] = (reserves[p.sourceCurrency] ?? new Decimal(0)).plus(amt);
+  }
+  return { firm, reserves };
+}
+
 // Disponible del sobre = firme (filas firmes + efecto firme) + cada slice de
 // reserva (filas de esa moneda + efectos marcados) valuado a la cotización de
 // REFERENCIA del usuario. Fallback sin referencia: promedio ponderado de los
@@ -309,14 +328,8 @@ export async function bucketSlicesFor(
       select: LEG_SELECT,
     }),
   ]);
-  const fx = bucketSliceEffects(movements.map(toLeg), bucketId, bucket.currency);
-  let firm = fx.firm;
-  const reserves = { ...fx.reserves };
-  for (const p of periods) {
-    const amt = money(p.allocated.toString());
-    if (p.sourceCurrency === bucket.currency) firm = firm.plus(amt);
-    else reserves[p.sourceCurrency] = (reserves[p.sourceCurrency] ?? new Decimal(0)).plus(amt);
-  }
+  const effects = bucketSliceEffects(movements.map(toLeg), bucketId, bucket.currency);
+  const { firm, reserves } = combineSlices(bucket.currency, periods, effects);
   return { currency: bucket.currency, firm, reserves };
 }
 
