@@ -191,6 +191,38 @@ describe("createMovement: expense (cross-moneda + split)", () => {
     ).rejects.toThrow(/cotización/i);
   });
 
+  it("expense same-currency puramente firme: fxRate queda null aunque user tenga cotización", async () => {
+    // Regresión: antes del fix, planToSliceFields recibía arsPerUsd del user como
+    // fxFallback y lo estampaba en fxRate aunque no hubiera conversión alguna.
+    await db.user.update({ where: { id: userId }, data: { fxRateUsdArs: "1300" } });
+
+    // Sobre ARS fondeado con firme ARS (sourceCurrency === bucket.currency).
+    const bucketFirme = await db.bucket.create({
+      data: { userId, name: "Comida ARS firme", currency: "ARS" },
+    });
+    await db.bucketPeriod.create({
+      data: {
+        bucketId: bucketFirme.id,
+        periodStart: new Date("2026-07-01"),
+        allocated: "300000",
+        sourceCurrency: "ARS",
+        indicativeRate: null,
+      },
+    });
+
+    const m = await createMovement(db, userId, {
+      type: "expense",
+      accountFromId: arsAccount.id,
+      amountFrom: "5000",
+      bucketId: bucketFirme.id,
+    });
+
+    expect(m.fxRate).toBeNull();
+    expect(m.bucketDelta?.toString()).toBe("-5000");
+    expect(m.reserveDelta).toBeNull();
+    expect(m.reserveCurrency).toBeNull();
+  });
+
   it("expense directo ARS usa fxRateUsdArs del user como fallback (simetría con credit_expense)", async () => {
     // Usuario con cotización de referencia 1300 ARS/USD.
     await db.user.update({ where: { id: userId }, data: { fxRateUsdArs: "1300" } });

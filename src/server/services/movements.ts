@@ -227,7 +227,7 @@ export async function createMovement(
         }
         bucketFields = {
           bucketId: bucket.id,
-          ...planToSliceFields(plan, arsPerUsd),
+          ...planToSliceFields(plan),
         };
       }
       return db.movement.create({
