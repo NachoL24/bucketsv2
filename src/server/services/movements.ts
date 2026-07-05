@@ -6,6 +6,7 @@ import type { PrismaClient, Currency } from "@prisma/client";
 import { money } from "@/lib/money";
 import { bucketBalanceFor, bucketSlicesFor } from "./balances";
 import { planSliceConsumption, RateRequiredError } from "./slices";
+import type { ConsumptionPlan } from "./slices";
 
 // Lógica de creación de movimientos con validación de invariantes (§2.5).
 // Los 5 tipos simples son un INSERT único cada uno: como los balances son
@@ -82,6 +83,18 @@ export type CreateMovementInput =
 
 function badRequest(message: string): never {
   throw new TRPCError({ code: "BAD_REQUEST", message });
+}
+
+function planToSliceFields(
+  plan: ConsumptionPlan,
+  fxFallback: string | null = null,
+): Pick<Prisma.MovementUncheckedCreateInput, "bucketDelta" | "reserveDelta" | "reserveCurrency" | "fxRate"> {
+  return {
+    bucketDelta: money(plan.firmPart).isZero() ? null : money(plan.firmPart).neg().toString(),
+    reserveDelta: money(plan.reservePart).isZero() ? null : money(plan.reservePart).neg().toString(),
+    reserveCurrency: money(plan.reservePart).isZero() ? null : (plan.reserveCurrency as Currency | null),
+    fxRate: plan.fxArsPerUsd ?? fxFallback,
+  };
 }
 
 async function loadAccount(db: PrismaClient, userId: string, id: string) {
@@ -204,10 +217,7 @@ export async function createMovement(
         }
         bucketFields = {
           bucketId: bucket.id,
-          bucketDelta: money(plan.firmPart).isZero() ? null : money(plan.firmPart).neg().toString(),
-          reserveDelta: money(plan.reservePart).isZero() ? null : money(plan.reservePart).neg().toString(),
-          reserveCurrency: money(plan.reservePart).isZero() ? null : (plan.reserveCurrency as Currency | null),
-          fxRate: plan.fxArsPerUsd,
+          ...planToSliceFields(plan),
         };
       }
       return db.movement.create({

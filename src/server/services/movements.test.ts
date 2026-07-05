@@ -144,6 +144,26 @@ describe("createMovement: expense (cross-moneda + split)", () => {
     });
     expect(m.amountFrom?.toString()).toBe("100000");
     expect(m.bucketDelta?.toString()).toBe("-60000");
+    expect(m.reserveDelta).toBeNull();
+    expect(m.reserveCurrency).toBeNull();
+    expect(m.fxRate).toBeNull();
+  });
+
+  it("expense cross-moneda + split: solo mi parte se convierte vía slices", async () => {
+    // arsBucket tiene US$30 de reserva; mi parte es US$50 del total de US$100.
+    // Consume: 30 reserva 1:1 + (50-30=20) × 1300 = 26000 firme.
+    const m = await createMovement(db, userId, {
+      type: "expense",
+      accountFromId: usdAccount.id,
+      amountFrom: "100",
+      bucketId: arsBucket.id,
+      bucketAmount: "50",
+      rate: "1300",
+    });
+    expect(m.amountFrom?.toString()).toBe("100");
+    expect(m.reserveDelta?.toString()).toBe("-30");
+    expect(m.bucketDelta?.toString()).toBe("-26000");
+    expect(m.fxRate?.toString()).toBe("1300");
   });
 
   it("expense rechaza bucketAmount mayor al total", async () => {
