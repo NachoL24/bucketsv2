@@ -63,6 +63,39 @@ describe("bucket.fund — cross-moneda", () => {
   });
 });
 
+describe("bucket.fund — guard bucket de pago", () => {
+  it("rechaza fund sobre el bucket de pago de una tarjeta", async () => {
+    const api = await authedCaller(userId);
+    const { paymentBucket } = await api.account.createCreditCard({ name: "Visa ARS", currency: "ARS" });
+    await expect(
+      api.bucket.fund({ bucketId: paymentBucket.id, amount: "1000" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
+
+describe("bucket.withdraw — guard bucket de pago", () => {
+  it("rechaza withdraw sobre el bucket de pago de una tarjeta", async () => {
+    const api = await authedCaller(userId);
+    const { paymentBucket } = await api.account.createCreditCard({ name: "Visa ARS", currency: "ARS" });
+    // Insertamos una fila de período directamente para que el check de balance
+    // no se dispare antes que el guard del payment bucket.
+    await db.bucketPeriod.create({
+      data: { bucketId: paymentBucket.id, periodStart: new Date("2026-07-01"), allocated: "1000", sourceCurrency: "ARS" },
+    });
+    await expect(
+      api.bucket.withdraw({ bucketId: paymentBucket.id, sourceCurrency: "ARS", amount: "500" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("withdraw sobre un bucket normal sigue funcionando", async () => {
+    const api = await authedCaller(userId);
+    const b = await api.bucket.create({ name: "Ahorro", currency: "ARS" });
+    await api.bucket.fund({ bucketId: b.id, amount: "500" });
+    await api.bucket.withdraw({ bucketId: b.id, sourceCurrency: "ARS", amount: "200" });
+    expect((await bucketAvailableFor(db, b.id)).toString()).toBe("300");
+  });
+});
+
 describe("bucket.reassign", () => {
   it("mueve plata de un bucket a otro sin cambiar el total asignado", async () => {
     const api = await authedCaller(userId);

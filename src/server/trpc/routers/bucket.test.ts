@@ -213,4 +213,13 @@ describe("bucket.paymentCover", () => {
     expect(m!.bucketFromId).toBeNull();
     expect((await bucketSlicesFor(db, paymentBucketId2)).firm.toString()).toBe("3000");
   });
+
+  it("rechaza cubrir usando la reserva de pago de otra tarjeta como origen", async () => {
+    const api = await authedCaller(userId);
+    // paymentBucketId2 es el payment bucket de Visa2; usarlo como fromBucketId
+    // drenaría la reserva de esa tarjeta, rompiendo su invariante.
+    await expect(
+      api.bucket.paymentCover({ bucketId: paymentBucketId, amount: "3000", fromBucketId: paymentBucketId2 }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
 });

@@ -128,6 +128,8 @@ export async function paymentCover(
     });
     if (!from) throw new TRPCError({ code: "NOT_FOUND", message: "Bucket de origen no encontrado." });
     if (from.currency !== currency) badRequest("Cubrir faltante es en la moneda del bucket de pago.");
+    const fromCard = await db.account.findFirst({ where: { userId, paymentBucketId: from.id } });
+    if (fromCard) badRequest("No podés cubrir desde la reserva de pago de otra tarjeta.");
     fromBucketId = from.id;
   }
   return db.movement.create({

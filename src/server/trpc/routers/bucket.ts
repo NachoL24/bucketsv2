@@ -83,6 +83,15 @@ export const bucketRouter = router({
       if (!bucket) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
       }
+      const paymentCard = await ctx.db.account.findFirst({
+        where: { userId: ctx.session.user.id, paymentBucketId: bucket.id },
+      });
+      if (paymentCard) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Ese bucket es la reserva de pago de una tarjeta; se maneja con gastos/pagos de tarjeta.",
+        });
+      }
       const sourceCurrency = input.sourceCurrency ?? bucket.currency;
       const isReservation = sourceCurrency !== bucket.currency;
       if (isReservation && !input.indicativeRate) {
@@ -232,6 +241,15 @@ export const bucketRouter = router({
         where: { id: input.bucketId, userId: ctx.session.user.id, archivedAt: null },
       });
       if (!bucket) throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
+      const paymentCard = await ctx.db.account.findFirst({
+        where: { userId: ctx.session.user.id, paymentBucketId: bucket.id },
+      });
+      if (paymentCard) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Ese bucket es la reserva de pago de una tarjeta; se maneja con gastos/pagos de tarjeta.",
+        });
+      }
       const periodStart = currentPeriodStart();
       const row = await ctx.db.bucketPeriod.findUnique({
         where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency: input.sourceCurrency } },
