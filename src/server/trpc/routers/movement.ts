@@ -23,6 +23,8 @@ const createInput = z.discriminatedUnion("type", [
     accountFromId: z.string().uuid(),
     amountFrom: positiveMoneyString,
     bucketId: z.string().uuid().optional(),
+    bucketAmount: positiveMoneyString.optional(),
+    rate: positiveMoneyString.optional(),
     occurredAt,
     description,
   }),

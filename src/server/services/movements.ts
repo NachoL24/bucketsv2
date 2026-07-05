@@ -4,7 +4,8 @@ import { Prisma } from "@prisma/client";
 import type { PrismaClient, Currency } from "@prisma/client";
 
 import { money } from "@/lib/money";
-import { bucketBalanceFor } from "./balances";
+import { bucketBalanceFor, bucketSlicesFor } from "./balances";
+import { planSliceConsumption, RateRequiredError } from "./slices";
 
 // Lógica de creación de movimientos con validación de invariantes (§2.5).
 // Los 5 tipos simples son un INSERT único cada uno: como los balances son
@@ -23,6 +24,10 @@ export type CreateMovementInput =
       accountFromId: string;
       amountFrom: string;
       bucketId?: string;
+      /** Mi parte (split), en la moneda del gasto. Default: el total. */
+      bucketAmount?: string;
+      /** Cotización ARS por USD si el gasto cruza moneda y la reserva no alcanza. */
+      rate?: string;
       occurredAt?: string;
       description?: string;
     }
@@ -173,16 +178,37 @@ export async function createMovement(
 
     case "expense": {
       const acc = await loadAccount(db, userId, input.accountFromId);
-      let bucketId: string | undefined;
-      let bucketDelta: string | undefined;
+      let bucketFields: Partial<Prisma.MovementUncheckedCreateInput> = {};
       if (input.bucketId) {
         const bucket = await loadBucket(db, userId, input.bucketId);
-        if (bucket.currency !== acc.currency) {
-          badRequest("El bucket y la cuenta deben ser de la misma moneda.");
-        }
         await assertNotPaymentBucket(db, userId, bucket.id);
-        bucketId = bucket.id;
-        bucketDelta = money(input.amountFrom).neg().toString(); // -
+        const myShare = money(input.bucketAmount ?? input.amountFrom);
+        if (myShare.gt(money(input.amountFrom))) {
+          badRequest("Mi parte no puede superar el total del gasto.");
+        }
+        const slices = await bucketSlicesFor(db, bucket.id);
+        let plan;
+        try {
+          plan = planSliceConsumption({
+            bucketCurrency: bucket.currency,
+            spendCurrency: acc.currency,
+            amount: myShare.toString(),
+            slices,
+            arsPerUsd: input.rate ?? null,
+          });
+        } catch (e) {
+          if (e instanceof RateRequiredError) {
+            badRequest("Gasto en otra moneda: necesita una cotización (pesos por dólar).");
+          }
+          throw e;
+        }
+        bucketFields = {
+          bucketId: bucket.id,
+          bucketDelta: money(plan.firmPart).isZero() ? null : money(plan.firmPart).neg().toString(),
+          reserveDelta: money(plan.reservePart).isZero() ? null : money(plan.reservePart).neg().toString(),
+          reserveCurrency: money(plan.reservePart).isZero() ? null : (plan.reserveCurrency as Currency | null),
+          fxRate: plan.fxArsPerUsd,
+        };
       }
       return db.movement.create({
         data: {
@@ -191,8 +217,7 @@ export async function createMovement(
           accountFromId: acc.id,
           amountFrom: input.amountFrom,
           currencyFrom: acc.currency,
-          bucketId,
-          bucketDelta,
+          ...bucketFields,
         },
       });
     }

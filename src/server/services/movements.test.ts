@@ -5,6 +5,7 @@ import { resetDb } from "@/test/reset-db";
 import { createMovement } from "@/server/services/movements";
 import { accountBalanceFor } from "@/server/services/balances";
 import { createCreditCard } from "@/server/services/credit-cards";
+import type { Account, Bucket } from "@prisma/client";
 
 let userId: string;
 
@@ -84,5 +85,87 @@ describe("createMovement: adjustment", () => {
       delta: "-50",
     });
     expect(neg.currencyFrom).toBe("USD");
+  });
+});
+
+describe("createMovement: expense (cross-moneda + split)", () => {
+  let arsAccount: Account;
+  let usdAccount: Account;
+  let arsBucket: Bucket;
+  let arsBucketSinReserva: Bucket;
+
+  beforeEach(async () => {
+    arsAccount = await db.account.create({
+      data: { userId, name: "Galicia ARS", type: "bank", currency: "ARS" },
+    });
+    usdAccount = await db.account.create({
+      data: { userId, name: "Galicia USD", type: "bank", currency: "USD" },
+    });
+    arsBucket = await db.bucket.create({
+      data: { userId, name: "Comida ARS", currency: "ARS" },
+    });
+    // Fondear arsBucket con US$30 de reserva
+    await db.bucketPeriod.create({
+      data: {
+        bucketId: arsBucket.id,
+        periodStart: new Date("2026-07-01"),
+        allocated: "30",
+        sourceCurrency: "USD",
+        indicativeRate: "1300",
+      },
+    });
+    arsBucketSinReserva = await db.bucket.create({
+      data: { userId, name: "Sin Reserva ARS", currency: "ARS" },
+    });
+  });
+
+  it("expense cross-moneda: consume reserva 1:1 y el resto firme con cotización", async () => {
+    // Sobre ARS con reserva de US$30 fondeada; gasto de US$100 desde cuenta USD.
+    const m = await createMovement(db, userId, {
+      type: "expense",
+      accountFromId: usdAccount.id,
+      amountFrom: "100",
+      bucketId: arsBucket.id,
+      rate: "1300",
+    });
+    expect(m.reserveDelta?.toString()).toBe("-30");
+    expect(m.reserveCurrency).toBe("USD");
+    expect(m.bucketDelta?.toString()).toBe("-91000");
+    expect(m.fxRate?.toString()).toBe("1300");
+  });
+
+  it("expense con split: el sobre solo descuenta mi parte", async () => {
+    const m = await createMovement(db, userId, {
+      type: "expense",
+      accountFromId: arsAccount.id,
+      amountFrom: "100000",
+      bucketId: arsBucket.id,
+      bucketAmount: "60000",
+    });
+    expect(m.amountFrom?.toString()).toBe("100000");
+    expect(m.bucketDelta?.toString()).toBe("-60000");
+  });
+
+  it("expense rechaza bucketAmount mayor al total", async () => {
+    await expect(
+      createMovement(db, userId, {
+        type: "expense",
+        accountFromId: arsAccount.id,
+        amountFrom: "100",
+        bucketId: arsBucket.id,
+        bucketAmount: "200",
+      }),
+    ).rejects.toThrow(/mi parte/i);
+  });
+
+  it("expense cross-moneda sin cotización ni reserva suficiente: pide cotización", async () => {
+    await expect(
+      createMovement(db, userId, {
+        type: "expense",
+        accountFromId: usdAccount.id,
+        amountFrom: "100",
+        bucketId: arsBucketSinReserva.id,
+      }),
+    ).rejects.toThrow(/cotización/i);
   });
 });
