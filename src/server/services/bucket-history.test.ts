@@ -63,6 +63,36 @@ describe("bucketHistory", () => {
     expect(rows[0].spent).toBe("5000");
   });
 
+  it("exchange (conversión de slice) NO cuenta como gasto — spent es 0", () => {
+    // convertPaymentSlice crea un exchange con bucketDelta POSITIVO.
+    // Antes del fix, la rama marked hacía |bucketDelta|+reserveValue y devolvía 207692.37.
+    // Con el fix, exchange no es expense ni credit_expense → cae al default → 0.
+    const rows = bucketHistory([], [{
+      type: "exchange", bucketId: "b1", amountFrom: "153.8462", amountTo: "207692.37",
+      occurredAt: "2026-07-04T12:00:00Z",
+      bucketDelta: "207692.37", reserveDelta: "-153.8462", reserveCurrency: "USD", fxRate: "1350",
+    }], "b1", "ARS");
+    expect(rows[0]?.spent ?? "0").toBe("0");
+  });
+
+  it("credit_expense marcado en el mismo mes sí cuenta como gasto (rama buena intacta)", () => {
+    // Ambos movimientos en el mismo mes: el exchange no suma nada; el credit_expense sí.
+    const rows = bucketHistory([], [
+      {
+        type: "exchange", bucketId: "b1", amountFrom: "153.8462", amountTo: "207692.37",
+        occurredAt: "2026-07-04T12:00:00Z",
+        bucketDelta: "207692.37", reserveDelta: "-153.8462", reserveCurrency: "USD", fxRate: "1350",
+      },
+      {
+        type: "credit_expense", bucketId: "b1", amountFrom: null, amountTo: "200",
+        occurredAt: "2026-07-04T14:00:00Z",
+        bucketDelta: "-91000", reserveDelta: "-30", reserveCurrency: "USD", fxRate: "1300",
+      },
+    ], "b1", "ARS");
+    // Solo el credit_expense cuenta: 91000 + 30×1300 = 130000.
+    expect(rows[0].spent).toBe("130000");
+  });
+
   it("ignora gastos de otros buckets", () => {
     const rows = bucketHistory(
       [{ periodStart: "2026-01-01", allocated: "1000" }],
