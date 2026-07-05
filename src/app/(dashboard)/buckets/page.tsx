@@ -201,7 +201,7 @@ export default function BucketsPage() {
                 onChange={(e) => setFxDraft(e.target.value)}
                 aria-label="Dólar de referencia"
               />
-              <Button size="sm" onClick={() => setFx.mutate({ rate: fxDraft })} disabled={setFx.isPending}>
+              <Button size="sm" onClick={() => { if (fxDraft.trim()) setFx.mutate({ rate: fxDraft }); }} disabled={setFx.isPending}>
                 Guardar
               </Button>
             </>
