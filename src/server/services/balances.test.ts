@@ -6,36 +6,14 @@ import {
   bucketBalance,
   bucketAvailable,
   toAssign,
-  bucketAvailableFromPeriods,
   toAssignByCurrency,
   bucketSliceEffects,
   bucketAvailableFromSlices,
+  bucketEffectsByCurrency,
   type MovementLeg,
   type PeriodRow,
   type BucketSlices,
 } from "./balances";
-
-const NO_MOVS = new Decimal(0);
-
-describe("bucketAvailableFromPeriods", () => {
-  it("firme: source = moneda del sobre, sin rate", () => {
-    const rows: PeriodRow[] = [{ sourceCurrency: "ARS", allocated: "500000", indicativeRate: null }];
-    expect(bucketAvailableFromPeriods("ARS", rows, NO_MOVS).toString()).toBe("500000");
-  });
-
-  it("estimado: reserva USD en sobre ARS usa indicative_rate", () => {
-    const rows: PeriodRow[] = [{ sourceCurrency: "USD", allocated: "415", indicativeRate: "1205" }];
-    expect(bucketAvailableFromPeriods("ARS", rows, NO_MOVS).toString()).toBe("500075");
-  });
-
-  it("mezcla firme + reserva", () => {
-    const rows: PeriodRow[] = [
-      { sourceCurrency: "ARS", allocated: "500000", indicativeRate: null },
-      { sourceCurrency: "USD", allocated: "15", indicativeRate: "1205" },
-    ];
-    expect(bucketAvailableFromPeriods("ARS", rows, NO_MOVS).toString()).toBe("518075");
-  });
-});
 
 describe("toAssignByCurrency", () => {
   it("una reserva USD descuenta del pozo USD, no del ARS", () => {
@@ -277,6 +255,35 @@ describe("bucketSliceEffects", () => {
     const fx = bucketSliceEffects(movs, "pago", "ARS");
     expect(fx.firm.toString()).toBe("-207700");
     expect(Object.keys(fx.reserves)).toHaveLength(0);
+  });
+});
+
+describe("bucketEffectsByCurrency", () => {
+  it("flujo 2: Para asignar inmóvil en AMBAS monedas al gastar con tarjeta", () => {
+    // Categoría ARS entrega US$153.85; Pago Visa ARS los recibe. Neto USD = 0, ARS = 0.
+    const movs = [mk({
+      type: "credit_expense", bucketId: "cat", bucketToId: "pago",
+      amountTo: "200000", currencyTo: "ARS", bucketCurrency: "ARS",
+      bucketDelta: null, reserveDelta: "-153.85", reserveCurrency: "USD", fxRate: "1300",
+    })];
+    const buckets = [
+      { id: "cat", currency: "ARS" },
+      { id: "pago", currency: "ARS" },
+    ];
+    const eff = bucketEffectsByCurrency(movs, buckets);
+    expect((eff.USD ?? new Decimal(0)).toString()).toBe("0");
+    expect((eff.ARS ?? new Decimal(0)).toString()).toBe("0");
+  });
+
+  it("gasto directo marcado: el efecto reserva cuenta en la moneda de la MARCA", () => {
+    // US$50 de cuenta USD contra sobre ARS con reserva USD: efecto USD −50, ARS 0.
+    const movs = [mk({
+      type: "expense", bucketId: "b1", bucketCurrency: "ARS",
+      bucketDelta: null, reserveDelta: "-50", reserveCurrency: "USD", fxRate: "1300",
+    })];
+    const eff = bucketEffectsByCurrency(movs, [{ id: "b1", currency: "ARS" }]);
+    expect(eff.USD.toString()).toBe("-50");
+    expect((eff.ARS ?? new Decimal(0)).toString()).toBe("0");
   });
 });
 

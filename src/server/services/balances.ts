@@ -113,27 +113,6 @@ export interface PeriodRow {
   indicativeRate: { toString(): string } | string | number | null;
 }
 
-// Disponible de un sobre = Σ(allocated × cotización a la moneda del sobre) +
-// efecto de los movimientos. Las filas firmes (source = moneda del sobre) usan
-// rate 1; las reservas (source ≠ moneda) usan su indicative_rate (estimado).
-export function bucketAvailableFromPeriods(
-  bucketCurrency: string,
-  rows: PeriodRow[],
-  movementEffect: Decimal,
-): Decimal {
-  let alloc = new Decimal(0);
-  for (const r of rows) {
-    const amount = money(String(r.allocated));
-    if (r.sourceCurrency === bucketCurrency) {
-      alloc = alloc.plus(amount); // firme, 1:1
-    } else {
-      const rate = r.indicativeRate == null ? new Decimal(0) : money(String(r.indicativeRate));
-      alloc = alloc.plus(amount.times(rate)); // estimado
-    }
-  }
-  return alloc.plus(movementEffect);
-}
-
 // "Para asignar" por moneda = real(moneda) − Σ allocated cuyo source = esa moneda
 // − Σ efecto de movimientos sobre los sobres de esa moneda. El allocated ya viene en
 // su moneda de origen. El término del efecto evita que gastar de un sobre mueva el
@@ -339,6 +318,26 @@ export async function bucketSlicesFor(
     else reserves[p.sourceCurrency] = (reserves[p.sourceCurrency] ?? new Decimal(0)).plus(amt);
   }
   return { currency: bucket.currency, firm, reserves };
+}
+
+// Efecto neto de los movimientos sobre TODOS los sobres, agrupado por la moneda
+// del SLICE (firme → moneda del sobre; reserva → reserveCurrency). Alimenta
+// toAssignByCurrency: así "Para asignar" descuenta en la moneda verdadera de la
+// marca y no se mueve al gastar cross-moneda.
+export function bucketEffectsByCurrency(
+  movements: MovementLeg[],
+  buckets: Array<{ id: string; currency: string }>,
+): Record<string, Decimal> {
+  const out: Record<string, Decimal> = {};
+  const add = (ccy: string, amt: Decimal) => {
+    out[ccy] = (out[ccy] ?? new Decimal(0)).plus(amt);
+  };
+  for (const b of buckets) {
+    const fx = bucketSliceEffects(movements, b.id, b.currency);
+    add(b.currency, fx.firm);
+    for (const [ccy, amt] of Object.entries(fx.reserves)) add(ccy, amt);
+  }
+  return out;
 }
 
 export async function accountBalanceFor(
