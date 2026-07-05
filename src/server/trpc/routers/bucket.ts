@@ -7,7 +7,7 @@ import { currentPeriodStart } from "@/server/services/buckets";
 import { bucketHistory } from "@/server/services/bucket-history";
 import { bucketAvailableFor } from "@/server/services/balances";
 import { convertReservation } from "@/server/services/reservations";
-import { convertPaymentSlice } from "@/server/services/payment-bucket";
+import { convertPaymentSlice, paymentWithdrawExcess, paymentCover } from "@/server/services/payment-bucket";
 import { protectedProcedure, router } from "../trpc";
 
 const currency = z.enum(["ARS", "USD"]);
@@ -251,6 +251,19 @@ export const bucketRouter = router({
       toAccountId: z.string().uuid(),
     }))
     .mutation(({ ctx, input }) => convertPaymentSlice(ctx.db, ctx.session.user.id, input)),
+
+  // Sacar excedente del bucket de pago: baja el firme y "Para asignar" sube por derivación.
+  // Solo lo que sobra sobre la deuda: tope firme − deuda.
+  paymentWithdrawExcess: protectedProcedure
+    .input(z.object({ bucketId: z.string().uuid(), amount: positiveMoneyString }))
+    .mutation(({ ctx, input }) => paymentWithdrawExcess(ctx.db, ctx.session.user.id, input)),
+
+  // Cubrir faltante del bucket de pago: bucket_transfer hacia el bucket de pago.
+  // Desde otro sobre (fromBucketId) o desde Para asignar (sin fromBucketId).
+  // Tope: deuda − firme.
+  paymentCover: protectedProcedure
+    .input(z.object({ bucketId: z.string().uuid(), amount: positiveMoneyString, fromBucketId: z.string().uuid().optional() }))
+    .mutation(({ ctx, input }) => paymentCover(ctx.db, ctx.session.user.id, input)),
 
   archive: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))

@@ -4,6 +4,7 @@ import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
+import { bucketSlicesFor } from "@/server/services/balances";
 
 async function authedCaller(userId: string) {
   const ctx = await createTRPCContext({
@@ -70,5 +71,145 @@ describe("bucket.list / archive", () => {
     expect(await api.bucket.list()).toHaveLength(1);
     await api.bucket.archive({ id: b.id });
     expect(await api.bucket.list()).toHaveLength(0);
+  });
+});
+
+describe("bucket.paymentWithdrawExcess", () => {
+  // Fixture: Pago Visa ARS con firme 205000 y deuda 200000 → excedente 5000.
+  // Setup: credit_expense 200000 ARS (category firme) → firme = deuda = 200000.
+  //        Luego bucket_transfer raw (+5000 firme) → firme = 205000, deuda = 200000.
+  let paymentBucketId: string;
+
+  beforeEach(async () => {
+    const api = await authedCaller(userId);
+
+    // Tarjeta ARS → crea automáticamente el bucket de pago.
+    const { account: visaArs, paymentBucket } = await api.account.createCreditCard({ name: "Visa ARS", currency: "ARS" });
+    paymentBucketId = paymentBucket.id;
+
+    // Categoría ARS con fondeo firme.
+    const cat = await api.bucket.create({ name: "Super ARS", currency: "ARS" });
+    await api.bucket.fund({ bucketId: cat.id, amount: "200000" });
+
+    // credit_expense 200000 ARS (same currency): firme = deuda = 200000.
+    await db.movement.create({
+      data: {
+        userId,
+        type: "credit_expense",
+        occurredAt: new Date(),
+        accountToId: visaArs.id,
+        amountTo: "200000",
+        currencyTo: "ARS",
+        bucketId: cat.id,
+        bucketToId: paymentBucket.id,
+        bucketDelta: "-200000",
+      },
+    });
+
+    // Añadir 5000 de firme extra: bucket_transfer hacia el payment bucket.
+    await db.movement.create({
+      data: {
+        userId,
+        type: "bucket_transfer",
+        occurredAt: new Date(),
+        bucketToId: paymentBucket.id,
+        bucketDelta: "5000",
+      },
+    });
+    // Result: firm = 205000, debt = 200000, excess = 5000.
+  });
+
+  it("saca a Para asignar solo si firme > deuda, hasta la diferencia", async () => {
+    const api = await authedCaller(userId);
+    await api.bucket.paymentWithdrawExcess({ bucketId: paymentBucketId, amount: "5000" });
+    expect((await bucketSlicesFor(db, paymentBucketId)).firm.toString()).toBe("200000");
+    // Después del withdraw ya no hay excedente.
+    await expect(api.bucket.paymentWithdrawExcess({ bucketId: paymentBucketId, amount: "1" }))
+      .rejects.toThrow(/excedente/i);
+  });
+});
+
+describe("bucket.paymentCover", () => {
+  // Fixture: Pago Visa ARS con firme 200000 y deuda 205000 → faltante 5000.
+  // Pago Visa2 ARS sin firme y deuda 3000 → faltante 3000.
+  let paymentBucketId: string;
+  let paymentBucketId2: string;
+  let ahorroId: string;
+
+  beforeEach(async () => {
+    const api = await authedCaller(userId);
+
+    // Tarjeta 1: Visa ARS.
+    const { account: visaArs, paymentBucket } = await api.account.createCreditCard({ name: "Visa ARS", currency: "ARS" });
+    paymentBucketId = paymentBucket.id;
+
+    // Categoría ARS con fondeo firme.
+    const cat = await api.bucket.create({ name: "Super ARS", currency: "ARS" });
+    await api.bucket.fund({ bucketId: cat.id, amount: "200000" });
+
+    // credit_expense 200000 ARS (same currency): firme = deuda = 200000.
+    await db.movement.create({
+      data: {
+        userId,
+        type: "credit_expense",
+        occurredAt: new Date(),
+        accountToId: visaArs.id,
+        amountTo: "200000",
+        currencyTo: "ARS",
+        bucketId: cat.id,
+        bucketToId: paymentBucket.id,
+        bucketDelta: "-200000",
+      },
+    });
+
+    // Deuda extra de 5000 sin respaldo de firme: credit_expense sin categoría.
+    await db.movement.create({
+      data: {
+        userId,
+        type: "credit_expense",
+        occurredAt: new Date(),
+        accountToId: visaArs.id,
+        amountTo: "5000",
+        currencyTo: "ARS",
+      },
+    });
+    // Result: firm = 200000, debt = 205000, shortfall = 5000.
+
+    // Bucket de ahorro (para cubrir el faltante).
+    const ahorro = await api.bucket.create({ name: "Ahorro ARS", currency: "ARS" });
+    await api.bucket.fund({ bucketId: ahorro.id, amount: "50000" });
+    ahorroId = ahorro.id;
+
+    // Tarjeta 2: Visa2 ARS, sin firme, deuda 3000.
+    const { account: visaArs2, paymentBucket: paymentBucket2 } = await api.account.createCreditCard({ name: "Visa2 ARS", currency: "ARS" });
+    paymentBucketId2 = paymentBucket2.id;
+    await db.movement.create({
+      data: {
+        userId,
+        type: "credit_expense",
+        occurredAt: new Date(),
+        accountToId: visaArs2.id,
+        amountTo: "3000",
+        currencyTo: "ARS",
+      },
+    });
+    // Result: firm = 0, debt = 3000, shortfall = 3000.
+  });
+
+  it("cubre faltante desde otro sobre, tope deuda − firme", async () => {
+    const api = await authedCaller(userId);
+    await api.bucket.paymentCover({ bucketId: paymentBucketId, amount: "5000", fromBucketId: ahorroId });
+    expect((await bucketSlicesFor(db, paymentBucketId)).firm.toString()).toBe("205000");
+    // Después del cover ya no hay faltante.
+    await expect(api.bucket.paymentCover({ bucketId: paymentBucketId, amount: "1", fromBucketId: ahorroId }))
+      .rejects.toThrow(/faltante/i);
+  });
+
+  it("sin fromBucketId: sale de Para asignar (bucketToId seteado, bucketFromId null)", async () => {
+    const api = await authedCaller(userId);
+    await api.bucket.paymentCover({ bucketId: paymentBucketId2, amount: "3000" });
+    const m = await db.movement.findFirst({ orderBy: { createdAt: "desc" } });
+    expect(m!.bucketToId).toBe(paymentBucketId2);
+    expect(m!.bucketFromId).toBeNull();
   });
 });

@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import type { PrismaClient } from "@prisma/client";
 
 import { money, roundMoney } from "@/lib/money";
-import { bucketSlicesFor } from "./balances";
+import { bucketSlicesFor, accountBalanceFor } from "./balances";
 
 function badRequest(message: string): never {
   throw new TRPCError({ code: "BAD_REQUEST", message });
@@ -65,6 +65,77 @@ export async function convertPaymentSlice(
       bucketDelta: firmGained.toString(),          // firme sube
       reserveDelta: amount.neg().toString(),        // slice baja
       reserveCurrency: input.sliceCurrency,
+    },
+  });
+}
+
+/** Deuda actual de la tarjeta dueña del bucket de pago + firme del bucket. */
+async function paymentBucketState(db: PrismaClient, userId: string, bucketId: string) {
+  const card = await db.account.findFirst({ where: { userId, paymentBucketId: bucketId } });
+  if (!card) badRequest("Esta operación es solo para buckets de pago de tarjeta.");
+  const [{ firm }, debt] = await Promise.all([
+    bucketSlicesFor(db, bucketId),
+    accountBalanceFor(db, card.id),
+  ]);
+  return { card, firm, debt };
+}
+
+// Sacar excedente (spec §4): movimiento de UNA pata de bucket — el firme baja y
+// "Para asignar" sube por derivación. Solo lo que sobra: tope firme − deuda.
+export async function paymentWithdrawExcess(
+  db: PrismaClient,
+  userId: string,
+  input: { bucketId: string; amount: string },
+) {
+  const { firm, debt } = await paymentBucketState(db, userId, input.bucketId);
+  const excess = firm.minus(debt);
+  if (money(input.amount).gt(excess)) {
+    badRequest("No podés sacar más que el excedente (firme − deuda).");
+  }
+  return db.movement.create({
+    data: {
+      userId,
+      type: "bucket_transfer",
+      occurredAt: new Date(),
+      bucketFromId: input.bucketId,
+      bucketDelta: money(input.amount).toString(),
+      description: "Excedente de reserva de pago",
+    },
+  });
+}
+
+// Cubrir faltante (spec §4): bucket_transfer hacia el bucket de pago (excepción
+// sancionada al blindaje), desde otro sobre o desde Para asignar (sin origen).
+// Tope: deuda − firme. La moneda es la del bucket de pago (firme).
+export async function paymentCover(
+  db: PrismaClient,
+  userId: string,
+  input: { bucketId: string; amount: string; fromBucketId?: string },
+) {
+  const { firm, debt } = await paymentBucketState(db, userId, input.bucketId);
+  const shortfall = debt.minus(firm);
+  if (money(input.amount).gt(shortfall)) {
+    badRequest("No podés cubrir más que el faltante (deuda − firme).");
+  }
+  let fromBucketId: string | null = null;
+  if (input.fromBucketId) {
+    const from = await db.bucket.findFirst({
+      where: { id: input.fromBucketId, userId, archivedAt: null },
+    });
+    if (!from) throw new TRPCError({ code: "NOT_FOUND", message: "Bucket de origen no encontrado." });
+    const target = await db.bucket.findUniqueOrThrow({ where: { id: input.bucketId }, select: { currency: true } });
+    if (from.currency !== target.currency) badRequest("Cubrir faltante es en la moneda del bucket de pago.");
+    fromBucketId = from.id;
+  }
+  return db.movement.create({
+    data: {
+      userId,
+      type: "bucket_transfer",
+      occurredAt: new Date(),
+      bucketFromId: fromBucketId,
+      bucketToId: input.bucketId,
+      bucketDelta: money(input.amount).toString(),
+      description: "Cobertura de faltante de reserva de pago",
     },
   });
 }
