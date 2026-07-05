@@ -1,7 +1,7 @@
 import Decimal from "decimal.js";
 import { toZonedTime, format } from "date-fns-tz";
 
-import { money } from "@/lib/money";
+import { money, fxConvert } from "@/lib/money";
 
 const TZ = "America/Argentina/Buenos_Aires";
 
@@ -18,6 +18,10 @@ interface MovementRow {
   amountFrom: { toString(): string } | string | number | null;
   amountTo: { toString(): string } | string | number | null;
   occurredAt: string | Date;
+  bucketDelta?: { toString(): string } | string | number | null;
+  reserveDelta?: { toString(): string } | string | number | null;
+  reserveCurrency?: string | null;
+  fxRate?: { toString(): string } | string | number | null;
 }
 export interface HistoryRow {
   month: string;
@@ -30,8 +34,20 @@ function monthKey(d: string | Date): string {
   return format(toZonedTime(new Date(d), TZ), "yyyy-MM-01");
 }
 
-// Gasto del bucket como categoría: expense usa amountFrom; credit_expense usa amountTo.
-function spentAmount(m: MovementRow): Decimal {
+// Gasto del bucket como categoría, en la moneda del sobre. Marcado: |bucketDelta|
+// + |reserveDelta| convertido con el fxRate congelado del movimiento. Legado:
+// expense usa amountFrom; credit_expense usa amountTo.
+function spentAmount(m: MovementRow, bucketCurrency?: string): Decimal {
+  const marked = m.reserveDelta != null || (m.type === "credit_expense" && m.bucketDelta != null);
+  if (marked && bucketCurrency) {
+    const firm = money(String(m.bucketDelta ?? "0")).abs();
+    const res = money(String(m.reserveDelta ?? "0")).abs();
+    const rate = m.fxRate == null ? new Decimal(0) : money(String(m.fxRate));
+    const resValue = m.reserveCurrency && !res.isZero()
+      ? fxConvert(res, m.reserveCurrency, bucketCurrency, rate.isZero() ? new Decimal(1) : rate)
+      : new Decimal(0);
+    return firm.plus(resValue);
+  }
   if (m.type === "expense") return money(String(m.amountFrom ?? "0"));
   if (m.type === "credit_expense") return money(String(m.amountTo ?? "0"));
   return new Decimal(0);
@@ -67,7 +83,7 @@ export function bucketHistory(
   const spentByMonth = new Map<string, Decimal>();
   for (const m of movements) {
     if (m.bucketId !== bucketId) continue;
-    const amt = spentAmount(m);
+    const amt = spentAmount(m, bucketCurrency);
     if (amt.isZero()) continue;
     const k = monthKey(m.occurredAt);
     spentByMonth.set(k, (spentByMonth.get(k) ?? new Decimal(0)).plus(amt));

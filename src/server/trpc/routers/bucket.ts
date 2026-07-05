@@ -5,7 +5,7 @@ import { money } from "@/lib/money";
 import { positiveMoneyString } from "@/lib/validators";
 import { currentPeriodStart } from "@/server/services/buckets";
 import { bucketHistory } from "@/server/services/bucket-history";
-import { bucketAvailableFor } from "@/server/services/balances";
+import { bucketAvailableFor, bucketSlicesFor, accountBalanceFor } from "@/server/services/balances";
 import { convertReservation } from "@/server/services/reservations";
 import { convertPaymentSlice, paymentWithdrawExcess, paymentCover } from "@/server/services/payment-bucket";
 import { protectedProcedure, router } from "../trpc";
@@ -150,15 +150,23 @@ export const bucketRouter = router({
       if (!bucket) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
       }
-      const [available, periods, movements, card] = await Promise.all([
-        bucketAvailableFor(ctx.db, bucket.id),
+      // Carga del user primero: fxRateUsdArs se necesita para bucketAvailableFor.
+      const user = await ctx.db.user.findUniqueOrThrow({
+        where: { id: ctx.session.user.id },
+        select: { fxRateUsdArs: true },
+      });
+      const fxRef = user.fxRateUsdArs?.toString() ?? null;
+      const [available, periods, movements, card, { firm, reserves }] = await Promise.all([
+        bucketAvailableFor(ctx.db, bucket.id, fxRef),
         ctx.db.bucketPeriod.findMany({ where: { bucketId: bucket.id }, select: { periodStart: true, allocated: true, sourceCurrency: true, indicativeRate: true } }),
         ctx.db.movement.findMany({
           where: { bucketId: bucket.id },
-          select: { type: true, bucketId: true, amountFrom: true, amountTo: true, occurredAt: true },
+          select: { type: true, bucketId: true, amountFrom: true, amountTo: true, occurredAt: true, bucketDelta: true, reserveDelta: true, reserveCurrency: true, fxRate: true },
         }),
         ctx.db.account.findFirst({ where: { userId: ctx.session.user.id, paymentBucketId: bucket.id }, select: { id: true } }),
+        bucketSlicesFor(ctx.db, bucket.id),
       ]);
+      const debt = card ? (await accountBalanceFor(ctx.db, card.id)).toString() : null;
       const history = bucketHistory(
         periods.map((p) => ({
           periodStart: p.periodStart.toISOString().slice(0, 10),
@@ -172,6 +180,10 @@ export const bucketRouter = router({
           amountFrom: m.amountFrom?.toString() ?? null,
           amountTo: m.amountTo?.toString() ?? null,
           occurredAt: m.occurredAt.toISOString(),
+          bucketDelta: m.bucketDelta?.toString() ?? null,
+          reserveDelta: m.reserveDelta?.toString() ?? null,
+          reserveCurrency: m.reserveCurrency,
+          fxRate: m.fxRate?.toString() ?? null,
         })),
         bucket.id,
         bucket.currency,
@@ -196,6 +208,12 @@ export const bucketRouter = router({
         isPaymentBucket: card !== null,
         funding,
         history,
+        firm: firm.toString(),
+        slices: Object.entries(reserves)
+          .filter(([, v]) => !v.isZero())
+          .map(([currency, v]) => ({ currency, amount: v.toString() })),
+        debt,
+        fxRateUsdArs: fxRef,
       };
     }),
 

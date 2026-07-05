@@ -33,6 +33,15 @@ describe("bucketHistory", () => {
     ]);
   });
 
+  it("spent de un movimiento marcado = |bucketDelta| + |reserveDelta| convertido", () => {
+    const rows = bucketHistory([], [{
+      type: "credit_expense", bucketId: "b1", amountFrom: null, amountTo: "100",
+      occurredAt: "2026-07-04T12:00:00Z",
+      bucketDelta: "-91000", reserveDelta: "-30", reserveCurrency: "USD", fxRate: "1300",
+    }], "b1", "ARS");
+    expect(rows[0].spent).toBe("130000"); // 91000 + 30×1300
+  });
+
   it("ignora gastos de otros buckets", () => {
     const rows = bucketHistory(
       [{ periodStart: "2026-01-01", allocated: "1000" }],
