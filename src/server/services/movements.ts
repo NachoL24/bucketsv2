@@ -203,6 +203,12 @@ export async function createMovement(
         if (myShare.gt(money(input.amountFrom))) {
           badRequest("Mi parte no puede superar el total del gasto.");
         }
+        // Cotización: la del input (gasto cross) o la de referencia del usuario (flujo directo).
+        // Solo carga el user si input.rate no vino (lazy load, igual que credit_expense).
+        const arsPerUsd =
+          input.rate ??
+          (await db.user.findUnique({ where: { id: userId }, select: { fxRateUsdArs: true } }))?.fxRateUsdArs?.toString() ??
+          null;
         const slices = await bucketSlicesFor(db, bucket.id);
         let plan;
         try {
@@ -211,7 +217,7 @@ export async function createMovement(
             spendCurrency: acc.currency,
             amount: myShare.toString(),
             slices,
-            arsPerUsd: input.rate ?? null,
+            arsPerUsd,
           });
         } catch (e) {
           if (e instanceof RateRequiredError) {
@@ -221,7 +227,7 @@ export async function createMovement(
         }
         bucketFields = {
           bucketId: bucket.id,
-          ...planToSliceFields(plan),
+          ...planToSliceFields(plan, arsPerUsd),
         };
       }
       return db.movement.create({

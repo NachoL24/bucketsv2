@@ -190,6 +190,36 @@ describe("createMovement: expense (cross-moneda + split)", () => {
       }),
     ).rejects.toThrow(/cotización/i);
   });
+
+  it("expense directo ARS usa fxRateUsdArs del user como fallback (simetría con credit_expense)", async () => {
+    // Usuario con cotización de referencia 1300 ARS/USD.
+    await db.user.update({ where: { id: userId }, data: { fxRateUsdArs: "1300" } });
+
+    // Sobre ARS fondeado SOLO con reserva USD: US$200, sin firme.
+    const bucket = await db.bucket.create({ data: { userId, name: "Vacaciones ARS", currency: "ARS" } });
+    await db.bucketPeriod.create({
+      data: {
+        bucketId: bucket.id,
+        periodStart: new Date("2026-07-01"),
+        allocated: "200",
+        sourceCurrency: "USD",
+        indicativeRate: "1300",
+      },
+    });
+
+    // Gasto DIRECTO (efectivo/débito) de $200.000 ARS en el sobre, SIN pasar rate.
+    // Debe consumir la reserva USD: 200000 / 1300 ≈ 153.8462 USD.
+    const m = await createMovement(db, userId, {
+      type: "expense",
+      accountFromId: arsAccount.id,
+      amountFrom: "200000",
+      bucketId: bucket.id,
+    });
+
+    expect(m.reserveCurrency).toBe("USD");
+    expect(m.reserveDelta?.toString()).toBe("-153.8462");
+    expect(m.bucketDelta).toBeNull();
+  });
 });
 
 describe("createMovement: credit_expense (cross-moneda + split)", () => {
