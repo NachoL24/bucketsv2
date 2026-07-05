@@ -2,6 +2,10 @@ import Decimal from "decimal.js";
 
 import { money, roundMoney, fxConvert } from "@/lib/money";
 
+export class RateRequiredError extends Error {
+  constructor() { super("RATE_REQUIRED"); this.name = "RateRequiredError"; }
+}
+
 // Algoritmo de consumo por slices (spec 2026-07-04, decisión 2). Puro: decide
 // cuánto sale del firme y cuánto de la reserva; el caller escribe el movimiento.
 // NUNCA bloquea por falta de fondos: el descubierto cae al firme (negativo),
@@ -35,7 +39,7 @@ export function planSliceConsumption(args: {
     if (remainder.isZero()) {
       return { firmPart: "0", reservePart: reservePart.toString(), reserveCurrency: args.spendCurrency, fxArsPerUsd: null };
     }
-    if (rate == null) throw new Error("RATE_REQUIRED");
+    if (rate == null) throw new RateRequiredError();
     return {
       firmPart: roundMoney(fxConvert(remainder, args.spendCurrency, args.bucketCurrency, rate)).toString(),
       reservePart: reservePart.toString(),
@@ -55,7 +59,7 @@ export function planSliceConsumption(args: {
   let fxUsed: string | null = null;
 
   if (remainder.gt(0) && rate != null) {
-    const otherCcy = args.bucketCurrency === "ARS" ? "USD" : "ARS";
+    const otherCcy = args.bucketCurrency === "ARS" ? "USD" : "ARS"; // Solo ARS ↔ USD; fxConvert lanza si llegara un par no soportado.
     const resAvail = Decimal.max(args.slices.reserves[otherCcy] ?? new Decimal(0), 0);
     const resValueInBucket = fxConvert(resAvail, otherCcy, args.bucketCurrency, rate);
     const covered = Decimal.min(remainder, resValueInBucket);

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import Decimal from "decimal.js";
-import { planSliceConsumption } from "./slices";
+import { planSliceConsumption, RateRequiredError } from "./slices";
 
 const slices = (firm: string, usd?: string) => ({
   firm: new Decimal(firm),
@@ -24,6 +24,20 @@ describe("planSliceConsumption", () => {
       bucketCurrency: "ARS", spendCurrency: "USD", amount: "100",
       slices: slices("500000"), arsPerUsd: null,
     })).toThrow("RATE_REQUIRED");
+    let thrown: unknown;
+    try { planSliceConsumption({ bucketCurrency: "ARS", spendCurrency: "USD", amount: "100", slices: slices("500000"), arsPerUsd: null }); }
+    catch (e) { thrown = e; }
+    expect(thrown).toBeInstanceOf(RateRequiredError);
+  });
+
+  it("cross-moneda sin reserva pero con cotización: todo firme, sin reserva", () => {
+    const plan = planSliceConsumption({
+      bucketCurrency: "ARS", spendCurrency: "USD", amount: "100",
+      slices: slices("500000"), arsPerUsd: "1300",
+    });
+    expect(plan).toEqual({
+      firmPart: "130000", reservePart: "0", reserveCurrency: null, fxArsPerUsd: "1300",
+    });
   });
 
   it("cross-moneda cubierto 100% por reserva: no necesita cotización", () => {
