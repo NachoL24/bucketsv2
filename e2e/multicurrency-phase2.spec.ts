@@ -235,23 +235,34 @@ test("mes completo: fondeo USD → gasto tarjeta ARS → slice → convertir →
 //
 // Convertir a 1250: firm = roundMoney(153.8462×1250) = 192307.75
 // Faltante = 200000 − 192307.75 = 7692.25
-// Cubrir desde Para asignar (sin bucket de origen explícito).
+// Cubrir desde sobre "Ahorro" (fromBucketId != null) → ejercita esa rama.
+// Ahorro fondeado con $50.000 ARS; tras cubrir: disponible = 50000 − 7692.25 = 42307.75.
+// Tras el pago: firm 200000 − pago 200000 = 0; deuda 0.
 
-test("faltante: conversión a cotización menor → cubrir faltante → pagar", async ({ page }) => {
+test("faltante: conversión a cotización menor → cubrir faltante desde sobre explícito → pagar", async ({ page }) => {
   test.setTimeout(120_000);
   const email = `e2e-ph2-falt-${Date.now()}@buckets.app`;
   await signupAndLogin(page, email, "supersecret123");
 
-  // ─── Setup idéntico al test 1 ─────────────────────────────────────────────
+  // ─── Setup: Galicia con $100.000 iniciales para poder fondear Ahorro ──────
   await page.goto("/cuentas");
   await createAccount(page, { name: "Walbit", type: "wallet", currency: "USD", initialBalance: "1000" });
-  await createAccount(page, { name: "Galicia", type: "bank", currency: "ARS" });
+  await createAccount(page, { name: "Galicia", type: "bank", currency: "ARS", initialBalance: "100000" });
   await createAccount(page, { name: "Visa ARS", type: "credit_card", currency: "ARS" });
 
   await page.goto("/buckets");
+  await createBucket(page, "Ahorro", "ARS");
   await createBucket(page, "Súper", "ARS");
   await setDolarRef(page, "1300");
 
+  // ─── Fondear sobre Ahorro con $50.000 ARS ────────────────────────────────
+  await page.getByText("Ahorro").click();
+  await page.waitForURL(/\/buckets\/[0-9a-f-]+$/);
+  const ahorroUrl = page.url();
+  await fundBucket(page, ahorroUrl, { amount: "50000" });
+
+  // ─── Fondear sobre Súper con US$200 @1300 ────────────────────────────────
+  await page.goto("/buckets");
   await page.getByText("Súper").click();
   await page.waitForURL(/\/buckets\/[0-9a-f-]+$/);
   const superUrl = page.url();
@@ -291,13 +302,12 @@ test("faltante: conversión a cotización menor → cubrir faltante → pagar", 
   await expect(page.getByRole("button", { name: /Cubrir faltante/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /7\.692,25/ })).toBeVisible();
 
-  // ─── Cubrir faltante desde Para asignar ───────────────────────────────────
-  // La conversion (Galicia recibió $192307.75) → Para asignar ARS = 0 en este punto.
-  // paymentCover con fromBucketId=null está permitido aunque PA sea cero (va en descubierto).
+  // ─── Cubrir faltante desde sobre Ahorro (fromBucketId != null) ───────────
+  // El dialog expone <select id="cov-src"> con label "Sobre de origen (vacío = Para asignar)".
+  // Seleccionar Ahorro explícitamente ejercita la rama paymentCover con fromBucketId.
   await page.getByRole("button", { name: /Cubrir faltante/ }).click();
   await expect(page.getByRole("heading", { name: "Cubrir faltante" })).toBeVisible();
-  // El select de "Sobre de origen" por default está en "Para asignar" (valor vacío).
-  // No lo cambiamos: cubrimos desde Para asignar.
+  await page.getByLabel("Sobre de origen (vacío = Para asignar)").selectOption({ label: "Ahorro" });
   const coverResp = page.waitForResponse((r) => r.url().includes("bucket.paymentCover"));
   await page.getByRole("dialog").getByRole("button", { name: "Cubrir" }).click();
   await coverResp;
@@ -309,6 +319,12 @@ test("faltante: conversión a cotización menor → cubrir faltante → pagar", 
   await expect(page.getByRole("button", { name: /Cubrir faltante/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Sacar excedente/ })).toHaveCount(0);
 
+  // ─── Disponible de Ahorro bajó en el monto cubierto ──────────────────────
+  // bucket_transfer (bucketFromId=ahorro): s.firm.minus(bucketDelta=7692.25)
+  // disponible = 50000 + (−7692.25) = 42307.75
+  await page.goto(ahorroUrl);
+  await expect(page.getByText("$ 42.307,75")).toBeVisible();
+
   // ─── Pagar tarjeta OK (firm >= deuda) ────────────────────────────────────
   await payCreditCard(page, {
     fromLabel: "Galicia (ARS)",
@@ -316,10 +332,11 @@ test("faltante: conversión a cotización menor → cubrir faltante → pagar", 
     amount: "200000",
   });
 
-  // Verificar que la deuda de Visa ARS queda en 0
-  await page.goto("/cuentas");
-  // La tarjeta muestra el balance como "deuda". Tras el pago debe ser $0,00.
-  await expect(page.getByText("$ 0,00").first()).toBeVisible();
+  // ─── Deuda de Visa ARS en 0 — anclado al panel de reserva de pago ────────
+  // Tras el pago: firm 200000 − credit_payment 200000 = 0; deuda 200000 − 200000 = 0.
+  // "Firme: $ 0,00 · Deuda: $ 0,00" aparece en el párrafo del panel de la reserva.
+  await page.goto(pagoVisaUrl);
+  await expect(page.getByText(/Firme:.*\$ 0,00.*Deuda:.*\$ 0,00/)).toBeVisible();
 });
 
 // ─── Test 3: Split ────────────────────────────────────────────────────────────
