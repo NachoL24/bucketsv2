@@ -264,6 +264,12 @@ describe("createMovement: credit_expense (cross-moneda + split)", () => {
     const ars = overviewAfter.toAssign.find((t) => t.currency === "ARS")!;
     expect(usd.amount).toBe(usdToAssignBefore);
     expect(ars.amount).toBe(arsToAssignBefore);
+
+    // Regla de oro: el bucket de pago recibe los mismos slices que entregó la categoría.
+    // US$153.8462 de reserva viajan al pago; el diff (200000 - 153.8462×1300 = -0.06) se clampa a 0.
+    const pago = await bucketSlicesFor(db, visaArs.paymentBucketId!);
+    expect((pago.reserves["USD"] ?? new Decimal(0)).toString()).toBe("153.8462");
+    expect(pago.firm.toString()).toBe("0");
   });
 
   it("credit_expense cross-moneda (Uruguay): tarjeta USD contra sobre ARS", async () => {
@@ -280,11 +286,20 @@ describe("createMovement: credit_expense (cross-moneda + split)", () => {
     expect(m.currencyTo).toBe("USD");
     expect(m.reserveDelta?.toString()).toBe("-30");
     expect(m.bucketDelta?.toString()).toBe("-91000");
+
+    // Regla de oro: el bucket de pago (USD) recibe los mismos slices que entregó la categoría.
+    // Firm: los US$30 de reserva viajan 1:1 (misma moneda que el pago). Reserva: $91.000 ARS de la parte firme.
+    // Diff: 100 - (91000/1300 + 30) = 100 - (70 + 30) = 0 → no hay split.
+    const pago = await bucketSlicesFor(db, visaUsd.paymentBucketId!);
+    expect(pago.firm.toString()).toBe("30");
+    expect((pago.reserves["ARS"] ?? new Decimal(0)).toString()).toBe("91000");
   });
 
   it("credit_expense con split: deuda y reserva de pago completas, sobre solo mi parte", async () => {
     // Total $100.000; mi parte $60.000. La deuda de la tarjeta sube 100.000
     // y el bucket de pago la respalda entera (regla de oro).
+    // superBucket tiene US$200 reserve; 60000 ARS consume roundMoney(60000/1300)=46.1538 USD de reserva.
+    // El diff del split (100000 - 46.1538×1300) = 100000 - 59999.94 = 40000.06 ARS va firme al pago.
     const m = await createMovement(db, userId, {
       type: "credit_expense",
       accountToId: visaArs.id,
@@ -294,19 +309,45 @@ describe("createMovement: credit_expense (cross-moneda + split)", () => {
     });
     expect(m.amountTo?.toString()).toBe("100000");
     expect((await accountBalanceFor(db, visaArs.id)).toString()).toBe("100000");
+
+    // Regla de oro: firm (40000.06) + reserva USD valuada a 1300 (46.1538×1300=59999.94) = 100000.
+    // Una regresión en bucketSliceEffects bucketToId rompe esta suma.
     const pago = await bucketSlicesFor(db, visaArs.paymentBucketId!);
-    expect(pago.firm.plus(new Decimal(0)).gte(0)).toBe(true);
+    expect(pago.firm.toString()).toBe("40000.06");
+    expect((pago.reserves["USD"] ?? new Decimal(0)).toString()).toBe("46.1538");
+    expect(
+      pago.firm.plus((pago.reserves["USD"] ?? new Decimal(0)).times("1300")).toString(),
+    ).toBe("100000");
   });
 
-  it("credit_expense ya NO exige categoría de la misma moneda", async () => {
+  it("credit_expense rechaza mi parte mayor al total (split inválido)", async () => {
     await expect(
       createMovement(db, userId, {
         type: "credit_expense",
-        accountToId: visaUsd.id,
-        bucketId: comprasArs.id,
-        amountTo: "10",
-        rate: "1300",
+        accountToId: visaArs.id,
+        bucketId: superBucket.id,
+        amountTo: "1000",
+        bucketAmount: "2000",
       }),
-    ).resolves.toBeTruthy();
+    ).rejects.toThrow(/mi parte/i);
+  });
+
+  it("credit_expense same-currency sin reserva: todo firme, bucket de pago lo refleja", async () => {
+    // Sobre ARS sin reservas; tarjeta ARS; sin rate → funciona, todo sale del firme (descubierto).
+    // Verifica la ruta simple: bucketDelta = -amountTo, reserveDelta = null, pago.firm = amountTo.
+    const pureArs = await db.bucket.create({ data: { userId, name: "Puro ARS", currency: "ARS" } });
+    const m = await createMovement(db, userId, {
+      type: "credit_expense",
+      accountToId: visaArs.id,
+      bucketId: pureArs.id,
+      amountTo: "5000",
+    });
+    expect(m.bucketDelta?.toString()).toBe("-5000");
+    expect(m.reserveDelta).toBeNull();
+    expect(m.reserveCurrency).toBeNull();
+
+    const pago = await bucketSlicesFor(db, visaArs.paymentBucketId!);
+    expect(pago.firm.toString()).toBe("5000");
+    expect(Object.keys(pago.reserves)).toHaveLength(0);
   });
 });

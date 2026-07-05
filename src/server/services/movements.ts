@@ -329,11 +329,11 @@ export async function createMovement(
       }
 
       // Cotización: la del input (gasto cross) o la de referencia del usuario (flujo 2).
-      const user = await db.user.findUniqueOrThrow({
-        where: { id: userId },
-        select: { fxRateUsdArs: true },
-      });
-      const arsPerUsd = input.rate ?? user.fxRateUsdArs?.toString() ?? null;
+      // Solo carga el user si input.rate no vino (lazy load).
+      const arsPerUsd =
+        input.rate ??
+        (await db.user.findUnique({ where: { id: userId }, select: { fxRateUsdArs: true } }))?.fxRateUsdArs?.toString() ??
+        null;
 
       const slices = await bucketSlicesFor(db, category.id);
       let plan;
