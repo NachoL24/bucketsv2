@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { api } from "@/trpc/react";
 import { formatCurrency } from "@/lib/format";
+import { money } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -50,6 +51,23 @@ export default function BucketDetailPage() {
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removeSourceCurrency, setRemoveSourceCurrency] = useState("");
   const [removeAmount, setRemoveAmount] = useState("");
+
+  // Panel del bucket de pago — Convertir slice
+  const [convertSliceOpen, setConvertSliceOpen] = useState(false);
+  const [convertSliceCurrency, setConvertSliceCurrency] = useState("");
+  const [convertSliceAmount, setConvertSliceAmount] = useState("");
+  const [convertSliceRate, setConvertSliceRate] = useState("");
+  const [convertSliceFromAccount, setConvertSliceFromAccount] = useState("");
+  const [convertSliceToAccount, setConvertSliceToAccount] = useState("");
+
+  // Panel del bucket de pago — Sacar excedente
+  const [withdrawExcessOpen, setWithdrawExcessOpen] = useState(false);
+  const [withdrawExcessAmount, setWithdrawExcessAmount] = useState("");
+
+  // Panel del bucket de pago — Cubrir faltante
+  const [coverOpen, setCoverOpen] = useState(false);
+  const [coverAmount, setCoverAmount] = useState("");
+  const [coverFromBucket, setCoverFromBucket] = useState("");
 
   const refresh = async () => {
     await Promise.all([
@@ -109,6 +127,45 @@ export default function BucketDetailPage() {
     },
     onError: (e) => toast.error(e.message),
   });
+  const convertPaymentSliceMut = api.bucket.convertPaymentSlice.useMutation({
+    onSuccess: async () => {
+      await Promise.all([
+        utils.bucket.detail.invalidate({ id }),
+        utils.overview.get.invalidate(),
+        utils.movement.list.invalidate(),
+      ]);
+      setConvertSliceOpen(false);
+      setConvertSliceAmount("");
+      setConvertSliceRate("");
+      toast.success("Conversión registrada");
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const paymentWithdrawExcessMut = api.bucket.paymentWithdrawExcess.useMutation({
+    onSuccess: async () => {
+      await Promise.all([
+        utils.bucket.detail.invalidate({ id }),
+        utils.overview.get.invalidate(),
+      ]);
+      setWithdrawExcessOpen(false);
+      setWithdrawExcessAmount("");
+      toast.success("Excedente sacado");
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const paymentCoverMut = api.bucket.paymentCover.useMutation({
+    onSuccess: async () => {
+      await Promise.all([
+        utils.bucket.detail.invalidate({ id }),
+        utils.overview.get.invalidate(),
+      ]);
+      setCoverOpen(false);
+      setCoverAmount("");
+      setCoverFromBucket("");
+      toast.success("Faltante cubierto");
+    },
+    onError: (e) => toast.error(e.message),
+  });
 
   if (detail.isLoading) {
     return <p className="text-sm text-muted-foreground">Cargando...</p>;
@@ -147,6 +204,31 @@ export default function BucketDetailPage() {
   const withdrawMax = d.funding.find(
     (f) => f.sourceCurrency === removeSourceCurrency,
   )?.amount;
+
+  function openConvertSlice(currency: string, amount: string) {
+    setConvertSliceCurrency(currency);
+    setConvertSliceAmount(amount);
+    setConvertSliceRate(d.fxRateUsdArs ?? "");
+    const fromAcc = accounts.find((a) => a.currency === currency && a.type !== "credit_card");
+    const toAcc = accounts.find((a) => a.currency === d.currency && a.type !== "credit_card");
+    setConvertSliceFromAccount(fromAcc?.id ?? "");
+    setConvertSliceToAccount(toAcc?.id ?? "");
+    setConvertSliceOpen(true);
+  }
+
+  function openWithdrawExcess() {
+    setWithdrawExcessAmount(money(d.firm).minus(money(d.debt ?? "0")).toString());
+    setWithdrawExcessOpen(true);
+  }
+
+  function openCover() {
+    setCoverAmount(money(d.debt ?? "0").minus(money(d.firm)).toString());
+    const firstBucket = (overview.data?.buckets ?? []).find(
+      (b) => b.currency === d.currency && !b.isPaymentBucket,
+    );
+    setCoverFromBucket(firstBucket?.id ?? "");
+    setCoverOpen(true);
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -187,6 +269,217 @@ export default function BucketDetailPage() {
             />
           </CardContent>
         </Card>
+      )}
+
+      {d.isPaymentBucket && (
+        <>
+          <Card>
+            <CardContent className="flex flex-col gap-3 py-4">
+              <p className="text-sm font-medium">Reserva de pago</p>
+              <p className="text-sm tabular-nums">
+                Firme: {formatCurrency(d.firm, d.currency)} · Deuda: {formatCurrency(d.debt ?? "0", d.currency)}
+              </p>
+              {d.slices.map((s) => (
+                <div key={s.currency} className="flex items-center justify-between text-sm">
+                  <span>{formatCurrency(s.amount, s.currency)} sin convertir</span>
+                  <Button size="sm" variant="outline" onClick={() => openConvertSlice(s.currency, s.amount)}>
+                    Convertir
+                  </Button>
+                </div>
+              ))}
+              {money(d.firm).gt(money(d.debt ?? "0")) && (
+                <Button size="sm" variant="outline" onClick={openWithdrawExcess}>
+                  Sacar excedente ({formatCurrency(money(d.firm).minus(money(d.debt ?? "0")).toString(), d.currency)})
+                </Button>
+              )}
+              {money(d.firm).lt(money(d.debt ?? "0")) && (
+                <Button size="sm" variant="outline" onClick={openCover}>
+                  Cubrir faltante ({formatCurrency(money(d.debt ?? "0").minus(money(d.firm)).toString(), d.currency)})
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Convertir slice del bucket de pago */}
+          <Dialog open={convertSliceOpen} onOpenChange={setConvertSliceOpen}>
+            <DialogContent>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!convertSliceAmount.trim() || !convertSliceRate.trim() || !convertSliceFromAccount || !convertSliceToAccount) return;
+                  convertPaymentSliceMut.mutate({
+                    bucketId: id,
+                    sliceCurrency: convertSliceCurrency as "ARS" | "USD",
+                    amount: convertSliceAmount.trim(),
+                    rate: convertSliceRate.trim(),
+                    fromAccountId: convertSliceFromAccount,
+                    toAccountId: convertSliceToAccount,
+                  });
+                }}
+                className="flex flex-col gap-4"
+              >
+                <DialogHeader>
+                  <DialogTitle>Convertir slice {convertSliceCurrency}</DialogTitle>
+                  <DialogDescription>
+                    Registrá el cambio real y convertí {convertSliceCurrency} pendiente a {d.currency} firme.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="cps-amount">Monto ({convertSliceCurrency})</Label>
+                  <Input
+                    id="cps-amount"
+                    inputMode="decimal"
+                    value={convertSliceAmount}
+                    onChange={(e) => setConvertSliceAmount(e.target.value)}
+                    placeholder="0"
+                  />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="cps-rate">
+                    Cotización (1 {convertSliceCurrency} = ? {d.currency})
+                  </Label>
+                  <Input
+                    id="cps-rate"
+                    inputMode="decimal"
+                    value={convertSliceRate}
+                    onChange={(e) => setConvertSliceRate(e.target.value)}
+                    placeholder="0"
+                  />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="cps-from">Cuenta de origen ({convertSliceCurrency})</Label>
+                  <select
+                    id="cps-from"
+                    className={selectClass}
+                    value={convertSliceFromAccount}
+                    onChange={(e) => setConvertSliceFromAccount(e.target.value)}
+                  >
+                    {accounts
+                      .filter((a) => a.currency === convertSliceCurrency && a.type !== "credit_card")
+                      .map((a) => (
+                        <option key={a.id} value={a.id}>{a.name}</option>
+                      ))}
+                  </select>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="cps-to">Cuenta de destino ({d.currency})</Label>
+                  <select
+                    id="cps-to"
+                    className={selectClass}
+                    value={convertSliceToAccount}
+                    onChange={(e) => setConvertSliceToAccount(e.target.value)}
+                  >
+                    {accounts
+                      .filter((a) => a.currency === d.currency && a.type !== "credit_card")
+                      .map((a) => (
+                        <option key={a.id} value={a.id}>{a.name}</option>
+                      ))}
+                  </select>
+                </div>
+                <DialogFooter>
+                  <Button type="submit" disabled={convertPaymentSliceMut.isPending}>
+                    {convertPaymentSliceMut.isPending ? "Convirtiendo..." : "Convertir"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+
+          {/* Sacar excedente del bucket de pago */}
+          <Dialog open={withdrawExcessOpen} onOpenChange={setWithdrawExcessOpen}>
+            <DialogContent>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!withdrawExcessAmount.trim()) return;
+                  paymentWithdrawExcessMut.mutate({
+                    bucketId: id,
+                    amount: withdrawExcessAmount.trim(),
+                  });
+                }}
+                className="flex flex-col gap-4"
+              >
+                <DialogHeader>
+                  <DialogTitle>Sacar excedente</DialogTitle>
+                  <DialogDescription>
+                    Devolvé el excedente del bucket de pago a Para asignar.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="we-amount">Monto ({d.currency})</Label>
+                  <Input
+                    id="we-amount"
+                    inputMode="decimal"
+                    value={withdrawExcessAmount}
+                    onChange={(e) => setWithdrawExcessAmount(e.target.value)}
+                    placeholder="0"
+                  />
+                </div>
+                <DialogFooter>
+                  <Button type="submit" disabled={paymentWithdrawExcessMut.isPending}>
+                    {paymentWithdrawExcessMut.isPending ? "Sacando..." : "Sacar"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+
+          {/* Cubrir faltante del bucket de pago */}
+          <Dialog open={coverOpen} onOpenChange={setCoverOpen}>
+            <DialogContent>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!coverAmount.trim()) return;
+                  paymentCoverMut.mutate({
+                    bucketId: id,
+                    amount: coverAmount.trim(),
+                    fromBucketId: coverFromBucket || undefined,
+                  });
+                }}
+                className="flex flex-col gap-4"
+              >
+                <DialogHeader>
+                  <DialogTitle>Cubrir faltante</DialogTitle>
+                  <DialogDescription>
+                    Cubrí el faltante del bucket de pago desde otro sobre o desde Para asignar.
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="cov-amount">Monto ({d.currency})</Label>
+                  <Input
+                    id="cov-amount"
+                    inputMode="decimal"
+                    value={coverAmount}
+                    onChange={(e) => setCoverAmount(e.target.value)}
+                    placeholder="0"
+                  />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="cov-src">Sobre de origen (vacío = Para asignar)</Label>
+                  <select
+                    id="cov-src"
+                    className={selectClass}
+                    value={coverFromBucket}
+                    onChange={(e) => setCoverFromBucket(e.target.value)}
+                  >
+                    <option value="">Para asignar</option>
+                    {(overview.data?.buckets ?? [])
+                      .filter((b) => b.currency === d.currency && !b.isPaymentBucket)
+                      .map((b) => (
+                        <option key={b.id} value={b.id}>{b.name}</option>
+                      ))}
+                  </select>
+                </div>
+                <DialogFooter>
+                  <Button type="submit" disabled={paymentCoverMut.isPending}>
+                    {paymentCoverMut.isPending ? "Cubriendo..." : "Cubrir"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </>
       )}
 
       {!d.isPaymentBucket && (
