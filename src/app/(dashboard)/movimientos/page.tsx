@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { api } from "@/trpc/react";
 import { formatCurrency } from "@/lib/format";
+import { money } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,26 +21,26 @@ type MovementType =
 
 // Tipos que el usuario PUEDE cargar a mano (alimentan el dropdown). `adjustment`
 // NO está acá: se crea solo desde flujos de cuenta (saldo inicial / ajustar saldo).
+// `exchange` y `credit_expense` tampoco: se originan desde `transfer` (cross-moneda)
+// y `expense` (cuenta = tarjeta) respectivamente — transparente para el usuario.
 const SELECTABLE_TYPES: MovementType[] = [
   "income",
   "expense",
   "transfer",
-  "exchange",
-  "credit_expense",
   "credit_payment",
 ];
 
 const SELECTABLE_TYPE_LABELS: Record<MovementType, string> = {
   income: "Ingreso",
   expense: "Gasto",
-  transfer: "Transferencia",
+  transfer: "Transferencia / Cambio",
   exchange: "Cambio de moneda",
   credit_expense: "Gasto con tarjeta",
   credit_payment: "Pago de tarjeta",
 };
 
 // Labels para MOSTRAR en el historial. Incluye los que no son cargables pero sí
-// aparecen listados (adjustment).
+// aparecen listados (adjustment, exchange, credit_expense).
 const MOVEMENT_LABELS: Record<string, string> = {
   ...SELECTABLE_TYPE_LABELS,
   adjustment: "Ajuste de saldo",
@@ -58,11 +59,12 @@ export default function MovimientosPage() {
   const [accountToId, setAccountToId] = useState("");
   const [bucketId, setBucketId] = useState("");
   const [amount, setAmount] = useState("");
-  const [amountTo, setAmountTo] = useState("");
   const [description, setDescription] = useState("");
   const [occurredDate, setOccurredDate] = useState(() =>
     new Date().toLocaleDateString("en-CA"),
   );
+  const [myShare, setMyShare] = useState("");
+  const [rate, setRate] = useState("");
 
   const create = api.movement.create.useMutation({
     onSuccess: async () => {
@@ -71,7 +73,8 @@ export default function MovimientosPage() {
         utils.movement.list.invalidate(),
       ]);
       setAmount("");
-      setAmountTo("");
+      setMyShare("");
+      setRate("");
       setDescription("");
       toast.success("Movimiento cargado");
     },
@@ -94,7 +97,22 @@ export default function MovimientosPage() {
   const realAccounts = accounts.filter((a) => a.type !== "credit_card");
   const cardAccounts = accounts.filter((a) => a.type === "credit_card");
   const assignableBuckets = buckets.filter((b) => !b.isPaymentBucket);
-  const categoryBuckets = assignableBuckets;
+
+  // Derivados para gasto unificado
+  const fxRef = overview.data?.fxRateUsdArs ?? "";
+  const spendAccount = accounts.find((a) => a.id === accountFromId);
+  const spendBucket = buckets.find((b) => b.id === bucketId);
+  const crossCurrency =
+    !!spendAccount && !!spendBucket && spendAccount.currency !== spendBucket.currency;
+
+  // Derivados para transferencia cross-moneda
+  const transferFrom = accounts.find((a) => a.id === accountFromId);
+  const transferTo = accounts.find((a) => a.id === accountToId);
+  const transferCross =
+    type === "transfer" &&
+    !!transferFrom &&
+    !!transferTo &&
+    transferFrom.currency !== transferTo.currency;
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -108,18 +126,65 @@ export default function MovimientosPage() {
         case "income":
           create.mutate({ type, accountToId, amountTo: amount, occurredAt, description: desc });
           break;
-        case "expense":
-          create.mutate({ type, accountFromId, amountFrom: amount, bucketId: bucketId || undefined, occurredAt, description: desc });
+        case "expense": {
+          const shared = {
+            bucketAmount: myShare.trim() || undefined,
+            rate: crossCurrency ? (rate.trim() || fxRef || undefined) : undefined,
+            occurredAt,
+            description: desc,
+          };
+          if (spendAccount?.type === "credit_card") {
+            // Gasto con tarjeta: transparente para el usuario, se envía como credit_expense.
+            create.mutate({
+              type: "credit_expense",
+              accountToId: accountFromId,
+              bucketId,
+              amountTo: amount,
+              bucketAmount: shared.bucketAmount,
+              rate: shared.rate,
+              occurredAt,
+              description: desc,
+            });
+          } else {
+            create.mutate({
+              type: "expense",
+              accountFromId,
+              amountFrom: amount,
+              bucketId: bucketId || undefined,
+              ...shared,
+            });
+          }
           break;
-        case "transfer":
-          create.mutate({ type, accountFromId, accountToId, amount, occurredAt, description: desc });
+        }
+        case "transfer": {
+          const from = accounts.find((a) => a.id === accountFromId);
+          const to = accounts.find((a) => a.id === accountToId);
+          if (from && to && from.currency !== to.currency) {
+            // Cross-moneda: se envía como exchange con amountTo derivado.
+            const r = rate.trim() || fxRef;
+            if (!r) {
+              toast.error("Poné la cotización (pesos por dólar).");
+              return;
+            }
+            // USD→ARS multiplica, ARS→USD divide.
+            const computedAmountTo =
+              from.currency === "USD"
+                ? money(amount).times(money(r)).toString()
+                : money(amount).div(money(r)).toDecimalPlaces(4).toString();
+            create.mutate({
+              type: "exchange",
+              accountFromId,
+              accountToId,
+              amountFrom: amount,
+              amountTo: computedAmountTo,
+              occurredAt,
+              description: desc,
+            });
+          } else {
+            create.mutate({ type: "transfer", accountFromId, accountToId, amount, occurredAt, description: desc });
+          }
           break;
-        case "exchange":
-          create.mutate({ type, accountFromId, accountToId, amountFrom: amount, amountTo, occurredAt, description: desc });
-          break;
-        case "credit_expense":
-          create.mutate({ type, accountToId, bucketId, amountTo: amount, occurredAt, description: desc });
-          break;
+        }
         case "credit_payment":
           create.mutate({ type, accountFromId, accountToId, amount, occurredAt, description: desc });
           break;
@@ -172,7 +237,7 @@ export default function MovimientosPage() {
         onChange={(e) => onChange(e.target.value)}
         required={!optional}
       >
-        <option value="">{optional ? "Sin bucket" : "Elegí un bucket"}</option>
+        <option value="">{optional ? "Sin categoría" : "Elegí una categoría"}</option>
         {list.map((b) => (
           <option key={b.id} value={b.id}>
             {b.name} ({b.currency})
@@ -220,25 +285,34 @@ export default function MovimientosPage() {
                 />
               </div>
 
-              {(type === "expense" || type === "transfer" || type === "exchange") &&
+              {/* Cuenta origen / "Cuenta" según el tipo */}
+              {type === "expense" &&
+                accountSelect(accountFromId, setAccountFromId, accounts, "Cuenta")}
+              {type === "transfer" &&
                 accountSelect(accountFromId, setAccountFromId, realAccounts, "Cuenta origen")}
               {type === "credit_payment" &&
                 accountSelect(accountFromId, setAccountFromId, realAccounts, "Pagás desde")}
 
-              {(type === "income" || type === "transfer" || type === "exchange") &&
+              {/* Cuenta destino / tarjeta */}
+              {type === "income" &&
                 accountSelect(accountToId, setAccountToId, realAccounts, "Cuenta destino")}
-              {(type === "credit_expense" || type === "credit_payment") &&
+              {type === "transfer" &&
+                accountSelect(accountToId, setAccountToId, realAccounts, "Cuenta destino")}
+              {type === "credit_payment" &&
                 accountSelect(accountToId, setAccountToId, cardAccounts, "Tarjeta")}
 
+              {/* Categoría del gasto (obligatoria si cuenta es tarjeta) */}
               {type === "expense" &&
-                bucketSelect(bucketId, setBucketId, assignableBuckets, "Bucket (opcional)", true)}
-              {type === "credit_expense" &&
-                bucketSelect(bucketId, setBucketId, categoryBuckets, "Categoría")}
+                bucketSelect(
+                  bucketId,
+                  setBucketId,
+                  assignableBuckets,
+                  spendAccount?.type === "credit_card" ? "Categoría" : "Categoría (opcional)",
+                  spendAccount?.type !== "credit_card",
+                )}
 
               <div className="flex flex-col gap-2">
-                <Label htmlFor="amount">
-                  {type === "exchange" ? "Monto que sale" : "Monto"}
-                </Label>
+                <Label htmlFor="amount">Monto</Label>
                 <Input
                   id="amount"
                   inputMode="decimal"
@@ -249,16 +323,31 @@ export default function MovimientosPage() {
                 />
               </div>
 
-              {type === "exchange" && (
+              {/* Mi parte — solo para gastos, siempre opcional */}
+              {type === "expense" && (
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="amountTo">Monto que entra</Label>
+                  <Label htmlFor="myshare">Mi parte (opcional, si es compartido)</Label>
                   <Input
-                    id="amountTo"
+                    id="myshare"
                     inputMode="decimal"
-                    value={amountTo}
-                    onChange={(e) => setAmountTo(e.target.value)}
-                    placeholder="0"
-                    required
+                    value={myShare}
+                    onChange={(e) => setMyShare(e.target.value)}
+                    placeholder={amount || "Total"}
+                  />
+                </div>
+              )}
+
+              {/* Cotización ARS/USD — gasto cross-moneda o transferencia cross */}
+              {((type === "expense" && crossCurrency) || transferCross) && (
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="rate">Cotización (pesos por dólar)</Label>
+                  <Input
+                    id="rate"
+                    inputMode="decimal"
+                    value={rate}
+                    onChange={(e) => setRate(e.target.value)}
+                    placeholder={fxRef || "1300"}
+                    required={!fxRef}
                   />
                 </div>
               )}
