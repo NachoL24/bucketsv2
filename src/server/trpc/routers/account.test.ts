@@ -312,4 +312,12 @@ describe("account.detail", () => {
     const api = await authedCaller(userId);
     await expect(api.account.detail({ id: acc.id })).rejects.toThrow("Cuenta no encontrada");
   });
+
+  it("lanza NOT_FOUND para cuenta archivada", async () => {
+    const api = await authedCaller(userId);
+    const acc = await api.account.create({ name: "Vieja", type: "bank", currency: "ARS" });
+    await api.account.archive({ id: acc.id });
+
+    await expect(api.account.detail({ id: acc.id })).rejects.toThrow("Cuenta no encontrada");
+  });
 });

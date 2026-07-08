@@ -159,7 +159,7 @@ export const accountRouter = router({
     .input(z.object({ id: z.string().uuid() }))
     .query(async ({ ctx, input }) => {
       const account = await ctx.db.account.findFirst({
-        where: { id: input.id, userId: ctx.session.user.id },
+        where: { id: input.id, userId: ctx.session.user.id, archivedAt: null },
       });
       if (!account) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Cuenta no encontrada." });
@@ -198,13 +198,20 @@ export const accountRouter = router({
           const isTo = m.accountToId === account.id;
           const sign = isTo && m.type === "credit_payment" ? -1 : isTo ? 1 : -1;
           const rawAmount = isTo ? m.amountTo : m.amountFrom;
+          const rawCurrency = isTo ? m.currencyTo : m.currencyFrom;
+          if (rawAmount == null || rawCurrency == null) {
+            throw new TRPCError({
+              code: "INTERNAL_SERVER_ERROR",
+              message: `Movimiento ${m.id} con pata de cuenta sin monto o moneda.`,
+            });
+          }
           return {
             id: m.id,
             type: m.type,
             occurredAt: m.occurredAt.toISOString(),
             description: m.description,
-            amount: money(rawAmount!.toString()).times(sign).toString(),
-            currency: isTo ? m.currencyTo! : m.currencyFrom!,
+            amount: money(rawAmount.toString()).times(sign).toString(),
+            currency: rawCurrency,
             counterpartAccountName: isTo
               ? (m.accountFrom?.name ?? null)
               : (m.accountTo?.name ?? null),
