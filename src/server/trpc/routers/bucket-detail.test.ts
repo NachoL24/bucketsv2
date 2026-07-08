@@ -109,3 +109,67 @@ describe("bucket.detail", () => {
     expect(d.debt).toBe("200000");
   });
 });
+
+describe("bucket.detail — campo movements", () => {
+  it("retorna lista de movimientos vacía si no hay ninguno", async () => {
+    const api = await authedCaller(userId);
+    const b = await api.bucket.create({ name: "Vacaciones", currency: "ARS" });
+
+    const d = await api.bucket.detail({ id: b.id });
+
+    expect(d.movements).toEqual([]);
+  });
+
+  it("expense: firmDelta negativo e incluye nombre de cuenta", async () => {
+    const api = await authedCaller(userId);
+    const acc = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS", initialBalance: "5000" });
+    const b = await api.bucket.create({ name: "Super", currency: "ARS" });
+    await api.bucket.fund({ bucketId: b.id, amount: "1000" });
+    await api.movement.create({ type: "expense", accountFromId: acc.id, amountFrom: "300", bucketId: b.id });
+
+    const d = await api.bucket.detail({ id: b.id });
+
+    expect(d.movements).toHaveLength(1);
+    const m = d.movements[0]!;
+    expect(m.type).toBe("expense");
+    expect(m.firmDelta).toBe("-300");
+    expect(m.reserveDelta).toBeNull();
+    expect(m.counterpartAccountName).toBe("Galicia");
+    expect(m.counterpartBucketName).toBeNull();
+  });
+
+  it("bucket_transfer: firmDelta con signo correcto para origen y destino", async () => {
+    const api = await authedCaller(userId);
+    const vac = await api.bucket.create({ name: "Vacaciones", currency: "ARS" });
+    const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
+    await api.bucket.fund({ bucketId: vac.id, amount: "5000" });
+    await api.movement.create({ type: "bucket_transfer", bucketFromId: vac.id, bucketToId: comida.id, amount: "1000" });
+
+    const dVac = await api.bucket.detail({ id: vac.id });
+    const outbound = dVac.movements.find((m) => m.type === "bucket_transfer")!;
+    expect(outbound.firmDelta).toBe("-1000");
+    expect(outbound.counterpartBucketName).toBe("Comida");
+    expect(outbound.counterpartAccountName).toBeNull();
+
+    const dComida = await api.bucket.detail({ id: comida.id });
+    const inbound = dComida.movements.find((m) => m.type === "bucket_transfer")!;
+    expect(inbound.firmDelta).toBe("1000");
+    expect(inbound.counterpartBucketName).toBe("Vacaciones");
+  });
+
+  it("movimientos ordenados más reciente primero", async () => {
+    const api = await authedCaller(userId);
+    const acc = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS", initialBalance: "5000" });
+    const b = await api.bucket.create({ name: "Super", currency: "ARS" });
+    await api.bucket.fund({ bucketId: b.id, amount: "2000" });
+    const past = new Date("2026-01-01T10:00:00Z").toISOString();
+    const recent = new Date("2026-06-01T10:00:00Z").toISOString();
+    await api.movement.create({ type: "expense", accountFromId: acc.id, amountFrom: "100", bucketId: b.id, occurredAt: past });
+    await api.movement.create({ type: "expense", accountFromId: acc.id, amountFrom: "200", bucketId: b.id, occurredAt: recent });
+
+    const d = await api.bucket.detail({ id: b.id });
+
+    expect(d.movements[0]!.occurredAt).toBe(recent);
+    expect(d.movements[1]!.occurredAt).toBe(past);
+  });
+});

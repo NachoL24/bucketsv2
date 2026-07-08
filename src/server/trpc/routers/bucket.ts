@@ -177,7 +177,10 @@ export const bucketRouter = router({
         }),
         ctx.db.movement.findMany({
           where: { OR: [{ bucketId: bucket.id }, { bucketFromId: bucket.id }, { bucketToId: bucket.id }] },
+          orderBy: { occurredAt: "desc" },
           select: {
+            id: true,
+            description: true,
             type: true,
             accountFromId: true,
             accountToId: true,
@@ -193,6 +196,10 @@ export const bucketRouter = router({
             fxRate: true,
             occurredAt: true,
             bucket: { select: { currency: true } },
+            accountFrom: { select: { name: true } },
+            accountTo: { select: { name: true } },
+            bucketFrom: { select: { name: true } },
+            bucketTo: { select: { name: true } },
           },
         }),
         ctx.db.account.findFirst({ where: { userId: ctx.session.user.id, paymentBucketId: bucket.id }, select: { id: true } }),
@@ -246,6 +253,34 @@ export const bucketRouter = router({
           .map(([currency, v]) => ({ currency, amount: v.toString() })),
         debt,
         fxRateUsdArs: fxRef,
+        movements: movements.map((m) => {
+          // firmDelta: signo desde la perspectiva del bucket consultado.
+          // bucket_transfer almacena bucketDelta como positivo; la dirección está en bucketFromId/bucketToId.
+          // expense/credit_expense: bucketDelta ya es negativo (planToSliceFields lo niega).
+          let firmDelta: string | null = null;
+          if (m.bucketDelta !== null) {
+            const raw = money(m.bucketDelta.toString());
+            if (m.type === "bucket_transfer") {
+              firmDelta = (m.bucketToId === bucket.id ? raw : raw.neg()).toString();
+            } else {
+              firmDelta = raw.toString();
+            }
+          }
+          return {
+            id: m.id,
+            type: m.type,
+            occurredAt: m.occurredAt.toISOString(),
+            description: m.description,
+            firmDelta,
+            reserveDelta: m.reserveDelta?.toString() ?? null,
+            reserveCurrency: m.reserveCurrency,
+            counterpartAccountName: m.accountFrom?.name ?? m.accountTo?.name ?? null,
+            counterpartBucketName:
+              m.bucketToId === bucket.id
+                ? (m.bucketFrom?.name ?? null)
+                : (m.bucketTo?.name ?? null),
+          };
+        }),
       };
     }),
 
