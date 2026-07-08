@@ -3,6 +3,7 @@
 import { api } from "@/trpc/react";
 import { sum } from "@/lib/money";
 import { formatCurrency, ACCOUNT_TYPE_LABELS } from "@/lib/format";
+import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 const CURRENCIES = ["ARS", "USD"] as const;
@@ -83,9 +84,10 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
         <section className="flex flex-col gap-2">
           <h2 className="text-sm font-medium text-muted-foreground">Cuentas</h2>
           {accounts.map((a) => (
-            <div
+            <Link
               key={a.id}
-              className="flex items-center justify-between rounded-lg border px-4 py-3"
+              href={`/accounts/${a.id}`}
+              className="flex items-center justify-between rounded-lg border px-4 py-3 hover:bg-muted/50 transition-colors"
             >
               <span className="text-sm">
                 {a.name}{" "}
@@ -99,7 +101,7 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
                   <span className="ml-1 text-xs text-muted-foreground">deuda</span>
                 )}
               </span>
-            </div>
+            </Link>
           ))}
         </section>
       )}
@@ -110,9 +112,10 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
           {buckets.map((b) => {
             const ref = b.monthlyTarget ?? b.goalTarget;
             return (
-              <div
+              <Link
                 key={b.id}
-                className="flex items-center justify-between rounded-lg border px-4 py-3"
+                href={`/buckets/${b.id}`}
+                className="flex items-center justify-between rounded-lg border px-4 py-3 hover:bg-muted/50 transition-colors"
               >
                 <span className="text-sm">
                   {b.name}
@@ -131,7 +134,7 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
                     </span>
                   )}
                 </span>
-              </div>
+              </Link>
             );
           })}
         </section>
