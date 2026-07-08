@@ -154,4 +154,63 @@ export const accountRouter = router({
         delta: delta.toString(),
       });
     }),
+
+  detail: protectedProcedure
+    .input(z.object({ id: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      const account = await ctx.db.account.findFirst({
+        where: { id: input.id, userId: ctx.session.user.id },
+      });
+      if (!account) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Cuenta no encontrada." });
+      }
+      const [balance, movements] = await Promise.all([
+        accountBalanceFor(ctx.db, account.id),
+        ctx.db.movement.findMany({
+          where: {
+            OR: [{ accountFromId: account.id }, { accountToId: account.id }],
+          },
+          orderBy: { occurredAt: "desc" },
+          select: {
+            id: true,
+            type: true,
+            occurredAt: true,
+            description: true,
+            accountFromId: true,
+            accountToId: true,
+            amountFrom: true,
+            amountTo: true,
+            currencyFrom: true,
+            currencyTo: true,
+            accountFrom: { select: { name: true } },
+            accountTo: { select: { name: true } },
+            bucket: { select: { name: true } },
+          },
+        }),
+      ]);
+      return {
+        id: account.id,
+        name: account.name,
+        type: account.type,
+        currency: account.currency,
+        balance: balance.toString(),
+        movements: movements.map((m) => {
+          const isTo = m.accountToId === account.id;
+          const sign = isTo && m.type === "credit_payment" ? -1 : isTo ? 1 : -1;
+          const rawAmount = isTo ? m.amountTo : m.amountFrom;
+          return {
+            id: m.id,
+            type: m.type,
+            occurredAt: m.occurredAt.toISOString(),
+            description: m.description,
+            amount: money(rawAmount!.toString()).times(sign).toString(),
+            currency: isTo ? m.currencyTo! : m.currencyFrom!,
+            counterpartAccountName: isTo
+              ? (m.accountFrom?.name ?? null)
+              : (m.accountTo?.name ?? null),
+            counterpartBucketName: m.bucket?.name ?? null,
+          };
+        }),
+      };
+    }),
 });

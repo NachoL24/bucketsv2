@@ -219,3 +219,97 @@ describe("account.setBalance", () => {
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 });
+
+describe("account.detail", () => {
+  it("retorna cuenta, saldo cero y sin movimientos", async () => {
+    const api = await authedCaller(userId);
+    const acc = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
+
+    const d = await api.account.detail({ id: acc.id });
+
+    expect(d.name).toBe("Galicia");
+    expect(d.type).toBe("bank");
+    expect(d.currency).toBe("ARS");
+    expect(d.balance).toBe("0");
+    expect(d.movements).toHaveLength(0);
+  });
+
+  it("income: monto positivo, sin contraparte", async () => {
+    const api = await authedCaller(userId);
+    const acc = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
+    await api.movement.create({ type: "income", accountToId: acc.id, amountTo: "5000", description: "Sueldo" });
+
+    const d = await api.account.detail({ id: acc.id });
+
+    expect(d.balance).toBe("5000");
+    expect(d.movements).toHaveLength(1);
+    const m = d.movements[0]!;
+    expect(m.type).toBe("income");
+    expect(m.amount).toBe("5000");
+    expect(m.currency).toBe("ARS");
+    expect(m.description).toBe("Sueldo");
+    expect(m.counterpartAccountName).toBeNull();
+    expect(m.counterpartBucketName).toBeNull();
+  });
+
+  it("expense: monto negativo, incluye nombre del bucket", async () => {
+    const api = await authedCaller(userId);
+    const acc = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS", initialBalance: "5000" });
+    const bucket = await api.bucket.create({ name: "Super", currency: "ARS" });
+    await api.bucket.fund({ bucketId: bucket.id, amount: "2000" });
+    await api.movement.create({ type: "expense", accountFromId: acc.id, amountFrom: "300", bucketId: bucket.id });
+
+    const d = await api.account.detail({ id: acc.id });
+
+    const expense = d.movements.find((m) => m.type === "expense")!;
+    expect(expense.amount).toBe("-300");
+    expect(expense.currency).toBe("ARS");
+    expect(expense.counterpartBucketName).toBe("Super");
+    expect(expense.counterpartAccountName).toBeNull();
+  });
+
+  it("transfer: contrapartes correctas en ambos extremos", async () => {
+    const api = await authedCaller(userId);
+    const from = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS", initialBalance: "10000" });
+    const to = await api.account.create({ name: "Brubank", type: "wallet", currency: "ARS" });
+    await api.movement.create({ type: "transfer", accountFromId: from.id, accountToId: to.id, amount: "2000" });
+
+    const fromDetail = await api.account.detail({ id: from.id });
+    const outbound = fromDetail.movements.find((m) => m.type === "transfer")!;
+    expect(outbound.amount).toBe("-2000");
+    expect(outbound.counterpartAccountName).toBe("Brubank");
+
+    const toDetail = await api.account.detail({ id: to.id });
+    const inbound = toDetail.movements.find((m) => m.type === "transfer")!;
+    expect(inbound.amount).toBe("2000");
+    expect(inbound.counterpartAccountName).toBe("Galicia");
+  });
+
+  it("credit_payment: signo correcto en cuenta real y en la tarjeta", async () => {
+    const api = await authedCaller(userId);
+    const real = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS", initialBalance: "10000" });
+    const { account: card } = await api.account.createCreditCard({ name: "Visa", currency: "ARS" });
+    const category = await api.bucket.create({ name: "Super", currency: "ARS" });
+    await api.bucket.fund({ bucketId: category.id, amount: "5000" });
+    await api.movement.create({ type: "credit_expense", accountToId: card.id, bucketId: category.id, amountTo: "1000" });
+    await api.movement.create({ type: "credit_payment", accountFromId: real.id, accountToId: card.id, amount: "1000" });
+
+    const realDetail = await api.account.detail({ id: real.id });
+    const payment = realDetail.movements.find((m) => m.type === "credit_payment")!;
+    expect(payment.amount).toBe("-1000");
+    expect(payment.counterpartAccountName).toBe("Visa");
+
+    const cardDetail = await api.account.detail({ id: card.id });
+    const cardPayment = cardDetail.movements.find((m) => m.type === "credit_payment")!;
+    expect(cardPayment.amount).toBe("-1000");
+    expect(cardPayment.counterpartAccountName).toBe("Galicia");
+  });
+
+  it("lanza NOT_FOUND para cuenta de otro usuario", async () => {
+    const otherApi = await authedCaller(otherUserId);
+    const acc = await otherApi.account.create({ name: "Ajena", type: "bank", currency: "ARS" });
+
+    const api = await authedCaller(userId);
+    await expect(api.account.detail({ id: acc.id })).rejects.toThrow("Cuenta no encontrada");
+  });
+});
