@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -212,12 +213,12 @@ export default function CuentasPage() {
           return (
             <Card key={a.id}>
               <CardContent className="flex items-center justify-between py-4">
-                <div>
+                <Link href={`/accounts/${a.id}`} className="hover:underline">
                   <p className="font-medium">{a.name}</p>
                   <p className="text-sm text-muted-foreground">
                     {ACCOUNT_TYPE_LABELS[a.type]} · {a.currency}
                   </p>
-                </div>
+                </Link>
                 <div className="flex items-center gap-4">
                   <div className="text-right">
                     <p className="font-medium tabular-nums">
