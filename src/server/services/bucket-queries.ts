@@ -1,5 +1,7 @@
 import Decimal from "decimal.js";
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, Prisma } from "@prisma/client";
+
+type DbClient = PrismaClient | Prisma.TransactionClient;
 
 import {
   accountBalance,
@@ -14,7 +16,7 @@ import {
 
 /** Balance de una cuenta consultando la DB. */
 export async function accountBalanceFor(
-  db: PrismaClient,
+  db: DbClient,
   accountId: string,
 ): Promise<Decimal> {
   const movements = await db.movement.findMany({
@@ -26,7 +28,7 @@ export async function accountBalanceFor(
 
 /** Slices actuales de un bucket desde la DB (filas de fondeo + efectos marcados), en moneda de origen. */
 export async function bucketSlicesFor(
-  db: PrismaClient,
+  db: DbClient,
   bucketId: string,
 ): Promise<{ currency: string; firm: Decimal; reserves: Record<string, Decimal> }> {
   const [bucket, periods, movements] = await Promise.all([
@@ -45,7 +47,7 @@ export async function bucketSlicesFor(
 /** Disponible real de un bucket consultando la DB: considera moneda de origen y
  * cotización indicativa para reservas cross-moneda. Usado por fund/detail y tests. */
 export async function bucketAvailableFor(
-  db: PrismaClient,
+  db: DbClient,
   bucketId: string,
   fxRateUsdArs: string | null = null,
 ): Promise<Decimal> {

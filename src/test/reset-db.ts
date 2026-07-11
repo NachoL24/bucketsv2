@@ -6,6 +6,8 @@ import { db } from "@/server/db";
 // en vitest.config.ts). Mantener este orden si se agregan tablas con FK.
 export async function resetDb() {
   await db.movement.deleteMany();
+  await db.reminder.deleteMany();
+  await db.recurrentRule.deleteMany();
   await db.account.deleteMany();
   await db.bucket.deleteMany();
   await db.user.deleteMany();

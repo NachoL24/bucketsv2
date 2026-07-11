@@ -3,6 +3,8 @@ import Decimal from "decimal.js";
 import { Prisma } from "@prisma/client";
 import type { PrismaClient, Currency } from "@prisma/client";
 
+type DbClient = PrismaClient | Prisma.TransactionClient;
+
 import { money } from "@/lib/money";
 import { bucketSlicesFor } from "./bucket-queries";
 import { planSliceConsumption, RateRequiredError } from "./slices";
@@ -101,7 +103,7 @@ function planToSliceFields(
   };
 }
 
-async function loadAccount(db: PrismaClient, userId: string, id: string) {
+async function loadAccount(db: DbClient, userId: string, id: string) {
   const acc = await db.account.findFirst({
     where: { id, userId, archivedAt: null },
   });
@@ -111,7 +113,7 @@ async function loadAccount(db: PrismaClient, userId: string, id: string) {
   return acc;
 }
 
-async function loadBucket(db: PrismaClient, userId: string, id: string) {
+async function loadBucket(db: DbClient, userId: string, id: string) {
   const buc = await db.bucket.findFirst({
     where: { id, userId, archivedAt: null },
   });
@@ -125,7 +127,7 @@ async function loadBucket(db: PrismaClient, userId: string, id: string) {
 // credit_payment. Un movimiento manual (income/expense/bucket_transfer) sobre él
 // rompería el invariante reserve ≈ deuda (R6-C).
 async function assertNotPaymentBucket(
-  db: PrismaClient,
+  db: DbClient,
   userId: string,
   bucketId: string,
 ) {
@@ -171,12 +173,13 @@ export function adjustmentMovementData(
 }
 
 export async function createMovement(
-  db: PrismaClient,
+  db: DbClient,
   userId: string,
   input: CreateMovementInput,
+  metadata?: { source: string; recurrentRuleId: string; reminderId: string },
 ) {
   const occurredAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
-  const base = { userId, occurredAt, description: input.description };
+  const base = { userId, occurredAt, description: input.description, ...metadata };
 
   switch (input.type) {
     case "income": {
