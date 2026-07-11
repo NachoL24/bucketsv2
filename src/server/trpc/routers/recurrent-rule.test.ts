@@ -45,13 +45,14 @@ describe("recurrent rules", () => {
     const movement = await db.movement.findUniqueOrThrow({ where: { reminderId: id } });
     expect(movement.source).toBe("recurrent");
     expect(movement.description).toBe("Alquiler");
+    expect(movement.occurredAt.toISOString()).toBe("2026-07-01T15:00:00.000Z");
     expect((await db.reminder.findUniqueOrThrow({ where: { id } })).status).toBe("confirmed");
     expect((await accountBalanceFor(db, accountId)).toString()).toBe("-100");
     expect((await bucketAvailableFor(db, bucketId)).toString()).toBe("0");
   });
 
   it("skips a pending reminder without movement", async () => {
-    const reminder = await db.reminder.create({ data: { userId, recurrentRuleId: (await db.recurrentRule.create({ data: { ...rule(), userId, nextRunAt: new Date() } })).id, scheduledFor: new Date("2026-07-01"), accountId, bucketId, amountExpected: "100", description: "Alquiler" } });
+    const reminder = await db.reminder.create({ data: { userId, recurrentRuleId: (await db.recurrentRule.create({ data: { ...rule(), userId, nextRunAt: new Date() } })).id, scheduledFor: new Date("2026-07-01"), accountId, bucketId, amountExpected: "100", currency: "ARS", description: "Alquiler" } });
     await (await caller(userId)).recurrentRule.skipReminder({ id: reminder.id });
     expect((await db.reminder.findUniqueOrThrow({ where: { id: reminder.id } })).status).toBe("skipped");
     expect(await db.movement.count()).toBe(0);
@@ -60,7 +61,7 @@ describe("recurrent rules", () => {
 
 describe("recurrent rule snapshots", () => {
   it("does not let another user list or respond to a reminder", async () => {
-    const reminder = await db.reminder.create({ data: { userId, recurrentRuleId: (await db.recurrentRule.create({ data: { ...rule(), userId, nextRunAt: new Date() } })).id, scheduledFor: new Date("2026-07-01"), accountId, bucketId, amountExpected: "100", description: "Alquiler" } });
+    const reminder = await db.reminder.create({ data: { userId, recurrentRuleId: (await db.recurrentRule.create({ data: { ...rule(), userId, nextRunAt: new Date() } })).id, scheduledFor: new Date("2026-07-01"), accountId, bucketId, amountExpected: "100", currency: "ARS", description: "Alquiler" } });
     const other = await db.user.create({ data: { email: "other@a.com", passwordHash: "x" } });
     const api = await caller(other.id);
     expect(await api.recurrentRule.list()).toEqual([]);
@@ -77,11 +78,12 @@ describe("recurrent rule snapshots", () => {
     const unchanged = await db.reminder.findUniqueOrThrow({ where: { id: reminder.id } });
     expect(unchanged.description).toBe("Alquiler");
     expect(unchanged.amountExpected.toString()).toBe("100");
+    expect(unchanged.currency).toBe("ARS");
   });
 
   it("rolls back a failed confirmation to pending", async () => {
     const recurrent = await db.recurrentRule.create({ data: { ...rule(), userId, nextRunAt: new Date() } });
-    const reminder = await db.reminder.create({ data: { userId, recurrentRuleId: recurrent.id, scheduledFor: new Date("2026-07-01"), accountId, bucketId, amountExpected: "100", description: "Alquiler" } });
+    const reminder = await db.reminder.create({ data: { userId, recurrentRuleId: recurrent.id, scheduledFor: new Date("2026-07-01"), accountId, bucketId, amountExpected: "100", currency: "ARS", description: "Alquiler" } });
     await db.account.update({ where: { id: accountId }, data: { archivedAt: new Date() } });
     await expect((await caller(userId)).recurrentRule.confirmReminder({ id: reminder.id })).rejects.toThrow();
     expect((await db.reminder.findUniqueOrThrow({ where: { id: reminder.id } })).status).toBe("pending");

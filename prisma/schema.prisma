@@ -243,6 +243,7 @@ model Reminder {
   accountId       String         @map("account_id") @db.Uuid
   bucketId        String         @map("bucket_id") @db.Uuid
   amountExpected  Decimal        @map("amount_expected") @db.Decimal(18, 4)
+  currency        Currency
   description     String
   status          ReminderStatus @default(pending)
   respondedAt     DateTime?      @map("responded_at") @db.Timestamptz

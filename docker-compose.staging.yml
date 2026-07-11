@@ -1,17 +1,10 @@
-# Staging en la notebook (spec §7.0, doc 03). App desde GHCR + Redis local.
+# Staging en la notebook (spec §7.0, doc 03). App desde GHCR.
 # SIN Postgres: la DB es Neon (branch staging), configurada en /opt/buckets/staging.env.
 services:
-  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    # SIN ports: no exponer Redis al host.
-
   app:
     image: ghcr.io/nachol24/bucketsv2/buckets-staging:${IMAGE_TAG:-staging-latest}
     env_file:
       - /opt/buckets/staging.env
     ports:
       - "3000:3000" # único puerto expuesto; Cloudflare Tunnel apunta acá.
-    depends_on:
-      - redis
     restart: unless-stopped

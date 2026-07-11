@@ -12,6 +12,7 @@ const links = [
   { href: "/cuentas", label: "Cuentas" },
   { href: "/buckets", label: "Buckets" },
   { href: "/movimientos", label: "Movimientos" },
+  { href: "/recurrentes", label: "Recurrentes" },
 ];
 
 export function DashboardNav() {
