@@ -40,6 +40,17 @@ enum MovementType {
   adjustment
 }
 
+enum RecurrentFrequency {
+  monthly
+  weekly
+}
+
+enum ReminderStatus {
+  pending
+  confirmed
+  skipped
+}
+
 model User {
   id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email            String           @unique
@@ -55,9 +66,11 @@ model User {
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
-  accounts  Account[]
-  buckets   Bucket[]
-  movements Movement[]
+  accounts       Account[]
+  buckets        Bucket[]
+  movements      Movement[]
+  recurrentRules RecurrentRule[]
+  reminders      Reminder[]
 
   @@map("users")
 }
@@ -80,10 +93,11 @@ model Account {
   createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz
 
-  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  paymentBucket Bucket?    @relation("AccountPaymentBucket", fields: [paymentBucketId], references: [id], onDelete: Restrict)
-  movementsFrom Movement[] @relation("MovementAccountFrom")
-  movementsTo   Movement[] @relation("MovementAccountTo")
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  paymentBucket  Bucket?         @relation("AccountPaymentBucket", fields: [paymentBucketId], references: [id], onDelete: Restrict)
+  movementsFrom  Movement[]      @relation("MovementAccountFrom")
+  movementsTo    Movement[]      @relation("MovementAccountTo")
+  recurrentRules RecurrentRule[]
 
   @@index([userId], map: "accounts_user_idx")
   @@map("accounts")
@@ -107,12 +121,13 @@ model Bucket {
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
-  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   periods            BucketPeriod[]
-  paymentForAccounts Account[]      @relation("AccountPaymentBucket")
-  movements          Movement[]     @relation("MovementBucket")
-  movementsFrom      Movement[]     @relation("MovementBucketFrom")
-  movementsTo        Movement[]     @relation("MovementBucketTo")
+  paymentForAccounts Account[]       @relation("AccountPaymentBucket")
+  movements          Movement[]      @relation("MovementBucket")
+  movementsFrom      Movement[]      @relation("MovementBucketFrom")
+  movementsTo        Movement[]      @relation("MovementBucketTo")
+  recurrentRules     RecurrentRule[]
 
   @@index([userId], map: "buckets_user_idx")
   @@map("buckets")
@@ -140,7 +155,7 @@ model BucketPeriod {
 // cuenta y opcionalmente impacta uno o dos buckets. Las columnas son nullable
 // porque cada tipo usa un subconjunto; las invariantes se validan en la capa de
 // servicio (services/movements.ts). FKs RESTRICT: no se borra cuenta/bucket con
-// movimientos. recurrent_rule_id / reminder_id son de Hito 2 (acá no van).
+// movimientos.
 model Movement {
   id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId      String       @map("user_id") @db.Uuid
@@ -167,21 +182,75 @@ model Movement {
   reserveDelta    Decimal?  @map("reserve_delta") @db.Decimal(18, 4)
   reserveCurrency Currency? @map("reserve_currency")
 
+  recurrentRuleId String? @map("recurrent_rule_id") @db.Uuid
+  reminderId      String? @unique @map("reminder_id") @db.Uuid
+
   source    String   @default("web")
   notes     String?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  accountFrom Account? @relation("MovementAccountFrom", fields: [accountFromId], references: [id], onDelete: Restrict)
-  accountTo   Account? @relation("MovementAccountTo", fields: [accountToId], references: [id], onDelete: Restrict)
-  bucket      Bucket?  @relation("MovementBucket", fields: [bucketId], references: [id], onDelete: Restrict)
-  bucketFrom  Bucket?  @relation("MovementBucketFrom", fields: [bucketFromId], references: [id], onDelete: Restrict)
-  bucketTo    Bucket?  @relation("MovementBucketTo", fields: [bucketToId], references: [id], onDelete: Restrict)
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountFrom   Account?       @relation("MovementAccountFrom", fields: [accountFromId], references: [id], onDelete: Restrict)
+  accountTo     Account?       @relation("MovementAccountTo", fields: [accountToId], references: [id], onDelete: Restrict)
+  bucket        Bucket?        @relation("MovementBucket", fields: [bucketId], references: [id], onDelete: Restrict)
+  bucketFrom    Bucket?        @relation("MovementBucketFrom", fields: [bucketFromId], references: [id], onDelete: Restrict)
+  bucketTo      Bucket?        @relation("MovementBucketTo", fields: [bucketToId], references: [id], onDelete: Restrict)
+  recurrentRule RecurrentRule? @relation(fields: [recurrentRuleId], references: [id], onDelete: SetNull)
+  reminder      Reminder?      @relation(fields: [reminderId], references: [id], onDelete: SetNull)
 
   @@index([userId, occurredAt(sort: Desc)], map: "movements_user_occurred_idx")
   @@index([accountFromId], map: "movements_account_from_idx")
   @@index([accountToId], map: "movements_account_to_idx")
   @@index([bucketId], map: "movements_bucket_idx")
   @@map("movements")
+}
+
+// Una regla genera recordatorios confirmables desde la web. Por ahora sólo se
+// soportan las cadencias que la UI puede expresar sin ambigüedad.
+model RecurrentRule {
+  id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String             @map("user_id") @db.Uuid
+  name           String
+  frequency      RecurrentFrequency
+  // La migración impone exactamente un campo de calendario válido según frequency.
+  dayOfMonth     Int?               @map("day_of_month") @db.SmallInt
+  dayOfWeek      Int?               @map("day_of_week") @db.SmallInt
+  amountExpected Decimal            @map("amount_expected") @db.Decimal(18, 4)
+  currency       Currency
+  accountId      String             @map("account_id") @db.Uuid
+  bucketId       String             @map("bucket_id") @db.Uuid
+  active         Boolean            @default(true)
+  nextRunAt      DateTime           @map("next_run_at") @db.Timestamptz
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account   Account    @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  bucket    Bucket     @relation(fields: [bucketId], references: [id], onDelete: Restrict)
+  reminders Reminder[]
+  movements Movement[]
+
+  @@map("recurrent_rules")
+}
+
+// Instancia idempotente de una regla para una fecha local del usuario.
+model Reminder {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String         @map("user_id") @db.Uuid
+  recurrentRuleId String         @map("recurrent_rule_id") @db.Uuid
+  scheduledFor    DateTime       @map("scheduled_for") @db.Date
+  accountId       String         @map("account_id") @db.Uuid
+  bucketId        String         @map("bucket_id") @db.Uuid
+  amountExpected  Decimal        @map("amount_expected") @db.Decimal(18, 4)
+  status          ReminderStatus @default(pending)
+  respondedAt     DateTime?      @map("responded_at") @db.Timestamptz
+
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recurrentRule RecurrentRule @relation(fields: [recurrentRuleId], references: [id], onDelete: Cascade)
+  movement      Movement?
+
+  @@unique([recurrentRuleId, scheduledFor])
+  @@index([userId, status], map: "reminders_user_status_idx")
+  @@map("reminders")
 }
