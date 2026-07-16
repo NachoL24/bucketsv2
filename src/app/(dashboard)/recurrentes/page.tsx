@@ -7,6 +7,7 @@ import { formatCurrency } from "@/lib/format";
 import { api } from "@/trpc/react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -35,6 +36,8 @@ export default function RecurrentesPage() {
   const [dayOfMonth, setDayOfMonth] = useState("1");
   const [dayOfWeek, setDayOfWeek] = useState("1");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmingReminder, setConfirmingReminder] = useState<NonNullable<typeof reminders.data>[number] | null>(null);
+  const [actualAmount, setActualAmount] = useState("");
 
   const invalidateRules = () => Promise.all([
     utils.recurrentRule.list.invalidate(),
@@ -59,6 +62,8 @@ export default function RecurrentesPage() {
   const confirm = api.recurrentRule.confirmReminder.useMutation({
     onSuccess: async () => {
       await Promise.all([invalidateRules(), utils.overview.get.invalidate(), utils.movement.list.invalidate()]);
+      setConfirmingReminder(null);
+      setActualAmount("");
       toast.success("Gasto cargado");
     },
     onError: (error) => toast.error(error.message),
@@ -109,6 +114,28 @@ export default function RecurrentesPage() {
       {rules.isLoading ? <p className="text-sm text-muted-foreground">Cargando...</p> : rules.isError ? <p className="text-sm text-destructive">No se pudieron cargar las reglas.</p> : rules.data?.length === 0 ? <p className="text-sm text-muted-foreground">Todavía no tenés reglas recurrentes.</p> : rules.data?.map((rule) => <Card key={rule.id}><CardContent className="flex items-center justify-between gap-3 py-4"><div><p className="font-medium">{rule.name}</p><p className="text-sm text-muted-foreground">{formatCurrency(rule.amountExpected.toString(), rule.currency)} · {rule.frequency === "monthly" ? `día ${rule.dayOfMonth}` : weekDays[rule.dayOfWeek!]}</p></div><div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => edit(rule)}>Editar</Button>{rule.active && <Button size="sm" variant="outline" disabled={archive.isPending} onClick={() => archive.mutate({ id: rule.id })}>Desactivar</Button>}</div></CardContent></Card>)}</section>
 
     <section className="flex flex-col gap-3"><h2 className="text-lg font-semibold">Pendientes</h2>
-      {reminders.isLoading ? <p className="text-sm text-muted-foreground">Cargando...</p> : reminders.isError ? <p className="text-sm text-destructive">No se pudieron cargar los recordatorios.</p> : reminders.data?.length === 0 ? <p className="text-sm text-muted-foreground">No tenés recordatorios pendientes.</p> : reminders.data?.map((reminder) => <Card key={reminder.id}><CardContent className="flex items-center justify-between gap-3 py-4"><div><p className="font-medium">{reminder.description}</p><p className="text-sm text-muted-foreground">{formatCurrency(reminder.amountExpected.toString(), reminder.currency)} · {dateLabel(reminder.scheduledFor)}</p></div><div className="flex gap-2"><Button size="sm" disabled={confirm.isPending || skip.isPending} onClick={() => confirm.mutate({ id: reminder.id })}>Confirmar</Button><Button size="sm" variant="outline" disabled={confirm.isPending || skip.isPending} onClick={() => skip.mutate({ id: reminder.id })}>Omitir</Button></div></CardContent></Card>)}</section>
+      {reminders.isLoading ? <p className="text-sm text-muted-foreground">Cargando...</p> : reminders.isError ? <p className="text-sm text-destructive">No se pudieron cargar los recordatorios.</p> : reminders.data?.length === 0 ? <p className="text-sm text-muted-foreground">No tenés recordatorios pendientes.</p> : reminders.data?.map((reminder) => <Card key={reminder.id}><CardContent className="flex items-center justify-between gap-3 py-4"><div><p className="font-medium">{reminder.description}</p><p className="text-sm text-muted-foreground">{formatCurrency(reminder.amountExpected.toString(), reminder.currency)} · {dateLabel(reminder.scheduledFor)}</p></div><div className="flex gap-2"><Button size="sm" disabled={confirm.isPending || skip.isPending} onClick={() => { setConfirmingReminder(reminder); setActualAmount(reminder.amountExpected.toString()); }}>Confirmar</Button><Button size="sm" variant="outline" disabled={confirm.isPending || skip.isPending} onClick={() => skip.mutate({ id: reminder.id })}>Omitir</Button></div></CardContent></Card>)}</section>
+
+    <Dialog open={Boolean(confirmingReminder)} onOpenChange={(open) => !open && setConfirmingReminder(null)}>
+      <DialogContent>
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          if (confirmingReminder) confirm.mutate({ id: confirmingReminder.id, amount: actualAmount });
+        }}>
+          <DialogHeader>
+            <DialogTitle>Confirmar gasto</DialogTitle>
+            <DialogDescription>Podés ajustar el importe de este mes. La regla no se modifica.</DialogDescription>
+          </DialogHeader>
+          <div className="py-4">
+            <Label htmlFor="actual-amount">Monto</Label>
+            <Input id="actual-amount" required inputMode="decimal" value={actualAmount} onChange={(event) => setActualAmount(event.target.value)} />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setConfirmingReminder(null)}>Cancelar</Button>
+            <Button type="submit" disabled={confirm.isPending}>{confirm.isPending ? "Confirmando..." : "Confirmar"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   </div>;
 }
