@@ -53,7 +53,7 @@ export async function materializeDueRules(db: PrismaClient, now = new Date()) {
   return created;
 }
 
-export async function confirmReminder(db: PrismaClient, userId: string, reminderId: string) {
+export async function confirmReminder(db: PrismaClient, userId: string, reminderId: string, amount?: string) {
   return db.$transaction(async (tx) => {
     const claimed = await tx.reminder.updateMany({ where: { id: reminderId, userId, status: "pending" }, data: { status: "confirmed", respondedAt: new Date() } });
     if (!claimed.count) conflict("Recordatorio ya fue respondido o no existe.");
@@ -62,10 +62,11 @@ export async function confirmReminder(db: PrismaClient, userId: string, reminder
       tx.account.findUniqueOrThrow({ where: { id: reminder.accountId } }),
       tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } }),
     ]);
+    const actualAmount = amount ?? reminder.amountExpected.toString();
     const occurredAt = fromZonedTime(`${reminder.scheduledFor.toISOString().slice(0, 10)}T12:00:00`, user.timezone).toISOString();
     return createMovement(tx, userId, account.type === "credit_card"
-      ? { type: "credit_expense", accountToId: reminder.accountId, bucketId: reminder.bucketId, amountTo: reminder.amountExpected.toString(), occurredAt, description: reminder.description }
-      : { type: "expense", accountFromId: reminder.accountId, bucketId: reminder.bucketId, amountFrom: reminder.amountExpected.toString(), occurredAt, description: reminder.description },
+      ? { type: "credit_expense", accountToId: reminder.accountId, bucketId: reminder.bucketId, amountTo: actualAmount, occurredAt, description: reminder.description }
+      : { type: "expense", accountFromId: reminder.accountId, bucketId: reminder.bucketId, amountFrom: actualAmount, occurredAt, description: reminder.description },
       { source: "recurrent", recurrentRuleId: reminder.recurrentRuleId, reminderId: reminder.id });
   });
 }

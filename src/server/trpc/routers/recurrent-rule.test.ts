@@ -40,15 +40,25 @@ describe("recurrent rules", () => {
     const reminders = await db.reminder.findMany({ where: { recurrentRuleId: recurrent.id } });
     expect(reminders).toHaveLength(1);
     const id = reminders[0]!.id;
-    const results = await Promise.allSettled([api.recurrentRule.confirmReminder({ id }), api.recurrentRule.confirmReminder({ id })]);
+    const results = await Promise.allSettled([
+      api.recurrentRule.confirmReminder({ id, amount: "125.50" }),
+      api.recurrentRule.confirmReminder({ id, amount: "125.50" }),
+    ]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const movement = await db.movement.findUniqueOrThrow({ where: { reminderId: id } });
     expect(movement.source).toBe("recurrent");
     expect(movement.description).toBe("Alquiler");
     expect(movement.occurredAt.toISOString()).toBe("2026-07-01T15:00:00.000Z");
     expect((await db.reminder.findUniqueOrThrow({ where: { id } })).status).toBe("confirmed");
-    expect((await accountBalanceFor(db, accountId)).toString()).toBe("-100");
-    expect((await bucketAvailableFor(db, bucketId)).toString()).toBe("0");
+    expect((await accountBalanceFor(db, accountId)).toString()).toBe("-125.5");
+    expect((await bucketAvailableFor(db, bucketId)).toString()).toBe("-25.5");
+    expect((await db.reminder.findUniqueOrThrow({ where: { id } })).amountExpected.toString()).toBe("100");
+    expect((await db.recurrentRule.findUniqueOrThrow({ where: { id: recurrent.id } })).amountExpected.toString()).toBe("100");
+  });
+
+  it("rejects an invalid actual amount", async () => {
+    const reminder = await db.reminder.create({ data: { userId, recurrentRuleId: (await db.recurrentRule.create({ data: { ...rule(), userId, nextRunAt: new Date() } })).id, scheduledFor: new Date("2026-07-01"), accountId, bucketId, amountExpected: "100", currency: "ARS", description: "Alquiler" } });
+    await expect((await caller(userId)).recurrentRule.confirmReminder({ id: reminder.id, amount: "0" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
   it("skips a pending reminder without movement", async () => {

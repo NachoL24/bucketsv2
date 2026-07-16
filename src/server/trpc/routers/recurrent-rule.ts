@@ -45,6 +45,6 @@ export const recurrentRuleRouter = router({
     if (!changed.count) throw new TRPCError({ code: "NOT_FOUND", message: "Regla no encontrada." });
     return { id: input.id };
   }),
-  confirmReminder: protectedProcedure.input(z.object({ id: z.string().uuid() })).mutation(({ ctx, input }) => confirmReminder(ctx.db, ctx.session.user.id, input.id)),
+  confirmReminder: protectedProcedure.input(z.object({ id: z.string().uuid(), amount: positiveMoneyString.optional() })).mutation(({ ctx, input }) => confirmReminder(ctx.db, ctx.session.user.id, input.id, input.amount)),
   skipReminder: protectedProcedure.input(z.object({ id: z.string().uuid() })).mutation(({ ctx, input }) => skipReminder(ctx.db, ctx.session.user.id, input.id)),
 });
