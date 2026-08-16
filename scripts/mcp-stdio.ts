@@ -1,6 +1,41 @@
 #!/usr/bin/env node
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { PrismaClient } from "@prisma/client";
+
+// Ensure environment variables from .env.local / .env are loaded even when started from external directories
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const projectRoot = path.resolve(__dirname, "..");
+
+for (const envFileName of [".env.local", ".env"]) {
+  const envFilePath = path.join(projectRoot, envFileName);
+  if (fs.existsSync(envFilePath)) {
+    try {
+      if (typeof process.loadEnvFile === "function") {
+        process.loadEnvFile(envFilePath);
+      } else {
+        const raw = fs.readFileSync(envFilePath, "utf-8");
+        for (const line of raw.split("\n")) {
+          const trimmed = line.trim();
+          if (!trimmed || trimmed.startsWith("#")) continue;
+          const eqIdx = trimmed.indexOf("=");
+          if (eqIdx !== -1) {
+            const key = trimmed.slice(0, eqIdx).trim();
+            const val = trimmed.slice(eqIdx + 1).trim().replace(/^["']|["']$/g, "");
+            if (!process.env[key]) {
+              process.env[key] = val;
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+}
 
 import { validateApiKey } from "../src/server/auth/api-keys";
 import { createMcpServer } from "../src/server/mcp/server";

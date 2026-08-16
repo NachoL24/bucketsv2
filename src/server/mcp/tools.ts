@@ -1,13 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { PrismaClient } from "@prisma/client";
 
-import { money } from "@/lib/money";
-import { computeNextRun } from "@/lib/dates";
-import { getOverview } from "@/server/services/overview";
-import { createCreditCard } from "@/server/services/credit-cards";
-import { adjustmentMovementData, CreateMovementInput, createMovement } from "@/server/services/movements";
-import { currentPeriodStart } from "@/server/services/buckets";
-import { confirmReminder, skipReminder } from "@/server/services/recurrent-rules";
+import { money } from "../../lib/money";
+import { computeNextRun } from "../../lib/dates";
+import { getOverview } from "../services/overview";
+import { createCreditCard } from "../services/credit-cards";
+import { adjustmentMovementData, CreateMovementInput, createMovement } from "../services/movements";
+import { currentPeriodStart } from "../services/buckets";
+import { confirmReminder, skipReminder } from "../services/recurrent-rules";
 
 // ─── Tool Definitions & Schemas ──────────────────────────────────────────────
 
