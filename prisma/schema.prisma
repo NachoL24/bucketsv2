@@ -71,6 +71,7 @@ model User {
   movements      Movement[]
   recurrentRules RecurrentRule[]
   reminders      Reminder[]
+  apiKeys        ApiKey[]
 
   @@map("users")
 }
@@ -255,4 +256,21 @@ model Reminder {
   @@unique([recurrentRuleId, scheduledFor])
   @@index([userId, status], map: "reminders_user_status_idx")
   @@map("reminders")
+}
+
+// API Keys para autenticación de agentes MCP y clientes externos.
+model ApiKey {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  name       String
+  keyHash    String    @unique @map("key_hash")
+  keyPrefix  String    @map("key_prefix")
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz
+  expiresAt  DateTime? @map("expires_at") @db.Timestamptz
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "api_keys_user_id_idx")
+  @@map("api_keys")
 }

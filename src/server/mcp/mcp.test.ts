@@ -1,0 +1,163 @@
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { db } from "@/server/db";
+import { resetDb } from "@/test/reset-db";
+import { createApiKey, validateApiKey } from "@/server/auth/api-keys";
+import { handleToolCall, toolDefinitions } from "./tools";
+import { POST as handleDirectMcpPost } from "@/app/api/mcp/route";
+
+describe("Buckets MCP Server & Tools", () => {
+  let userId: string;
+  let rawApiKey: string;
+
+  beforeEach(async () => {
+    await resetDb();
+
+    const user = await db.user.create({
+      data: {
+        email: "mcp-test@buckets.app",
+        passwordHash: "dummy",
+        timezone: "America/Argentina/Buenos_Aires",
+      },
+    });
+    userId = user.id;
+
+    const { rawKey } = await createApiKey(db, userId, "Test Agent Key");
+    rawApiKey = rawKey;
+  });
+
+  describe("API Key Authentication", () => {
+    it("validates a freshly created API key", async () => {
+      const auth = await validateApiKey(db, rawApiKey);
+      expect(auth).not.toBeNull();
+      expect(auth?.user.id).toBe(userId);
+      expect(auth?.user.email).toBe("mcp-test@buckets.app");
+    });
+
+    it("rejects an invalid API key", async () => {
+      const auth = await validateApiKey(db, "bkt_live_invalidkey12345678901234567890");
+      expect(auth).toBeNull();
+    });
+
+    it("rejects an expired API key", async () => {
+      const expiredDate = new Date(Date.now() - 10000);
+      const { rawKey } = await createApiKey(db, userId, "Expired Key", expiredDate);
+      const auth = await validateApiKey(db, rawKey);
+      expect(auth).toBeNull();
+    });
+  });
+
+  describe("MCP Tools Suite via Dispatcher", () => {
+    it("lists all available tool definitions", () => {
+      expect(toolDefinitions.length).toBeGreaterThanOrEqual(15);
+      const toolNames = toolDefinitions.map((t) => t.name);
+      expect(toolNames).toContain("get_overview");
+      expect(toolNames).toContain("create_account");
+      expect(toolNames).toContain("create_bucket");
+      expect(toolNames).toContain("fund_bucket");
+      expect(toolNames).toContain("create_movement");
+      expect(toolNames).toContain("list_movements");
+      expect(toolNames).toContain("confirm_reminder");
+    });
+
+    it("creates account, creates bucket, funds bucket, and creates movement", async () => {
+      // 1. Create account
+      const account = await handleToolCall(db, userId, "create_account", {
+        name: "Galicia ARS",
+        type: "bank",
+        currency: "ARS",
+        initialBalance: "100000",
+      });
+      expect(account.id).toBeDefined();
+      expect(account.name).toBe("Galicia ARS");
+
+      // 2. Create bucket
+      const bucket = await handleToolCall(db, userId, "create_bucket", {
+        name: "Supermercado",
+        currency: "ARS",
+        monthlyTarget: "40000",
+      });
+      expect(bucket.id).toBeDefined();
+      expect(bucket.name).toBe("Supermercado");
+
+      // 3. Fund bucket
+      const fundResult = await handleToolCall(db, userId, "fund_bucket", {
+        bucketId: bucket.id,
+        amount: "30000",
+      });
+      expect(fundResult.success).toBe(true);
+
+      // 4. Create movement (expense)
+      const movement = await handleToolCall(db, userId, "create_movement", {
+        type: "expense",
+        accountFromId: account.id,
+        bucketId: bucket.id,
+        amountFrom: "12000",
+        description: "Coto compras semanales",
+      });
+      expect(movement.id).toBeDefined();
+
+      // 5. Get overview
+      const overview = await handleToolCall(db, userId, "get_overview");
+      expect(overview.accounts).toHaveLength(1);
+      expect(overview.accounts[0].balance).toBe("88000"); // 100000 - 12000
+      expect(overview.buckets).toHaveLength(1);
+      expect(overview.buckets[0].available).toBe("18000"); // 30000 - 12000
+    });
+  });
+
+  describe("Direct HTTP JSON-RPC Endpoint (/api/mcp)", () => {
+    it("returns 401 on unauthorized request", async () => {
+      const request = new Request("http://localhost/api/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", method: "tools/list", id: 1 }),
+      });
+
+      const response = await handleDirectMcpPost(request);
+      expect(response.status).toBe(401);
+    });
+
+    it("handles tools/list with valid Authorization header", async () => {
+      const request = new Request("http://localhost/api/mcp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${rawApiKey}`,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", method: "tools/list", id: 1 }),
+      });
+
+      const response = await handleDirectMcpPost(request);
+      expect(response.status).toBe(200);
+
+      const json = await response.json();
+      expect(json.result.tools.length).toBeGreaterThanOrEqual(15);
+    });
+
+    it("handles tools/call for get_overview with valid Authorization header", async () => {
+      const request = new Request("http://localhost/api/mcp", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${rawApiKey}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          method: "tools/call",
+          params: { name: "get_overview", arguments: {} },
+          id: 2,
+        }),
+      });
+
+      const response = await handleDirectMcpPost(request);
+      expect(response.status).toBe(200);
+
+      const json = await response.json();
+      expect(json.result.content).toBeDefined();
+      const parsedContent = JSON.parse(json.result.content[0].text);
+      expect(parsedContent.accounts).toBeDefined();
+      expect(parsedContent.buckets).toBeDefined();
+    });
+  });
+});

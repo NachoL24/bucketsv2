@@ -10,5 +10,6 @@ export async function resetDb() {
   await db.recurrentRule.deleteMany();
   await db.account.deleteMany();
   await db.bucket.deleteMany();
+  await db.apiKey.deleteMany();
   await db.user.deleteMany();
 }
