@@ -768,13 +768,13 @@ Asumo CEO solo, ~20 hs/sem, ritmo realista incluyendo polish y bugs.
 
 **Demo**: el CEO usa la web durante una semana cargando sus gastos a mano. Sin bot todavía.
 
-### Hito 2 — Recurrent rules + reminders + scheduler (semanas 5–6)
-- Schema: recurrent_rules, reminders.
-- UI: CRUD de reglas recurrentes.
-- BullMQ + scheduler de 1 min + materializer + idempotencia.
-- Aún sin Telegram: los reminders se ven en una pestaña de la web ("pendientes de confirmar") y se confirman desde ahí.
+### Hito 2 — Recurrent rules + reminders + scheduler web (semanas 5–6)
+- Schema: `recurrent_rules`, `reminders` (con snapshots inmutables de cuenta, bucket y monto esperado).
+- UI: CRUD de reglas recurrentes y confirmación de recordatorios pendientes en `/recurrentes` (con ajuste opcional de importe real y opción de omitir).
+- Scheduler: endpoint protegido `POST /api/internal/materialize-reminders` accionado por cron externo (usando `CRON_SECRET`) + materializador transaccional con idempotencia garantizada por `UNIQUE(recurrent_rule_id, scheduled_for)`.
+- Alcance web-only: BullMQ y Redis quedan diferidos a Hito 3 al integrarse el delivery proactivo de Telegram.
 
-**Demo**: las reglas generan reminders puntualmente, idempotencia probada (reinicios, doble disparo manual).
+**Demo**: las reglas generan reminders puntualmente vía cron, confirmación con ajuste de monto o skip desde la web, idempotencia probada ante ticks repetidos o concurrentes.
 
 ### Hito 3 — Telegram bot (semanas 7–9)
 - Bot con Telegraf, webhook en `/api/telegram/webhook`.

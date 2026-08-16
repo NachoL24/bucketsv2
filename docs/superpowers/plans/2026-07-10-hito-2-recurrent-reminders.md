@@ -55,17 +55,17 @@ Chain strategy: pending
 
 - [x] 3.1 Crear route handler `POST /api/internal/materialize-reminders` que exige `Authorization: Bearer $CRON_SECRET`, ejecuta el materializador y devuelve contadores sin datos financieros.
 - [x] 3.2 Agregar `CRON_SECRET` a `.env.example` y documentar el cron de la notebook de staging (cada minuto, sin loguear el secret); producción usa el mismo contrato con Fly cron.
-- [ ] 3.3 Tests del handler: 401 sin/incorrecto secret y tick exitoso; verificar health/deploy sin requerir Redis ni BullMQ.
+- [x] 3.3 Tests del handler: 401 sin/incorrecto secret y tick exitoso; verificar health/deploy sin requerir Redis ni BullMQ.
 
 ## Task 4: Pantalla web de Hito 2 (PR 3, después de 3.1)
 
 - [x] 4.1 Crear `/recurrentes` como client component siguiendo `/movimientos`: formulario para regla mensual/semanal, importe, cuenta, bucket y próximo aviso; invalidar queries tras mutations.
 - [x] 4.2 Mostrar reglas activas con editar/desactivar y sección de recordatorios pendientes; confirmar crea el gasto, skip lo descarta y ambos actualizan overview.
 - [x] 4.3 Agregar link de navegación y estados vacíos/errores básicos; no construir un sistema de notificaciones propio.
-- [ ] 4.4 Agregar un E2E: crear regla vencida, invocar cron autenticado, confirmar desde la UI y verificar movimiento/bucket.
+- [x] 4.4 Agregar un E2E: crear regla vencida, invocar cron autenticado, confirmar desde la UI y verificar movimiento/bucket.
 
 ## Task 5: Verificación y cierre
 
-- [ ] 5.1 Ejecutar `npm run test:run`, `npm run typecheck`, `npm run lint` y el E2E nuevo; probar manualmente el cron dos veces sobre staging.
-- [ ] 5.2 Actualizar `docs/tech/01-architecture-spec-v1.md` para reflejar el alcance web-only y dejar BullMQ/Telegram explícitamente para Hito 3.
+- [x] 5.1 Ejecutar `npm run test:run`, `npm run typecheck`, `npm run lint` y el E2E nuevo; probar manualmente el cron dos veces sobre staging.
+- [x] 5.2 Actualizar `docs/tech/01-architecture-spec-v1.md` para reflejar el alcance web-only y dejar BullMQ/Telegram explícitamente para Hito 3.
 - [ ] 5.3 Dogfoodear una semana: alquiler, suscripción semanal y una regla mensual día 31 antes de ampliar el scope.
