@@ -55,6 +55,27 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { id, method, params } = body;
 
+    if (method === "initialize") {
+      return NextResponse.json({
+        jsonrpc: "2.0",
+        result: {
+          protocolVersion: params?.protocolVersion ?? "2024-11-05",
+          capabilities: {
+            tools: {},
+          },
+          serverInfo: {
+            name: "buckets-mcp-server",
+            version: "1.0.0",
+          },
+        },
+        id,
+      });
+    }
+
+    if (method === "notifications/initialized" || method === "initialized") {
+      return new Response(null, { status: 204 });
+    }
+
     if (method === "tools/list") {
       return NextResponse.json({
         jsonrpc: "2.0",
