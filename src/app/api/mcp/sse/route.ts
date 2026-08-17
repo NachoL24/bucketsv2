@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/server/db";
 import { validateApiKey } from "@/server/auth/api-keys";
 import { createSession, removeSession } from "@/server/mcp/session-manager";
+import { POST as handleDirectMcpPost } from "@/app/api/mcp/route";
 
 export const dynamic = "force-dynamic";
 
@@ -49,4 +50,8 @@ export async function GET(request: Request) {
       "X-Accel-Buffering": "no",
     },
   });
+}
+
+export async function POST(request: Request) {
+  return handleDirectMcpPost(request);
 }
