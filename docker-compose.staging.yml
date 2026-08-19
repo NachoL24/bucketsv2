@@ -1,8 +1,9 @@
-# Staging en la notebook (spec §7.0, doc 03). App desde GHCR.
-# SIN Postgres: la DB es Neon (branch staging), configurada en /opt/buckets/staging.env.
 services:
   app:
-    image: ghcr.io/nachol24/bucketsv2/buckets-staging:${IMAGE_TAG:-staging-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: buckets-staging:latest
     env_file:
       - /opt/buckets/staging.env
     ports:

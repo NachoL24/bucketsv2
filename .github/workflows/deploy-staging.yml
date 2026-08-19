@@ -1,70 +1,23 @@
 name: Deploy to Staging
 
-# Push a `staging` -> CI buildea la imagen en la nube y la pushea a GHCR;
-# el runner self-hosted de la notebook la baja, migra Neon staging y reinicia.
+# Push a `staging` -> El runner self-hosted en homeserver migra Neon,
+# compila la imagen localmente y reinicia el servicio con 0 costo de minutos GitHub.
 on:
   push:
     branches: [staging]
+  workflow_dispatch:
 
-# Node 20 quedó deprecado en los runners (forzado a Node 24 desde 2026-06-16).
-# Optamos explícitamente a Node 24 para todas las JS actions, sin depender de su versión.
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v5
-
-      # GHCR exige el path en minúsculas; github.repository puede tener mayúsculas.
-      - name: Compute lowercase image name
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/buckets-staging" >> "$GITHUB_ENV"
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push image
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          push: true
-          tags: |
-            ${{ env.IMAGE }}:staging-${{ github.sha }}
-            ${{ env.IMAGE }}:staging-latest
-
   deploy:
+    name: Build & Deploy to Staging (Self-Hosted)
     runs-on: [self-hosted, staging]
-    needs: build
-    permissions:
-      contents: read
-      packages: read
     steps:
-      - uses: actions/checkout@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Compute lowercase image name
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/buckets-staging" >> "$GITHUB_ENV"
-
-      - name: Copy staging env
-        run: cp /opt/buckets/staging.env .env.local
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # Migra Neon (branch staging) ANTES de reiniciar. Si falla, no se hace el pull/restart.
-      # En node:20-slim limpio (no la imagen standalone, que no trae el CLI completo de prisma):
-      # montamos solo prisma/ del checkout y npx baja el CLI con todas sus deps.
       - name: Run DB migrations
         run: |
           docker run --rm \
@@ -73,11 +26,9 @@ jobs:
             node:20-slim \
             npx --yes prisma@6.19.3 migrate deploy --schema=/prisma/schema.prisma
 
-      - name: Pull and restart
+      - name: Build & Restart Staging Container
         run: |
-          export IMAGE_TAG=staging-${{ github.sha }}
-          docker compose -f docker-compose.staging.yml pull
-          docker compose -f docker-compose.staging.yml up -d
+          docker compose -f docker-compose.staging.yml up -d --build
 
       - name: Smoke test
         run: |
