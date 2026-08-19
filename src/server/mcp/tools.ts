@@ -1,12 +1,17 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { PrismaClient } from "@prisma/client";
+import type { PrismaClient, Currency } from "@prisma/client";
 
-import { money } from "../../lib/money";
+import { formatMoney, money } from "../../lib/money";
 import { computeNextRun } from "../../lib/dates";
 import { getOverview } from "../services/overview";
 import { createCreditCard } from "../services/credit-cards";
 import { adjustmentMovementData, CreateMovementInput, createMovement } from "../services/movements";
 import { currentPeriodStart } from "../services/buckets";
+import { bucketHistory } from "../services/bucket-history";
+import { bucketSliceEffects, bucketAvailableFromSlices, combineSlices, toLeg } from "../services/balances";
+import { accountBalanceFor } from "../services/bucket-queries";
+import { convertReservation } from "../services/reservations";
+import { convertPaymentSlice, paymentWithdrawExcess, paymentCover } from "../services/payment-bucket";
 import { confirmReminder, skipReminder } from "../services/recurrent-rules";
 
 // ─── Tool Definitions & Schemas ──────────────────────────────────────────────
@@ -18,6 +23,17 @@ export const toolDefinitions = [
     inputSchema: {
       type: "object",
       properties: {},
+    },
+  },
+  {
+    name: "set_fx_rate",
+    description: "Set the user's reference USD/ARS exchange rate.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        rate: { type: "string", description: "Exchange rate (pesos per dollar, positive number string)" },
+      },
+      required: ["rate"],
     },
   },
   {
@@ -60,6 +76,52 @@ export const toolDefinitions = [
     },
   },
   {
+    name: "update_account",
+    description: "Update the name of an existing account.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Account ID to update" },
+        name: { type: "string", description: "New account name" },
+      },
+      required: ["id", "name"],
+    },
+  },
+  {
+    name: "archive_account",
+    description: "Archive an account. For credit cards, pending balance/debt must be zero before archiving.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Account ID to archive" },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "set_account_balance",
+    description: "Reconcile account balance: specify the real actual balance, and Buckets will compute and record the delta adjustment automatically.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Account ID to reconcile" },
+        targetBalance: { type: "string", description: "Real target balance (non-negative number string)" },
+      },
+      required: ["id", "targetBalance"],
+    },
+  },
+  {
+    name: "get_account_detail",
+    description: "Get detailed account statement including current balance and full chronological movement history.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Account ID" },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "list_buckets",
     description: "List all budget envelopes/buckets with their available amounts, targets, and currencies.",
     inputSchema: {
@@ -87,6 +149,45 @@ export const toolDefinitions = [
     },
   },
   {
+    name: "update_bucket",
+    description: "Update budget bucket details: name, monthly target, savings goal, deadline, icon, or color.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Bucket ID to update" },
+        name: { type: "string", description: "Optional new bucket name" },
+        monthlyTarget: { type: "string", description: "Optional monthly budget target" },
+        goalTarget: { type: "string", description: "Optional savings goal target" },
+        goalDeadline: { type: "string", description: "Optional goal deadline date (YYYY-MM-DD)" },
+        icon: { type: "string", description: "Optional icon identifier" },
+        color: { type: "string", description: "Optional color hex" },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "archive_bucket",
+    description: "Archive a budget bucket/envelope (credit card payment buckets must be archived along with their credit card).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Bucket ID to archive" },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "get_bucket_detail",
+    description: "Get comprehensive bucket details: available balance, firm balance, foreign currency reserve slices, credit card debt (if linked), monthly history breakdown, and associated movements.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Bucket ID" },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "fund_bucket",
     description: "Allocate money to a bucket for the current monthly period (envelope budgeting). Supports multi-currency funding with an indicative rate.",
     inputSchema: {
@@ -111,6 +212,76 @@ export const toolDefinitions = [
         amount: { type: "string", description: "Amount to reallocate (positive string)" },
       },
       required: ["fromBucketId", "toBucketId", "amount"],
+    },
+  },
+  {
+    name: "withdraw_bucket_funds",
+    description: "Withdraw funds from a bucket for the current month and return them to 'Para asignar' unallocated funds.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bucketId: { type: "string", description: "Bucket ID" },
+        amount: { type: "string", description: "Amount to withdraw (positive number string)" },
+        sourceCurrency: { type: "string", enum: ["ARS", "USD"], description: "Currency to withdraw (defaults to bucket currency)" },
+      },
+      required: ["bucketId", "amount"],
+    },
+  },
+  {
+    name: "convert_bucket_reservation",
+    description: "Convert a foreign currency budget reservation into firm bucket currency via an actual currency exchange.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bucketId: { type: "string", description: "Bucket ID" },
+        sourceCurrency: { type: "string", enum: ["ARS", "USD"], description: "Origin reservation currency (e.g. USD)" },
+        amount: { type: "string", description: "Amount in source currency to convert" },
+        rate: { type: "string", description: "Exchange rate (bucket currency units per source currency unit)" },
+        fromAccountId: { type: "string", description: "Source account ID (source currency)" },
+        toAccountId: { type: "string", description: "Destination account ID (bucket currency)" },
+      },
+      required: ["bucketId", "sourceCurrency", "amount", "rate", "fromAccountId", "toAccountId"],
+    },
+  },
+  {
+    name: "convert_payment_slice",
+    description: "Convert a foreign currency slice in a credit card payment bucket to firm currency via a real currency exchange.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bucketId: { type: "string", description: "Payment bucket ID" },
+        sliceCurrency: { type: "string", enum: ["ARS", "USD"], description: "Slice currency to convert" },
+        amount: { type: "string", description: "Amount in slice currency" },
+        rate: { type: "string", description: "Exchange rate" },
+        fromAccountId: { type: "string", description: "Source account ID" },
+        toAccountId: { type: "string", description: "Destination account ID" },
+      },
+      required: ["bucketId", "sliceCurrency", "amount", "rate", "fromAccountId", "toAccountId"],
+    },
+  },
+  {
+    name: "payment_withdraw_excess",
+    description: "Withdraw excess payment reserve funds from a credit card payment bucket when the firm reserve exceeds the current card debt.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bucketId: { type: "string", description: "Payment bucket ID" },
+        amount: { type: "string", description: "Amount to withdraw (up to firm - debt)" },
+      },
+      required: ["bucketId", "amount"],
+    },
+  },
+  {
+    name: "payment_cover",
+    description: "Cover a payment reserve deficit in a credit card bucket from another bucket or unallocated 'Para asignar' funds.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bucketId: { type: "string", description: "Payment bucket ID needing cover" },
+        amount: { type: "string", description: "Amount to cover (up to debt - firm)" },
+        fromBucketId: { type: "string", description: "Optional source bucket ID (if omitted, covers from 'Para asignar')" },
+      },
+      required: ["bucketId", "amount"],
     },
   },
   {
@@ -190,6 +361,37 @@ export const toolDefinitions = [
     },
   },
   {
+    name: "update_recurrent_rule",
+    description: "Update an existing recurring payment rule.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Rule ID to update" },
+        name: { type: "string", description: "Rule description" },
+        amountExpected: { type: "string", description: "Expected amount" },
+        currency: { type: "string", enum: ["ARS", "USD"], description: "Currency" },
+        accountId: { type: "string", description: "Account ID to debit" },
+        bucketId: { type: "string", description: "Category bucket ID" },
+        frequency: { type: "string", enum: ["monthly", "weekly"], description: "Schedule frequency" },
+        dayOfMonth: { type: "number", description: "Day of month (1-31) if frequency is monthly" },
+        dayOfWeek: { type: "number", description: "Day of week (0=Sunday, 6=Saturday) if frequency is weekly" },
+        active: { type: "boolean", description: "Whether the rule is active" },
+      },
+      required: ["id", "name", "amountExpected", "currency", "accountId", "bucketId", "frequency"],
+    },
+  },
+  {
+    name: "archive_recurrent_rule",
+    description: "Deactivate an existing recurring payment rule.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Rule ID to deactivate" },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "list_reminders",
     description: "List pending or past recurring reminders.",
     inputSchema: {
@@ -222,17 +424,6 @@ export const toolDefinitions = [
       required: ["reminderId"],
     },
   },
-  {
-    name: "set_fx_rate",
-    description: "Set the user's reference USD/ARS exchange rate.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        rate: { type: "string", description: "Exchange rate (pesos per dollar, positive number string)" },
-      },
-      required: ["rate"],
-    },
-  },
 ];
 
 // ─── Tool Dispatcher ─────────────────────────────────────────────────────────
@@ -247,6 +438,17 @@ export async function handleToolCall(
     case "get_overview": {
       return getOverview(db, userId);
     }
+
+    case "set_fx_rate": {
+      const updated = await db.user.update({
+        where: { id: userId },
+        data: { fxRateUsdArs: args.rate },
+        select: { id: true, fxRateUsdArs: true },
+      });
+      return { success: true, fxRateUsdArs: updated.fxRateUsdArs?.toString() };
+    }
+
+    // ── Accounts ─────────────────────────────────────────────────────────────
 
     case "list_accounts": {
       const overview = await getOverview(db, userId);
@@ -286,6 +488,125 @@ export async function handleToolCall(
       });
     }
 
+    case "update_account": {
+      const res = await db.account.updateMany({
+        where: { id: args.id, userId },
+        data: { name: args.name },
+      });
+      if (res.count === 0) throw new Error("Cuenta no encontrada.");
+      return db.account.findUniqueOrThrow({ where: { id: args.id } });
+    }
+
+    case "archive_account": {
+      const acc = await db.account.findFirst({
+        where: { id: args.id, userId, archivedAt: null },
+      });
+      if (!acc) throw new Error("Cuenta no encontrada.");
+
+      if (acc.type === "credit_card") {
+        const debt = await accountBalanceFor(db, acc.id);
+        if (!debt.isZero()) {
+          throw new Error(`Primero pagá el saldo pendiente (${formatMoney(debt)}) antes de archivar la tarjeta.`);
+        }
+        const now = new Date();
+        await db.$transaction([
+          db.account.update({ where: { id: acc.id }, data: { archivedAt: now } }),
+          ...(acc.paymentBucketId
+            ? [
+                db.bucket.update({
+                  where: { id: acc.paymentBucketId },
+                  data: { archivedAt: now },
+                }),
+              ]
+            : []),
+        ]);
+        return { success: true, id: args.id };
+      }
+
+      await db.account.update({
+        where: { id: acc.id },
+        data: { archivedAt: new Date() },
+      });
+      return { success: true, id: args.id };
+    }
+
+    case "set_account_balance": {
+      const acc = await db.account.findFirst({
+        where: { id: args.id, userId, archivedAt: null },
+      });
+      if (!acc) throw new Error("Cuenta no encontrada.");
+      if (acc.type === "credit_card") {
+        throw new Error("El ajuste de saldo es solo para cuentas reales (no tarjetas).");
+      }
+      const current = await accountBalanceFor(db, acc.id);
+      const delta = money(args.targetBalance).minus(current);
+      if (delta.isZero()) {
+        throw new Error("El saldo ya coincide con la realidad.");
+      }
+      const movement = await createMovement(db, userId, {
+        type: "adjustment",
+        accountId: acc.id,
+        delta: delta.toString(),
+      });
+      return { success: true, movement, delta: delta.toString() };
+    }
+
+    case "get_account_detail": {
+      const account = await db.account.findFirst({
+        where: { id: args.id, userId, archivedAt: null },
+      });
+      if (!account) throw new Error("Cuenta no encontrada.");
+      const [balance, movements] = await Promise.all([
+        accountBalanceFor(db, account.id),
+        db.movement.findMany({
+          where: {
+            OR: [{ accountFromId: account.id }, { accountToId: account.id }],
+          },
+          orderBy: { occurredAt: "desc" },
+          select: {
+            id: true,
+            type: true,
+            occurredAt: true,
+            description: true,
+            accountFromId: true,
+            accountToId: true,
+            amountFrom: true,
+            amountTo: true,
+            currencyFrom: true,
+            currencyTo: true,
+            accountFrom: { select: { name: true } },
+            accountTo: { select: { name: true } },
+            bucket: { select: { name: true } },
+          },
+        }),
+      ]);
+      return {
+        id: account.id,
+        name: account.name,
+        type: account.type,
+        currency: account.currency,
+        balance: balance.toString(),
+        movements: movements.map((m) => {
+          const isTo = m.accountToId === account.id;
+          const sign = isTo && m.type === "credit_payment" ? -1 : isTo ? 1 : -1;
+          const rawAmount = isTo ? m.amountTo : m.amountFrom;
+          const rawCurrency = isTo ? m.currencyTo : m.currencyFrom;
+          return {
+            id: m.id,
+            type: m.type,
+            occurredAt: m.occurredAt.toISOString(),
+            description: m.description,
+            amount: rawAmount ? money(rawAmount.toString()).times(sign).toString() : null,
+            currency: rawCurrency,
+            counterpartAccountName: isTo ? (m.accountFrom?.name ?? null) : (m.accountTo?.name ?? null),
+            counterpartBucketName: m.bucket?.name ?? null,
+          };
+        }),
+      };
+    }
+
+    // ── Buckets ──────────────────────────────────────────────────────────────
+
     case "list_buckets": {
       const overview = await getOverview(db, userId);
       let buckets = overview.buckets;
@@ -308,6 +629,153 @@ export async function handleToolCall(
           color: args.color ?? null,
         },
       });
+    }
+
+    case "update_bucket": {
+      const res = await db.bucket.updateMany({
+        where: { id: args.id, userId },
+        data: {
+          name: args.name,
+          monthlyTarget: args.monthlyTarget,
+          goalTarget: args.goalTarget,
+          goalDeadline: args.goalDeadline ? new Date(args.goalDeadline) : undefined,
+          icon: args.icon,
+          color: args.color,
+        },
+      });
+      if (res.count === 0) throw new Error("Bucket no encontrado.");
+      return db.bucket.findUniqueOrThrow({ where: { id: args.id } });
+    }
+
+    case "archive_bucket": {
+      const card = await db.account.findFirst({
+        where: { userId, paymentBucketId: args.id },
+      });
+      if (card) {
+        throw new Error("Este bucket es la reserva de pago de una tarjeta; se archiva con la tarjeta.");
+      }
+      const res = await db.bucket.updateMany({
+        where: { id: args.id, userId, archivedAt: null },
+        data: { archivedAt: new Date() },
+      });
+      if (res.count === 0) throw new Error("Bucket no encontrado.");
+      return { success: true, id: args.id };
+    }
+
+    case "get_bucket_detail": {
+      const bucket = await db.bucket.findFirst({
+        where: { id: args.id, userId },
+      });
+      if (!bucket) throw new Error("Bucket no encontrado.");
+
+      const user = await db.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { fxRateUsdArs: true },
+      });
+      const fxRef = user.fxRateUsdArs?.toString() ?? null;
+
+      const [periods, movements, card] = await Promise.all([
+        db.bucketPeriod.findMany({
+          where: { bucketId: bucket.id },
+          select: { periodStart: true, allocated: true, sourceCurrency: true, indicativeRate: true },
+        }),
+        db.movement.findMany({
+          where: { OR: [{ bucketId: bucket.id }, { bucketFromId: bucket.id }, { bucketToId: bucket.id }] },
+          orderBy: { occurredAt: "desc" },
+          select: {
+            id: true,
+            description: true,
+            type: true,
+            accountFromId: true,
+            accountToId: true,
+            amountFrom: true,
+            amountTo: true,
+            currencyTo: true,
+            bucketId: true,
+            bucketFromId: true,
+            bucketToId: true,
+            bucketDelta: true,
+            reserveDelta: true,
+            reserveCurrency: true,
+            fxRate: true,
+            occurredAt: true,
+            bucket: { select: { currency: true } },
+            accountFrom: { select: { name: true } },
+            accountTo: { select: { name: true } },
+            bucketFrom: { select: { name: true } },
+            bucketTo: { select: { name: true } },
+          },
+        }),
+        db.account.findFirst({ where: { userId, paymentBucketId: bucket.id }, select: { id: true } }),
+      ]);
+
+      const debt = card ? (await accountBalanceFor(db, card.id)).toString() : null;
+      const mappedPeriods = periods.map((p) => ({
+        periodStart: p.periodStart.toISOString().slice(0, 10),
+        allocated: p.allocated.toString(),
+        sourceCurrency: p.sourceCurrency as Currency,
+        indicativeRate: p.indicativeRate?.toString() ?? null,
+      }));
+      const effects = bucketSliceEffects(movements.map(toLeg), bucket.id, bucket.currency);
+      const { firm, reserves } = combineSlices(bucket.currency, mappedPeriods, effects);
+      const available = bucketAvailableFromSlices(bucket.currency, mappedPeriods, effects, fxRef);
+      const history = bucketHistory(
+        mappedPeriods,
+        movements.map((m) => ({
+          type: m.type,
+          bucketId: m.bucketId,
+          amountFrom: m.amountFrom?.toString() ?? null,
+          amountTo: m.amountTo?.toString() ?? null,
+          occurredAt: m.occurredAt.toISOString(),
+          bucketDelta: m.bucketDelta?.toString() ?? null,
+          reserveDelta: m.reserveDelta?.toString() ?? null,
+          reserveCurrency: m.reserveCurrency,
+          fxRate: m.fxRate?.toString() ?? null,
+        })),
+        bucket.id,
+        bucket.currency,
+      );
+
+      const periodStartNow = currentPeriodStart().toISOString().slice(0, 10);
+      const funding = mappedPeriods
+        .filter((p) => p.periodStart === periodStartNow && money(p.allocated).gt(0))
+        .map((p) => ({ sourceCurrency: p.sourceCurrency, amount: p.allocated }));
+
+      return {
+        id: bucket.id,
+        name: bucket.name,
+        currency: bucket.currency,
+        monthlyTarget: bucket.monthlyTarget?.toString() ?? null,
+        goalTarget: bucket.goalTarget?.toString() ?? null,
+        available: available.toString(),
+        isPaymentBucket: card !== null,
+        funding,
+        history,
+        firm: firm.toString(),
+        slices: Object.entries(reserves)
+          .filter(([, v]) => !v.isZero())
+          .map(([curr, v]) => ({ currency: curr, amount: v.toString() })),
+        debt,
+        fxRateUsdArs: fxRef,
+        movements: movements.map((m) => {
+          let firmDelta: string | null = null;
+          if (m.bucketDelta !== null) {
+            const raw = money(m.bucketDelta.toString());
+            firmDelta = (m.type === "bucket_transfer" ? (m.bucketToId === bucket.id ? raw : raw.neg()) : raw).toString();
+          }
+          return {
+            id: m.id,
+            type: m.type,
+            occurredAt: m.occurredAt.toISOString(),
+            description: m.description,
+            firmDelta,
+            reserveDelta: m.reserveDelta?.toString() ?? null,
+            reserveCurrency: m.reserveCurrency,
+            counterpartAccountName: m.accountFrom?.name ?? m.accountTo?.name ?? null,
+            counterpartBucketName: m.bucketToId === bucket.id ? (m.bucketFrom?.name ?? null) : (m.bucketTo?.name ?? null),
+          };
+        }),
+      };
     }
 
     case "fund_bucket": {
@@ -371,6 +839,72 @@ export async function handleToolCall(
       return { success: true, reallocated: args.amount };
     }
 
+    case "withdraw_bucket_funds": {
+      const bucket = await db.bucket.findFirst({
+        where: { id: args.bucketId, userId, archivedAt: null },
+      });
+      if (!bucket) throw new Error("Bucket no encontrado.");
+      const paymentCard = await db.account.findFirst({
+        where: { userId, paymentBucketId: bucket.id },
+      });
+      if (paymentCard) {
+        throw new Error("Ese bucket es la reserva de pago de una tarjeta; se maneja con gastos/pagos de tarjeta.");
+      }
+      const sourceCurrency = args.sourceCurrency ?? bucket.currency;
+      const periodStart = currentPeriodStart();
+      const row = await db.bucketPeriod.findUnique({
+        where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency } },
+      });
+      const fundedNow = money(row?.allocated.toString() ?? "0");
+      if (money(args.amount).gt(fundedNow)) {
+        throw new Error("No podés sacar más de lo fondeado este mes en esa moneda.");
+      }
+      await db.bucketPeriod.update({
+        where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency } },
+        data: { allocated: fundedNow.minus(money(args.amount)).toString() },
+      });
+      return { success: true, withdrawn: args.amount, remainingAllocated: fundedNow.minus(money(args.amount)).toString() };
+    }
+
+    case "convert_bucket_reservation": {
+      return convertReservation(db, userId, {
+        bucketId: args.bucketId,
+        sourceCurrency: args.sourceCurrency,
+        amount: args.amount,
+        rate: args.rate,
+        fromAccountId: args.fromAccountId,
+        toAccountId: args.toAccountId,
+      });
+    }
+
+    case "convert_payment_slice": {
+      return convertPaymentSlice(db, userId, {
+        bucketId: args.bucketId,
+        sliceCurrency: args.sliceCurrency,
+        amount: args.amount,
+        rate: args.rate,
+        fromAccountId: args.fromAccountId,
+        toAccountId: args.toAccountId,
+      });
+    }
+
+    case "payment_withdraw_excess": {
+      return paymentWithdrawExcess(db, userId, {
+        bucketId: args.bucketId,
+        amount: args.amount,
+      });
+    }
+
+    case "payment_cover": {
+      return paymentCover(db, userId, {
+        bucketId: args.bucketId,
+        amount: args.amount,
+        fromBucketId: args.fromBucketId,
+      });
+    }
+
+    // ── Movements ────────────────────────────────────────────────────────────
+
     case "create_movement": {
       return createMovement(db, userId, args as unknown as CreateMovementInput);
     }
@@ -406,6 +940,8 @@ export async function handleToolCall(
       return { success: true, deletedMovementId: args.movementId };
     }
 
+    // ── Recurrent Rules & Reminders ──────────────────────────────────────────
+
     case "list_recurrent_rules": {
       const activeOnly = args.activeOnly ?? true;
       const rules = await db.recurrentRule.findMany({
@@ -438,6 +974,41 @@ export async function handleToolCall(
       });
     }
 
+    case "update_recurrent_rule": {
+      const current = await db.recurrentRule.findFirst({ where: { id: args.id, userId } });
+      if (!current) throw new Error("Regla no encontrada.");
+      const user = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
+      const schedule = args.frequency === "monthly"
+        ? { frequency: "monthly" as const, dayOfMonth: Number(args.dayOfMonth ?? 1) }
+        : { frequency: "weekly" as const, dayOfWeek: Number(args.dayOfWeek ?? 1) };
+      const nextRunAt = computeNextRun(schedule, new Date(), user.timezone);
+
+      return db.recurrentRule.update({
+        where: { id: args.id },
+        data: {
+          name: args.name,
+          amountExpected: args.amountExpected,
+          currency: args.currency,
+          accountId: args.accountId,
+          bucketId: args.bucketId,
+          frequency: args.frequency,
+          dayOfMonth: args.frequency === "monthly" ? Number(args.dayOfMonth ?? 1) : null,
+          dayOfWeek: args.frequency === "weekly" ? Number(args.dayOfWeek ?? 1) : null,
+          active: args.active !== undefined ? args.active : current.active,
+          nextRunAt,
+        },
+      });
+    }
+
+    case "archive_recurrent_rule": {
+      const changed = await db.recurrentRule.updateMany({
+        where: { id: args.id, userId },
+        data: { active: false },
+      });
+      if (!changed.count) throw new Error("Regla no encontrada.");
+      return { success: true, id: args.id };
+    }
+
     case "list_reminders": {
       const status = args.status ?? "pending";
       const reminders = await db.reminder.findMany({
@@ -455,15 +1026,6 @@ export async function handleToolCall(
     case "skip_reminder": {
       const result = await skipReminder(db, userId, args.reminderId);
       return { success: true, ...result };
-    }
-
-    case "set_fx_rate": {
-      const updated = await db.user.update({
-        where: { id: userId },
-        data: { fxRateUsdArs: args.rate },
-        select: { id: true, fxRateUsdArs: true },
-      });
-      return { success: true, fxRateUsdArs: updated.fxRateUsdArs?.toString() };
     }
 
     default:

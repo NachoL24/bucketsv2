@@ -104,6 +104,69 @@ describe("Buckets MCP Server & Tools", () => {
       expect(overview.buckets).toHaveLength(1);
       expect(overview.buckets[0].available).toBe("18000"); // 30000 - 12000
     });
+
+    it("handles account & bucket updates, details, withdrawals and archiving", async () => {
+      const account = await handleToolCall(db, userId, "create_account", {
+        name: "Santander Rio",
+        type: "bank",
+        currency: "ARS",
+        initialBalance: "50000",
+      });
+
+      // Update account name
+      const updatedAccount = await handleToolCall(db, userId, "update_account", {
+        id: account.id,
+        name: "Santander Principal",
+      });
+      expect(updatedAccount.name).toBe("Santander Principal");
+
+      // Set account balance (reconcile)
+      const reconcile = await handleToolCall(db, userId, "set_account_balance", {
+        id: account.id,
+        targetBalance: "60000",
+      });
+      expect(reconcile.success).toBe(true);
+      expect(reconcile.delta).toBe("10000");
+
+      // Get account detail
+      const accDetail = await handleToolCall(db, userId, "get_account_detail", { id: account.id });
+      expect(accDetail.balance).toBe("60000");
+      expect(accDetail.movements.length).toBeGreaterThanOrEqual(2);
+
+      // Create & update bucket
+      const bucket = await handleToolCall(db, userId, "create_bucket", {
+        name: "Vacaciones",
+        currency: "ARS",
+      });
+      await handleToolCall(db, userId, "update_bucket", {
+        id: bucket.id,
+        name: "Vacaciones 2027",
+        monthlyTarget: "50000",
+      });
+
+      // Fund & withdraw
+      await handleToolCall(db, userId, "fund_bucket", {
+        bucketId: bucket.id,
+        amount: "25000",
+      });
+      const withdrawRes = await handleToolCall(db, userId, "withdraw_bucket_funds", {
+        bucketId: bucket.id,
+        amount: "5000",
+      });
+      expect(withdrawRes.success).toBe(true);
+      expect(withdrawRes.remainingAllocated).toBe("20000");
+
+      // Bucket detail
+      const bDetail = await handleToolCall(db, userId, "get_bucket_detail", { id: bucket.id });
+      expect(bDetail.name).toBe("Vacaciones 2027");
+      expect(bDetail.available).toBe("20000");
+
+      // Archive bucket & account
+      const archB = await handleToolCall(db, userId, "archive_bucket", { id: bucket.id });
+      expect(archB.success).toBe(true);
+      const archA = await handleToolCall(db, userId, "archive_account", { id: account.id });
+      expect(archA.success).toBe(true);
+    });
   });
 
   describe("Direct HTTP JSON-RPC Endpoint (/api/mcp)", () => {
