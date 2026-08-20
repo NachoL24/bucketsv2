@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import Decimal from "decimal.js";
 import type { PrismaClient, Currency } from "@prisma/client";
 
 import { formatMoney, money } from "../../lib/money";
@@ -9,7 +10,7 @@ import { adjustmentMovementData, CreateMovementInput, createMovement } from "../
 import { currentPeriodStart } from "../services/buckets";
 import { bucketHistory } from "../services/bucket-history";
 import { bucketSliceEffects, bucketAvailableFromSlices, combineSlices, toLeg } from "../services/balances";
-import { accountBalanceFor } from "../services/bucket-queries";
+import { accountBalanceFor, bucketSlicesFor } from "../services/bucket-queries";
 import { convertReservation } from "../services/reservations";
 import { convertPaymentSlice, paymentWithdrawExcess, paymentCover } from "../services/payment-bucket";
 import { confirmReminder, skipReminder } from "../services/recurrent-rules";
@@ -736,10 +737,15 @@ export async function handleToolCall(
         bucket.currency,
       );
 
-      const periodStartNow = currentPeriodStart().toISOString().slice(0, 10);
-      const funding = mappedPeriods
-        .filter((p) => p.periodStart === periodStartNow && money(p.allocated).gt(0))
-        .map((p) => ({ sourceCurrency: p.sourceCurrency, amount: p.allocated }));
+      const funding: Array<{ sourceCurrency: string; amount: string }> = [];
+      if (firm.gt(0)) {
+        funding.push({ sourceCurrency: bucket.currency, amount: firm.toString() });
+      }
+      for (const [curr, amt] of Object.entries(reserves)) {
+        if (amt.gt(0)) {
+          funding.push({ sourceCurrency: curr, amount: amt.toString() });
+        }
+      }
 
       return {
         id: bucket.id,
@@ -850,20 +856,42 @@ export async function handleToolCall(
       if (paymentCard) {
         throw new Error("Ese bucket es la reserva de pago de una tarjeta; se maneja con gastos/pagos de tarjeta.");
       }
-      const sourceCurrency = args.sourceCurrency ?? bucket.currency;
+
+      const sourceCurrency = (args.sourceCurrency ?? bucket.currency) as Currency;
+      const slices = await bucketSlicesFor(db, bucket.id);
+      const isFirm = sourceCurrency === bucket.currency;
+      const availableInCurrency = isFirm
+        ? slices.firm
+        : (slices.reserves[sourceCurrency] ?? new Decimal(0));
+
+      if (money(args.amount).gt(availableInCurrency)) {
+        throw new Error(`No podés sacar más del saldo disponible (${availableInCurrency.toString()} ${sourceCurrency}).`);
+      }
+
       const periodStart = currentPeriodStart();
       const row = await db.bucketPeriod.findUnique({
         where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency } },
       });
-      const fundedNow = money(row?.allocated.toString() ?? "0");
-      if (money(args.amount).gt(fundedNow)) {
-        throw new Error("No podés sacar más de lo fondeado este mes en esa moneda.");
-      }
-      await db.bucketPeriod.update({
+      const currentAllocated = money(row?.allocated.toString() ?? "0");
+      const nextAllocated = currentAllocated.minus(money(args.amount)).toString();
+
+      await db.bucketPeriod.upsert({
         where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency } },
-        data: { allocated: fundedNow.minus(money(args.amount)).toString() },
+        create: {
+          bucketId: bucket.id,
+          periodStart,
+          allocated: money(args.amount).neg().toString(),
+          sourceCurrency,
+        },
+        update: {
+          allocated: nextAllocated,
+        },
       });
-      return { success: true, withdrawn: args.amount, remainingAllocated: fundedNow.minus(money(args.amount)).toString() };
+      return {
+        success: true,
+        withdrawn: args.amount,
+        remainingAvailable: availableInCurrency.minus(money(args.amount)).toString(),
+      };
     }
 
     case "convert_bucket_reservation": {

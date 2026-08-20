@@ -1,12 +1,14 @@
+import Decimal from "decimal.js";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import type { Currency } from "@prisma/client";
 
 import { money } from "@/lib/money";
 import { positiveMoneyString } from "@/lib/validators";
 import { currentPeriodStart } from "@/server/services/buckets";
 import { bucketHistory } from "@/server/services/bucket-history";
 import { bucketSliceEffects, bucketAvailableFromSlices, combineSlices, toLeg } from "@/server/services/balances";
-import { accountBalanceFor } from "@/server/services/bucket-queries";
+import { accountBalanceFor, bucketSlicesFor } from "@/server/services/bucket-queries";
 import { convertReservation } from "@/server/services/reservations";
 import { convertPaymentSlice, paymentWithdrawExcess, paymentCover } from "@/server/services/payment-bucket";
 import { protectedProcedure, router } from "../trpc";
@@ -231,12 +233,17 @@ export const bucketRouter = router({
         bucket.id,
         bucket.currency,
       );
-      // Fondeo del MES ACTUAL desglosado por moneda (firme + reservas): es el tope
-      // que se puede "Sacar a Para asignar" de cada moneda.
-      const periodStartNow = currentPeriodStart().toISOString().slice(0, 10);
-      const funding = mappedPeriods
-        .filter((p) => p.periodStart === periodStartNow && money(p.allocated).gt(0))
-        .map((p) => ({ sourceCurrency: p.sourceCurrency, amount: p.allocated }));
+      // Opciones de retiro a Para asignar: todas las monedas que tengan saldo disponible positivo (firme + reservas)
+      const funding: Array<{ sourceCurrency: Currency; amount: string }> = [];
+      if (firm.gt(0)) {
+        funding.push({ sourceCurrency: bucket.currency, amount: firm.toString() });
+      }
+      for (const [curr, amt] of Object.entries(reserves)) {
+        if (amt.gt(0)) {
+          funding.push({ sourceCurrency: curr as Currency, amount: amt.toString() });
+        }
+      }
+
       return {
         id: bucket.id,
         name: bucket.name,
@@ -284,10 +291,9 @@ export const bucketRouter = router({
       };
     }),
 
-  // Sacar a "Para asignar": baja el allocated de la fila de esa moneda del MES ACTUAL,
-  // devolviendo el monto al pool de Para asignar de esa moneda. Sirve tanto para la
-  // moneda del sobre (des-presupuestar lo firme) como para una reserva en otra moneda.
-  // El tope es lo fondeado este mes en esa moneda (consistente con fund/reassign).
+  // Sacar a "Para asignar": permite retirar hasta el total del saldo disponible en esa moneda
+  // (firme o reserva acumulada). Reduce la asignación en el mes actual y devuelve los fondos
+  // al pool de Para asignar de esa moneda.
   withdraw: protectedProcedure
     .input(z.object({ bucketId: z.string().uuid(), sourceCurrency: currency, amount: positiveMoneyString }))
     .mutation(async ({ ctx, input }) => {
@@ -304,17 +310,38 @@ export const bucketRouter = router({
           message: "Ese bucket es la reserva de pago de una tarjeta; se maneja con gastos/pagos de tarjeta.",
         });
       }
+
+      const slices = await bucketSlicesFor(ctx.db, bucket.id);
+      const isFirm = input.sourceCurrency === bucket.currency;
+      const availableInCurrency = isFirm
+        ? slices.firm
+        : (slices.reserves[input.sourceCurrency] ?? new Decimal(0));
+
+      if (money(input.amount).gt(availableInCurrency)) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `No podés sacar más del saldo disponible (${availableInCurrency.toString()} ${input.sourceCurrency}).`,
+        });
+      }
+
       const periodStart = currentPeriodStart();
       const row = await ctx.db.bucketPeriod.findUnique({
         where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency: input.sourceCurrency } },
       });
-      const fundedNow = money(row?.allocated.toString() ?? "0");
-      if (money(input.amount).gt(fundedNow)) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "No podés sacar más de lo fondeado este mes en esa moneda." });
-      }
-      await ctx.db.bucketPeriod.update({
+      const currentAllocated = money(row?.allocated.toString() ?? "0");
+      const nextAllocated = currentAllocated.minus(money(input.amount)).toString();
+
+      await ctx.db.bucketPeriod.upsert({
         where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency: input.sourceCurrency } },
-        data: { allocated: fundedNow.minus(money(input.amount)).toString() },
+        create: {
+          bucketId: bucket.id,
+          periodStart,
+          allocated: money(input.amount).neg().toString(),
+          sourceCurrency: input.sourceCurrency,
+        },
+        update: {
+          allocated: nextAllocated,
+        },
       });
       return { ok: true };
     }),

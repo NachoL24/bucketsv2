@@ -154,7 +154,7 @@ describe("Buckets MCP Server & Tools", () => {
         amount: "5000",
       });
       expect(withdrawRes.success).toBe(true);
-      expect(withdrawRes.remainingAllocated).toBe("20000");
+      expect(withdrawRes.remainingAvailable).toBe("20000");
 
       // Bucket detail
       const bDetail = await handleToolCall(db, userId, "get_bucket_detail", { id: bucket.id });

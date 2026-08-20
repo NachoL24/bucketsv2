@@ -91,6 +91,30 @@ describe("bucket.withdraw — guard bucket de pago", () => {
     await api.bucket.withdraw({ bucketId: b.id, sourceCurrency: "ARS", amount: "200" });
     expect((await bucketAvailableFor(db, b.id)).toString()).toBe("300");
   });
+
+  it("permite retirar ahorros acumulados de meses anteriores aunque este mes no se haya fondeado", async () => {
+    const api = await authedCaller(userId);
+    const b = await api.bucket.create({ name: "Ahorro Acumulado", currency: "ARS" });
+    // Fondeo en un período anterior (hace 2 meses)
+    await db.bucketPeriod.create({
+      data: {
+        bucketId: b.id,
+        periodStart: new Date("2026-01-01"),
+        sourceCurrency: "ARS",
+        allocated: "100000",
+      },
+    });
+    expect((await bucketAvailableFor(db, b.id)).toString()).toBe("100000");
+
+    // Retiramos 40000 en el mes corriente sin haber fondeado este mes
+    await api.bucket.withdraw({ bucketId: b.id, sourceCurrency: "ARS", amount: "40000" });
+    expect((await bucketAvailableFor(db, b.id)).toString()).toBe("60000");
+
+    // Rechaza retirar más de lo que queda disponible (60000)
+    await expect(
+      api.bucket.withdraw({ bucketId: b.id, sourceCurrency: "ARS", amount: "70000" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
 });
 
 describe("bucket.reassign", () => {
