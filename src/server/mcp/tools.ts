@@ -861,15 +861,21 @@ export async function handleToolCall(
         throw new Error("Ese bucket es la reserva de pago de una tarjeta; se maneja con gastos/pagos de tarjeta.");
       }
 
-      const sourceCurrency = (args.sourceCurrency ?? bucket.currency) as Currency;
       const slices = await bucketSlicesFor(db, bucket.id);
+      const sourceCurrency = (args.sourceCurrency ?? bucket.currency) as Currency;
       const isFirm = sourceCurrency === bucket.currency;
       const availableInCurrency = isFirm
         ? slices.firm
         : (slices.reserves[sourceCurrency] ?? new Decimal(0));
 
       if (money(args.amount).gt(availableInCurrency)) {
-        throw new Error(`No podés sacar más del saldo disponible (${availableInCurrency.toString()} ${sourceCurrency}).`);
+        const reserveEntries = Object.entries(slices.reserves).filter(([, v]) => v.gt(0));
+        let hint = "";
+        if (isFirm && reserveEntries.length > 0) {
+          const reservesList = reserveEntries.map(([c, v]) => `${v.toString()} ${c}`).join(", ");
+          hint = ` Este sobre tiene ${slices.firm.toString()} ${bucket.currency} firmes pero contiene reservas: ${reservesList}. Para retirar de esas reservas, pasá sourceCurrency con la moneda correspondiente y el monto en esa divisa.`;
+        }
+        throw new Error(`No podés sacar más del saldo disponible (${availableInCurrency.toString()} ${sourceCurrency}).${hint}`);
       }
 
       const periodStart = currentPeriodStart();

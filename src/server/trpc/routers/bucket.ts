@@ -318,9 +318,15 @@ export const bucketRouter = router({
         : (slices.reserves[input.sourceCurrency] ?? new Decimal(0));
 
       if (money(input.amount).gt(availableInCurrency)) {
+        const reserveEntries = Object.entries(slices.reserves).filter(([, v]) => v.gt(0));
+        let hint = "";
+        if (isFirm && reserveEntries.length > 0) {
+          const reservesList = reserveEntries.map(([c, v]) => `${v.toString()} ${c}`).join(", ");
+          hint = ` Este sobre tiene ${slices.firm.toString()} ${bucket.currency} firmes pero contiene reservas: ${reservesList}. Para retirar de esas reservas, pasá sourceCurrency con la moneda correspondiente y el monto en esa divisa.`;
+        }
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: `No podés sacar más del saldo disponible (${availableInCurrency.toString()} ${input.sourceCurrency}).`,
+          message: `No podés sacar más del saldo disponible (${availableInCurrency.toString()} ${input.sourceCurrency}).${hint}`,
         });
       }
 
