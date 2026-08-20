@@ -217,13 +217,17 @@ export const toolDefinitions = [
   },
   {
     name: "withdraw_bucket_funds",
-    description: "Withdraw funds from a bucket for the current month and return them to 'Para asignar' unallocated funds.",
+    description: "Withdraw funds from a bucket for the current month and return them to 'Para asignar' unallocated funds. Supports withdrawing the firm bucket currency or any foreign currency reserve slice (e.g. withdrawing USD from an ARS bucket).",
     inputSchema: {
       type: "object",
       properties: {
         bucketId: { type: "string", description: "Bucket ID" },
         amount: { type: "string", description: "Amount to withdraw (positive number string)" },
-        sourceCurrency: { type: "string", enum: ["ARS", "USD"], description: "Currency to withdraw (defaults to bucket currency)" },
+        sourceCurrency: {
+          type: "string",
+          enum: ["ARS", "USD"],
+          description: "Currency to withdraw (ARS or USD). Defaults to bucket currency. IMPORTANT: If the bucket contains foreign currency reserve slices (e.g. USD reserves in an ARS bucket), you MUST explicitly pass sourceCurrency='USD' to withdraw the dollars back to 'Para asignar (USD)'.",
+        },
       },
       required: ["bucketId", "amount"],
     },

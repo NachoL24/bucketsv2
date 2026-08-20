@@ -115,6 +115,24 @@ describe("bucket.withdraw — guard bucket de pago", () => {
       api.bucket.withdraw({ bucketId: b.id, sourceCurrency: "ARS", amount: "70000" }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
+
+  it("permite retirar reserva en USD de un bucket en ARS", async () => {
+    const api = await authedCaller(userId);
+    const b = await api.bucket.create({ name: "Super Cross", currency: "ARS" });
+    // Fondeo en USD
+    await api.bucket.fund({ bucketId: b.id, sourceCurrency: "USD", amount: "100", indicativeRate: "1200" });
+    
+    // Retiramos 40 USD de la reserva
+    await api.bucket.withdraw({ bucketId: b.id, sourceCurrency: "USD", amount: "40" });
+    
+    // Debería quedar 60 USD (equivalente a 72000 ARS a rate 1200)
+    expect((await bucketAvailableFor(db, b.id, "1200")).toString()).toBe("72000");
+
+    // Rechaza retirar más de 60 USD
+    await expect(
+      api.bucket.withdraw({ bucketId: b.id, sourceCurrency: "USD", amount: "70" }),
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
 });
 
 describe("bucket.reassign", () => {
