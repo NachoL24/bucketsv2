@@ -24,6 +24,8 @@ export async function GET(request: Request) {
   const sessionId = crypto.randomUUID();
   const encoder = new TextEncoder();
 
+  let keepAliveInterval: ReturnType<typeof setInterval> | null = null;
+
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       await createSession(sessionId, auth.user.id, auth.user.email, controller, db);
@@ -32,13 +34,24 @@ export async function GET(request: Request) {
       const endpointUri = `/api/mcp/messages?sessionId=${sessionId}`;
       const payload = `event: endpoint\ndata: ${endpointUri}\n\n`;
       controller.enqueue(encoder.encode(payload));
+
+      // Keep connection alive every 15 seconds to prevent proxy/idle timeouts
+      keepAliveInterval = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode(": keepalive\n\n"));
+        } catch {
+          if (keepAliveInterval) clearInterval(keepAliveInterval);
+        }
+      }, 15000);
     },
     cancel() {
+      if (keepAliveInterval) clearInterval(keepAliveInterval);
       removeSession(sessionId);
     },
   });
 
   request.signal.addEventListener("abort", () => {
+    if (keepAliveInterval) clearInterval(keepAliveInterval);
     removeSession(sessionId);
   });
 
