@@ -44,6 +44,17 @@ describe("overview.get", () => {
     // Gastar de un sobre NO cambia "Para asignar": el gasto baja real y disponible
     // por igual (presupuesto por sobres).
     expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("7000");
+    expect(ov.reconciliation).toEqual([
+      {
+        currency: "ARS",
+        realBalance: "9500",
+        allocations: "3000",
+        effects: "-500",
+        toAssign: "7000",
+        unexplainedDifference: "0",
+        isReconciled: true,
+      },
+    ]);
     expect(ov.fxRateUsdArs).toBeNull();
   });
 
@@ -57,6 +68,8 @@ describe("overview.get", () => {
     const ov = await api.overview.get();
     expect(ov.toAssign.find((t) => t.currency === "USD")!.amount).toBe("1585");
     expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("0");
+    expect(ov.reconciliation.find((row) => row.currency === "USD")!.allocations).toBe("415");
+    expect(ov.reconciliation.find((row) => row.currency === "ARS")!.allocations).toBe("0");
     expect(ov.buckets.find((b) => b.id === comida.id)!.available).toBe("500075");
   });
 

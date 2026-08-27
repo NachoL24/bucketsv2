@@ -1,6 +1,6 @@
 import Decimal from "decimal.js";
 
-import { money, fxConvert } from "@/lib/money";
+import { money, fxConvert, roundMoney } from "@/lib/money";
 
 // Cálculo de balances DERIVADOS de los movimientos (§2.2). No se almacenan.
 // Para V1 (un solo usuario dogfooding) reducimos en TS; si se vuelve caro,
@@ -79,6 +79,52 @@ export function toAssignByCurrency(
       .filter((e) => e.currency === currency)
       .reduce((acc, e) => acc.plus(money(String(e.effect))), new Decimal(0));
     return { currency, amount: money(String(balance)).minus(assigned).minus(effect).toString() };
+  });
+}
+
+/**
+ * Reconciliación auditable por moneda. Las asignaciones y los efectos se
+ * conservan en su moneda de origen; no convierte ni compensa entre monedas.
+ *
+ * `reportedToAssign` es el valor publicado por el overview. La diferencia
+ * resultante verifica que no se haya perdido dinero entre el reducer y el DTO.
+ * No hay epsilon: solo se admite el redondeo monetario centralizado.
+ */
+export function reconcileByCurrency(
+  realByCurrency: Array<{ currency: string; balance: { toString(): string } | string | number }>,
+  sourcedAllocations: Array<{ sourceCurrency: string; allocated: { toString(): string } | string | number }>,
+  bucketEffects: Array<{ currency: string; effect: { toString(): string } | string | number }>,
+  reportedToAssign: Array<{ currency: string; amount: { toString(): string } | string | number }>,
+): Array<{
+  currency: string;
+  realBalance: string;
+  allocations: string;
+  effects: string;
+  toAssign: string;
+  unexplainedDifference: string;
+  isReconciled: boolean;
+}> {
+  return realByCurrency.map(({ currency, balance }) => {
+    const allocations = sourcedAllocations
+      .filter((allocation) => allocation.sourceCurrency === currency)
+      .reduce((acc, allocation) => acc.plus(money(String(allocation.allocated))), new Decimal(0));
+    const effects = bucketEffects
+      .filter((effect) => effect.currency === currency)
+      .reduce((acc, effect) => acc.plus(money(String(effect.effect))), new Decimal(0));
+    const realBalance = money(String(balance));
+    const toAssign = realBalance.minus(allocations).minus(effects);
+    const reported = reportedToAssign.find((row) => row.currency === currency);
+    const unexplainedDifference = roundMoney(toAssign.minus(reported ? money(String(reported.amount)) : new Decimal(0)));
+
+    return {
+      currency,
+      realBalance: realBalance.toString(),
+      allocations: allocations.toString(),
+      effects: effects.toString(),
+      toAssign: toAssign.toString(),
+      unexplainedDifference: unexplainedDifference.toString(),
+      isReconciled: unexplainedDifference.isZero(),
+    };
   });
 }
 
@@ -284,4 +330,3 @@ export function bucketEffectsByCurrency(
   }
   return out;
 }
-

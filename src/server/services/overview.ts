@@ -7,6 +7,7 @@ import {
   bucketSliceEffects,
   bucketAvailableFromSlices,
   bucketEffectsByCurrency,
+  reconcileByCurrency,
   toAssignByCurrency,
   toLeg,
   LEG_SELECT,
@@ -117,6 +118,18 @@ export async function getOverview(db: PrismaClient, userId: string) {
   }));
 
   const toAssignDtos = toAssignByCurrency(realByCurrency, sourcedAllocations, bucketEffects);
+  const reconciliation = reconcileByCurrency(
+    realByCurrency,
+    sourcedAllocations,
+    bucketEffects,
+    toAssignDtos,
+  );
 
-  return { accounts: accountDtos, buckets: bucketDtos, toAssign: toAssignDtos, fxRateUsdArs: fxRef };
+  return {
+    accounts: accountDtos,
+    buckets: bucketDtos,
+    toAssign: toAssignDtos,
+    reconciliation,
+    fxRateUsdArs: fxRef,
+  };
 }

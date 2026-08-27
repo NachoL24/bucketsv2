@@ -3,6 +3,7 @@ import Decimal from "decimal.js";
 
 import {
   accountBalance,
+  reconcileByCurrency,
   toAssignByCurrency,
   bucketSliceEffects,
   bucketAvailableFromSlices,
@@ -11,6 +12,58 @@ import {
   type PeriodRow,
   type BucketSlices,
 } from "./balances";
+
+describe("reconcileByCurrency", () => {
+  it("deriva Para asignar como saldo real menos asignaciones y efectos", () => {
+    const result = reconcileByCurrency(
+      [{ currency: "ARS", balance: "1000" }, { currency: "USD", balance: "200" }],
+      [{ sourceCurrency: "ARS", allocated: "300" }, { sourceCurrency: "USD", allocated: "40" }],
+      [{ currency: "ARS", effect: "-20" }, { currency: "USD", effect: "-10" }],
+      [{ currency: "ARS", amount: "720" }, { currency: "USD", amount: "170" }],
+    );
+
+    expect(result).toEqual([
+      { currency: "ARS", realBalance: "1000", allocations: "300", effects: "-20", toAssign: "720", unexplainedDifference: "0", isReconciled: true },
+      { currency: "USD", realBalance: "200", allocations: "40", effects: "-10", toAssign: "170", unexplainedDifference: "0", isReconciled: true },
+    ]);
+  });
+
+  it("mantiene las reservas ARS y USD en su moneda de origen", () => {
+    const result = reconcileByCurrency(
+      [{ currency: "ARS", balance: "0" }, { currency: "USD", balance: "2000" }],
+      [{ sourceCurrency: "USD", allocated: "415" }],
+      [],
+      [{ currency: "ARS", amount: "0" }, { currency: "USD", amount: "1585" }],
+    );
+
+    expect(result.find((row) => row.currency === "ARS")!.allocations).toBe("0");
+    expect(result.find((row) => row.currency === "USD")!.allocations).toBe("415");
+  });
+
+  it("reporta cualquier diferencia no explicada, sin tolerancia arbitraria", () => {
+    const [result] = reconcileByCurrency(
+      [{ currency: "ARS", balance: "1000" }],
+      [{ sourceCurrency: "ARS", allocated: "300" }],
+      [],
+      [{ currency: "ARS", amount: "699.9999" }],
+    );
+
+    expect(result.unexplainedDifference).toBe("0.0001");
+    expect(result.isReconciled).toBe(false);
+  });
+
+  it("solo admite como cero el redondeo monetario centralizado", () => {
+    const [result] = reconcileByCurrency(
+      [{ currency: "ARS", balance: "1000" }],
+      [{ sourceCurrency: "ARS", allocated: "300" }],
+      [],
+      [{ currency: "ARS", amount: "699.99996" }],
+    );
+
+    expect(result.unexplainedDifference).toBe("0");
+    expect(result.isReconciled).toBe(true);
+  });
+});
 
 describe("toAssignByCurrency", () => {
   it("una reserva USD descuenta del pozo USD, no del ARS", () => {
