@@ -11,14 +11,12 @@ export default async function DashboardLayout({
   children: React.ReactNode;
 }) {
   const session = await auth();
-  if (!session) {
-    redirect("/login");
-  }
+  if (!session) redirect("/login");
   return (
-    <div className="flex min-h-full flex-1 flex-col">
+    <div className="min-h-full bg-muted/20">
       <DashboardNav />
-      <main className="mx-auto w-full max-w-3xl flex-1 p-4 sm:p-6">
-        {children}
+      <main className="min-h-full px-4 py-6 sm:px-6 md:ml-64 md:px-8 md:py-8 lg:px-10">
+        <div className="mx-auto w-full max-w-7xl">{children}</div>
       </main>
       <Toaster />
     </div>
