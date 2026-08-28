@@ -211,8 +211,8 @@ export default function CuentasPage() {
         {accounts.map((a) => {
           const isCard = a.type === "credit_card";
           return (
-            <Card key={a.id} className="glass-panel">
-              <CardContent className="grid gap-4 p-5 sm:flex sm:items-center sm:justify-between">
+            <Card key={a.id} className="glass-panel rounded-2xl">
+              <CardContent className="grid gap-3 p-4 sm:flex sm:items-center sm:justify-between">
                 <Link href={`/accounts/${a.id}`} className="min-w-0 hover:underline">
                   <p className="font-medium">{a.name}</p>
                   <p className="text-sm text-muted-foreground">
@@ -228,12 +228,12 @@ export default function CuentasPage() {
                       <p className="text-xs text-muted-foreground">deuda</p>
                     )}
                   </div>
-                  <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                  <div className="flex flex-wrap justify-end gap-2">
                   {!isCard && (
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="w-full sm:w-auto"
+                      className="w-auto"
                       onClick={() => {
                         setAdjustFor({ id: a.id, name: a.name });
                         setTarget("");
@@ -245,7 +245,7 @@ export default function CuentasPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="w-full sm:w-auto"
+                    className="w-auto"
                     onClick={() => {
                       setEditId(a.id);
                       setEditName(a.name);
@@ -256,7 +256,7 @@ export default function CuentasPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="w-full sm:w-auto text-muted-foreground"
+                    className="w-auto text-muted-foreground"
                     disabled={archive.isPending}
                     onClick={() => archive.mutate({ id: a.id })}
                   >
