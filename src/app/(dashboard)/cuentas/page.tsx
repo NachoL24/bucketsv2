@@ -212,15 +212,15 @@ export default function CuentasPage() {
           const isCard = a.type === "credit_card";
           return (
             <Card key={a.id} className="glass-panel rounded-2xl">
-              <CardContent className="grid gap-3 p-4 sm:flex sm:items-center sm:justify-between">
+              <CardContent className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3 p-4 sm:flex sm:items-center sm:justify-between">
                 <Link href={`/accounts/${a.id}`} className="min-w-0 hover:underline">
                   <p className="font-medium">{a.name}</p>
                   <p className="text-sm text-muted-foreground">
                     {ACCOUNT_TYPE_LABELS[a.type]} · {a.currency}
                   </p>
                 </Link>
-                <div className="grid gap-3 sm:flex sm:items-center sm:gap-4">
-                  <div className="flex items-baseline justify-between gap-4 sm:block sm:text-right">
+                <div className="flex min-w-0 flex-col items-end gap-3 sm:flex-row sm:items-center sm:gap-4">
+                  <div className="text-right">
                     <p className="font-medium tabular-nums">
                       {formatCurrency(a.balance, a.currency)}
                     </p>
@@ -228,7 +228,7 @@ export default function CuentasPage() {
                       <p className="text-xs text-muted-foreground">deuda</p>
                     )}
                   </div>
-                  <div className="flex flex-wrap justify-end gap-2">
+                  <div className="col-span-2 flex flex-wrap justify-end gap-2 sm:col-span-1">
                   {!isCard && (
                     <Button
                       variant="ghost"
@@ -253,14 +253,8 @@ export default function CuentasPage() {
                   >
                     Editar
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="w-auto text-muted-foreground"
-                    disabled={archive.isPending}
-                    onClick={() => archive.mutate({ id: a.id })}
-                  >
-                    Archivar
+                  <Button variant="ghost" size="sm" className="w-auto text-muted-foreground" disabled={archive.isPending} onClick={() => archive.mutate({ id: a.id })}>
+                    <span className="sm:hidden">Más</span><span className="hidden sm:inline">Archivar</span>
                   </Button>
                   </div>
                 </div>
