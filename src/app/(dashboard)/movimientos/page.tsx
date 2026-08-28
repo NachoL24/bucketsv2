@@ -379,10 +379,10 @@ export default function MovimientosPage() {
           const amt = m.amountTo ?? m.amountFrom;
           const cur = m.currencyTo ?? m.currencyFrom;
           return (
-            <Card key={m.id}>
-              <CardContent className="flex items-center justify-between py-3">
-                <div>
-                  <p className="text-sm font-medium">
+            <Card key={m.id} className="glass-panel">
+              <CardContent className="grid gap-3 p-4 sm:flex sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="break-words text-sm font-medium">
                     {MOVEMENT_LABELS[m.type] ?? m.type}
                     {m.description ? ` · ${m.description}` : ""}
                   </p>
@@ -390,7 +390,7 @@ export default function MovimientosPage() {
                     {new Date(m.occurredAt).toLocaleDateString("es-AR")}
                   </p>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center justify-between gap-3 sm:justify-end">
                   {amt && cur && (
                     <p className="text-sm tabular-nums">{formatCurrency(amt, cur)}</p>
                   )}
