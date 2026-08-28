@@ -47,7 +47,7 @@ const MOVEMENT_LABELS: Record<string, string> = {
 };
 
 const selectClass =
-  "rounded-lg border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+  "h-11 rounded-xl border border-input bg-background/40 px-3 text-sm outline-none transition focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
 export default function MovimientosPage() {
   const utils = api.useUtils();
@@ -249,34 +249,38 @@ export default function MovimientosPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold">Movimientos</h1>
+      <div>
+        <p className="text-sm font-medium text-primary">Registro financiero</p>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight">Movimientos</h1>
+      </div>
 
       {accounts.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           Creá al menos una cuenta antes de cargar movimientos.
         </p>
       ) : (
-        <Card>
-          <CardContent className="py-5">
-            <form onSubmit={onSubmit} className="flex flex-col gap-4">
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="mtype">Tipo</Label>
-                <select
-                  id="mtype"
-                  className={selectClass}
-                  value={type}
-                  onChange={(e) => setType(e.target.value as MovementType)}
-                >
+        <Card className="glass-panel">
+          <CardContent className="p-4 sm:p-6">
+            <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
+              <div className="order-first flex flex-col gap-2 sm:col-span-2">
+                <Label htmlFor="amount" className="text-sm text-muted-foreground">Monto</Label>
+                <div className="relative">
+                  <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-semibold text-primary">$</span>
+                  <Input id="amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" required className="h-16 rounded-2xl pl-10 text-3xl font-semibold tracking-tight tabular-nums" />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2 sm:col-span-2">
+                <Label className="text-sm text-muted-foreground">Tipo de movimiento</Label>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="group" aria-label="Tipo de movimiento">
                   {SELECTABLE_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {SELECTABLE_TYPE_LABELS[t]}
-                    </option>
+                    <button key={t} type="button" onClick={() => setType(t)} className={`min-h-11 rounded-xl border px-3 text-sm font-medium transition ${type === t ? "border-primary/60 bg-primary/15 text-primary shadow-sm" : "border-input bg-background/30 text-muted-foreground hover:bg-muted"}`} aria-pressed={type === t}>{SELECTABLE_TYPE_LABELS[t]}</button>
                   ))}
-                </select>
+                </div>
               </div>
 
               <div className="flex flex-col gap-2">
-                <Label htmlFor="fecha">Fecha</Label>
+                <Label htmlFor="fecha" className="text-sm text-muted-foreground">Fecha</Label>
                 <Input
                   id="fecha"
                   type="date"
@@ -311,18 +315,6 @@ export default function MovimientosPage() {
                   spendAccount?.type !== "credit_card",
                 )}
 
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="amount">Monto</Label>
-                <Input
-                  id="amount"
-                  inputMode="decimal"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  placeholder="0"
-                  required
-                />
-              </div>
-
               {/* Mi parte — solo para gastos, siempre opcional */}
               {type === "expense" && (
                 <div className="flex flex-col gap-2">
@@ -352,8 +344,8 @@ export default function MovimientosPage() {
                 </div>
               )}
 
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="desc">Descripción (opcional)</Label>
+              <div className="flex flex-col gap-2 sm:col-span-2">
+                <Label htmlFor="desc" className="text-sm text-muted-foreground">Descripción (opcional)</Label>
                 <Input
                   id="desc"
                   value={description}
@@ -362,7 +354,7 @@ export default function MovimientosPage() {
                 />
               </div>
 
-              <Button type="submit" disabled={create.isPending} className="self-start">
+              <Button type="submit" disabled={create.isPending} className="h-11 w-full rounded-xl sm:col-span-2 sm:w-fit">
                 {create.isPending ? "Cargando..." : "Cargar movimiento"}
               </Button>
             </form>
