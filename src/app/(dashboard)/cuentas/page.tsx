@@ -212,23 +212,23 @@ export default function CuentasPage() {
           const isCard = a.type === "credit_card";
           return (
             <Card key={a.id} className="glass-panel rounded-2xl">
-              <CardContent className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3 p-4 sm:flex sm:items-center sm:justify-between">
+              <CardContent className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 p-4 pb-3 sm:flex sm:items-center sm:justify-between">
                 <Link href={`/accounts/${a.id}`} className="min-w-0 hover:underline">
-                  <p className="font-medium">{a.name}</p>
-                  <p className="text-sm text-muted-foreground">
+                  <p className="text-lg font-semibold leading-tight tracking-tight">{a.name}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
                     {ACCOUNT_TYPE_LABELS[a.type]} · {a.currency}
                   </p>
                 </Link>
-                <div className="flex min-w-0 flex-col items-end gap-3 sm:flex-row sm:items-center sm:gap-4">
+                <div className="contents sm:flex sm:min-w-0 sm:items-center sm:gap-4">
                   <div className="text-right">
-                    <p className="font-medium tabular-nums">
+                    <p className="text-xl font-bold leading-tight tracking-tight tabular-nums">
                       {formatCurrency(a.balance, a.currency)}
                     </p>
                     {isCard && (
                       <p className="text-xs text-muted-foreground">deuda</p>
                     )}
                   </div>
-                  <div className="col-span-2 flex flex-wrap justify-end gap-2 sm:col-span-1">
+                  <div className="col-span-2 flex flex-wrap justify-end gap-2 pt-1 sm:col-span-1 sm:pt-0">
                   {!isCard && (
                     <Button
                       variant="ghost"
