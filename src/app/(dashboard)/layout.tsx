@@ -13,9 +13,9 @@ export default async function DashboardLayout({
   const session = await auth();
   if (!session) redirect("/login");
   return (
-    <div className="min-h-full bg-muted/20">
+    <div className="ambient-glow min-h-full bg-background">
       <DashboardNav />
-      <main className="min-h-full px-4 py-6 sm:px-6 md:ml-64 md:px-8 md:py-8 lg:px-10">
+      <main className="min-h-full px-4 pb-24 pt-6 sm:px-6 md:ml-64 md:px-8 md:py-8 lg:px-10">
         <div className="mx-auto w-full max-w-7xl">{children}</div>
       </main>
       <Toaster />

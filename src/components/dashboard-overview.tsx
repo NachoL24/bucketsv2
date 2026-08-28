@@ -18,6 +18,20 @@ function SignedAmount({ value, currency, positive = false }: { value: string; cu
   );
 }
 
+function BucketDistributionChart({ buckets }: { buckets: Array<{ id: string; name: string; available: string; currency: string }> }) {
+  const visible = buckets.filter((b) => Number(b.available) > 0).slice(0, 6);
+  const max = Math.max(...visible.map((b) => Number(b.available)), 1);
+  if (visible.length === 0) return null;
+  return (
+    <Card className="glass-panel">
+      <CardHeader><CardTitle className="text-base">Distribución de fondos</CardTitle><p className="text-xs text-muted-foreground">Dónde está asignado tu dinero disponible</p></CardHeader>
+      <CardContent className="space-y-4">
+        {visible.map((bucket, index) => <div key={bucket.id} className="space-y-1.5"><div className="flex justify-between gap-3 text-xs"><span className="truncate text-muted-foreground">{bucket.name}</span><span className="font-medium tabular-nums">{formatCurrency(bucket.available, bucket.currency)}</span></div><div className="h-2 rounded-full bg-muted"><div className="h-full rounded-full bg-gradient-to-r from-primary to-fuchsia-400" style={{ width: `${Math.max(6, Number(bucket.available) / max * 100)}%`, opacity: 1 - index * 0.08 }} /></div></div>)}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function DashboardOverview({ greeting }: { greeting: string }) {
   const overview = api.overview.get.useQuery();
   const movements = api.movement.list.useQuery();
@@ -53,12 +67,12 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm font-medium text-primary">Resumen financiero</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">{greeting ? `Hola, ${greeting}` : "Tu dinero, claro"}</h1>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{greeting ? `Hola, ${greeting}` : "Tu dinero, claro"}</h1>
           <p className="mt-2 text-sm text-muted-foreground">Todo lo importante de tus cuentas y buckets en un solo lugar.</p>
         </div>
-        <div className="flex gap-2">
-          <Link href="/movimientos" className="rounded-lg border px-3 py-2 text-sm font-medium transition hover:bg-muted">Ver movimientos</Link>
-          <Link href="/buckets" className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90">Asignar fondos</Link>
+        <div className="grid grid-cols-2 gap-2 sm:flex">
+          <Link href="/movimientos" className="rounded-lg border px-3 py-2 text-center text-sm font-medium transition hover:bg-muted">Movimientos</Link>
+          <Link href="/buckets" className="rounded-lg bg-primary px-3 py-2 text-center text-sm font-medium text-primary-foreground transition hover:opacity-90">Asignar fondos</Link>
         </div>
       </header>
 
@@ -68,12 +82,12 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
         {totals.map((t) => {
           const negative = Number(t.toAssign) < 0;
           return (
-            <Card key={t.currency} className="overflow-hidden border-0 bg-gradient-to-br from-card to-muted/40 shadow-sm">
+            <Card key={t.currency} className="glass-panel overflow-hidden border-0 bg-gradient-to-br from-card to-muted/40 shadow-sm">
               <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
                 <div><CardTitle className="text-sm font-medium text-muted-foreground">Dinero real · {t.currency}</CardTitle><p className="mt-1 text-3xl font-semibold tracking-tight">{formatCurrency(t.real, t.currency)}</p></div>
                 <div className="rounded-xl bg-primary/10 p-2.5 text-primary"><WalletCards className="size-5" /></div>
               </CardHeader>
-              <CardContent className="grid grid-cols-2 gap-4 border-t pt-4">
+              <CardContent className="grid grid-cols-1 gap-3 border-t pt-4 min-[420px]:grid-cols-2">
                 <div><p className="text-xs text-muted-foreground">Para asignar</p><p className={`mt-1 text-lg font-semibold ${negative ? "text-destructive" : "text-emerald-600 dark:text-emerald-400"}`}>{formatCurrency(t.toAssign, t.currency)}</p></div>
                 <div><p className="text-xs text-muted-foreground">Deuda de tarjetas</p><p className="mt-1 text-lg font-semibold">{formatCurrency(t.debt, t.currency)}</p></div>
               </CardContent>
@@ -91,8 +105,9 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
         </section>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-[1.35fr_1fr]">
-        <Card><CardHeader><CardTitle className="flex items-center gap-2 text-base"><PiggyBank className="size-4 text-primary" /> Salud de tus buckets</CardTitle></CardHeader><CardContent className="space-y-3">
+      <div className="grid gap-6 xl:grid-cols-[1fr_1.35fr]">
+        <BucketDistributionChart buckets={activeBuckets} />
+        <Card className="glass-panel"><CardHeader><CardTitle className="flex items-center gap-2 text-base"><PiggyBank className="size-4 text-primary" /> Salud de tus buckets</CardTitle></CardHeader><CardContent className="space-y-3">
           {activeBuckets.length === 0 && <p className="text-sm text-muted-foreground">Todavía no tenés buckets.</p>}
           {activeBuckets.slice(0, 8).map((b) => {
             const target = b.monthlyTarget ?? b.goalTarget;
@@ -103,20 +118,20 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
           {activeBuckets.length > 8 && <Link href="/buckets" className="block pt-1 text-sm font-medium text-primary hover:underline">Ver todos los buckets →</Link>}
         </CardContent></Card>
 
-        <Card><CardHeader><CardTitle className="flex items-center gap-2 text-base"><CreditCard className="size-4 text-primary" /> Tarjetas</CardTitle></CardHeader><CardContent className="space-y-3">
+        <Card className="glass-panel"><CardHeader><CardTitle className="flex items-center gap-2 text-base"><CreditCard className="size-4 text-primary" /> Tarjetas</CardTitle></CardHeader><CardContent className="space-y-3">
           {cards.length === 0 && <p className="text-sm text-muted-foreground">No hay tarjetas cargadas.</p>}
           {cards.map((card) => { const payment = buckets.find((b) => b.id === card.paymentBucketId); return <Link key={card.id} href={`/accounts/${card.id}`} className="flex items-center justify-between rounded-lg border p-3 transition hover:bg-muted/50"><div><p className="font-medium">{card.name}</p><p className="text-xs text-muted-foreground">{payment ? `Reserva: ${formatCurrency(payment.available, payment.currency)}` : "Sin bucket de pago"}</p></div><p className="font-semibold tabular-nums">{formatCurrency(card.balance, card.currency)}</p></Link>; })}
         </CardContent></Card>
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1.35fr_1fr]">
-        <Card><CardHeader><CardTitle className="flex items-center gap-2 text-base"><ArrowDownLeft className="size-4 text-primary" /> Actividad reciente</CardTitle></CardHeader><CardContent className="space-y-1">
+        <Card className="glass-panel"><CardHeader><CardTitle className="flex items-center gap-2 text-base"><ArrowDownLeft className="size-4 text-primary" /> Actividad reciente</CardTitle></CardHeader><CardContent className="space-y-1">
           {movements.isLoading && <p className="text-sm text-muted-foreground">Cargando movimientos...</p>}
           {!movements.isLoading && (movements.data ?? []).slice(0, 6).map((m) => { const incoming = m.type === "income"; const currency = m.currencyTo ?? m.currencyFrom ?? "ARS"; const amount = m.amountTo ?? m.amountFrom ?? "0"; return <div key={m.id} className="flex items-center gap-3 rounded-lg px-2 py-2.5"><div className={`rounded-full p-2 ${incoming ? "bg-emerald-500/10 text-emerald-600" : "bg-muted text-muted-foreground"}`}>{incoming ? <ArrowDownLeft className="size-4" /> : <ArrowUpRight className="size-4" />}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{m.description || MOVEMENT_TYPE_LABELS[m.type] || "Movimiento"}</p><p className="text-xs text-muted-foreground">{new Date(m.occurredAt).toLocaleDateString("es-AR")} · {MOVEMENT_TYPE_LABELS[m.type] || m.type}</p></div><SignedAmount value={amount} currency={currency} positive={incoming} /></div>; })}
           {!movements.isLoading && (movements.data ?? []).length === 0 && <p className="text-sm text-muted-foreground">Todavía no hay movimientos.</p>}
         </CardContent></Card>
 
-        <Card><CardHeader><CardTitle className="flex items-center gap-2 text-base"><Landmark className="size-4 text-primary" /> Reconciliación</CardTitle></CardHeader><CardContent className="space-y-4">
+        <Card className="glass-panel"><CardHeader><CardTitle className="flex items-center gap-2 text-base"><Landmark className="size-4 text-primary" /> Reconciliación</CardTitle></CardHeader><CardContent className="space-y-4">
           {totals.map((t) => { const row = t.reconciliation; return <div key={t.currency} className="space-y-2"><div className="flex items-center justify-between"><span className="text-sm font-medium">{t.currency}</span><span className={row?.isReconciled ? "text-xs font-medium text-emerald-600 dark:text-emerald-400" : "text-xs font-medium text-destructive"}>{row?.isReconciled ? "✓ Todo cierra" : "⚠ Revisar"}</span></div><div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground"><span>Saldo real</span><span className="text-right tabular-nums">{formatCurrency(row?.realBalance ?? t.real, t.currency)}</span><span>Asignado</span><span className="text-right tabular-nums">{formatCurrency(row?.allocations ?? "0", t.currency)}</span><span>Para asignar</span><span className="text-right font-medium text-foreground tabular-nums">{formatCurrency(row?.toAssign ?? t.toAssign, t.currency)}</span><span>Diferencia</span><span className={`text-right font-medium tabular-nums ${row?.isReconciled ? "text-emerald-600" : "text-destructive"}`}>{formatCurrency(row?.unexplainedDifference ?? "0", t.currency)}</span></div></div>; })}
         </CardContent></Card>
       </div>
