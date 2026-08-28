@@ -211,16 +211,16 @@ export default function CuentasPage() {
         {accounts.map((a) => {
           const isCard = a.type === "credit_card";
           return (
-            <Card key={a.id}>
-              <CardContent className="flex items-center justify-between py-4">
-                <Link href={`/accounts/${a.id}`} className="hover:underline">
+            <Card key={a.id} className="glass-panel">
+              <CardContent className="grid gap-4 p-5 sm:flex sm:items-center sm:justify-between">
+                <Link href={`/accounts/${a.id}`} className="min-w-0 hover:underline">
                   <p className="font-medium">{a.name}</p>
                   <p className="text-sm text-muted-foreground">
                     {ACCOUNT_TYPE_LABELS[a.type]} · {a.currency}
                   </p>
                 </Link>
-                <div className="flex items-center gap-4">
-                  <div className="text-right">
+                <div className="grid gap-3 sm:flex sm:items-center sm:gap-4">
+                  <div className="flex items-baseline justify-between gap-4 sm:block sm:text-right">
                     <p className="font-medium tabular-nums">
                       {formatCurrency(a.balance, a.currency)}
                     </p>
@@ -228,10 +228,12 @@ export default function CuentasPage() {
                       <p className="text-xs text-muted-foreground">deuda</p>
                     )}
                   </div>
+                  <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
                   {!isCard && (
                     <Button
                       variant="ghost"
                       size="sm"
+                      className="w-full sm:w-auto"
                       onClick={() => {
                         setAdjustFor({ id: a.id, name: a.name });
                         setTarget("");
@@ -243,6 +245,7 @@ export default function CuentasPage() {
                   <Button
                     variant="outline"
                     size="sm"
+                    className="w-full sm:w-auto"
                     onClick={() => {
                       setEditId(a.id);
                       setEditName(a.name);
@@ -253,11 +256,13 @@ export default function CuentasPage() {
                   <Button
                     variant="ghost"
                     size="sm"
+                    className="w-full sm:w-auto text-muted-foreground"
                     disabled={archive.isPending}
                     onClick={() => archive.mutate({ id: a.id })}
                   >
                     Archivar
                   </Button>
+                  </div>
                 </div>
               </CardContent>
             </Card>
