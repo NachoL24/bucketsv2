@@ -370,4 +370,26 @@ describe("account.getReconciliation", () => {
 
     await expect(api.account.getReconciliation({ id: card.id })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
+
+  it("guarda saldo observado y marca resolved cuando coincide", async () => {
+    const api = await authedCaller(userId);
+    const acc = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS", initialBalance: "10000" });
+
+    const snapshot = await api.account.reconcile({ id: acc.id, observedBalance: "10000", notes: "Cierre bancario" });
+
+    expect(snapshot.status).toBe("resolved");
+    expect(snapshot.difference.toString()).toBe("0");
+    expect((await api.account.getReconciliation({ id: acc.id })).latestBankSnapshot?.status).toBe("resolved");
+  });
+
+  it("guarda diferencia abierta sin alterar el saldo calculado", async () => {
+    const api = await authedCaller(userId);
+    const acc = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS", initialBalance: "10000" });
+
+    const snapshot = await api.account.reconcile({ id: acc.id, observedBalance: "12500" });
+
+    expect(snapshot.status).toBe("open");
+    expect(snapshot.difference.toString()).toBe("2500");
+    expect((await api.account.detail({ id: acc.id })).balance).toBe("10000");
+  });
 });

@@ -51,6 +51,11 @@ enum ReminderStatus {
   skipped
 }
 
+enum ReconciliationStatus {
+  open
+  resolved
+}
+
 model User {
   id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email            String           @unique
@@ -71,6 +76,7 @@ model User {
   movements      Movement[]
   recurrentRules RecurrentRule[]
   reminders      Reminder[]
+  reconciliationSnapshots AccountReconciliation[]
   apiKeys        ApiKey[]
 
   @@map("users")
@@ -99,9 +105,35 @@ model Account {
   movementsFrom  Movement[]      @relation("MovementAccountFrom")
   movementsTo    Movement[]      @relation("MovementAccountTo")
   recurrentRules RecurrentRule[]
+  reconciliationSnapshots AccountReconciliation[]
 
   @@index([userId], map: "accounts_user_idx")
   @@map("accounts")
+}
+
+// Snapshot auditable de una conciliación contra el saldo observado en el banco.
+// El saldo de Account sigue siendo derivado de Movement; este registro nunca lo
+// sobrescribe. Una corrección se registra como movement adjustment.
+model AccountReconciliation {
+  id                   String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId               String               @map("user_id") @db.Uuid
+  accountId            String               @map("account_id") @db.Uuid
+  observedBalance      Decimal              @map("observed_balance") @db.Decimal(18, 4)
+  computedBalance      Decimal              @map("computed_balance") @db.Decimal(18, 4)
+  difference           Decimal              @db.Decimal(18, 4)
+  status               ReconciliationStatus @default(open)
+  resolutionMovementId String?              @map("resolution_movement_id") @db.Uuid
+  notes                String?
+  observedAt           DateTime              @map("observed_at") @db.Timestamptz
+  resolvedAt           DateTime?             @map("resolved_at") @db.Timestamptz
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([userId, status], map: "account_reconciliations_user_status_idx")
+  @@index([accountId, observedAt(sort: Desc)], map: "account_reconciliations_account_observed_idx")
+  @@map("account_reconciliations")
 }
 
 // Un bucket = un sobre que fondeás (presupuesto por sobres). Atributos opcionales:
@@ -185,6 +217,14 @@ model Movement {
 
   recurrentRuleId String? @map("recurrent_rule_id") @db.Uuid
   reminderId      String? @unique @map("reminder_id") @db.Uuid
+
+  // Gasto compartido (shared expense). Null en movimientos ordinarios.
+  // sharedWith: etiqueta libre de con quién se comparte el gasto.
+  // aRecuperar: total − userShare, en la moneda de la cuenta (amountFrom/amountTo).
+  //   → bucketDelta solo carga la parte del usuario (bucketAmount); aRecuperar
+  //     expone el remanente de forma auditable sin alterar el balance real.
+  sharedWith  String?  @map("shared_with")
+  aRecuperar  Decimal? @map("a_recuperar") @db.Decimal(18, 4)
 
   source    String   @default("web")
   notes     String?

@@ -31,6 +31,8 @@ export type CreateMovementInput =
       bucketAmount?: string;
       /** Cotización ARS por USD si el gasto cruza moneda y la reserva no alcanza. */
       rate?: string;
+      /** Etiqueta libre para un gasto compartido. */
+      sharedWith?: string;
       occurredAt?: string;
       description?: string;
     }
@@ -68,6 +70,8 @@ export type CreateMovementInput =
       bucketAmount?: string;
       /** Cotización ARS por USD (flujo cross-moneda o fallback si no hay en el user). */
       rate?: string;
+      /** Etiqueta libre para un gasto compartido. */
+      sharedWith?: string;
       occurredAt?: string;
       description?: string;
     }
@@ -198,13 +202,24 @@ export async function createMovement(
 
     case "expense": {
       const acc = await loadAccount(db, userId, input.accountFromId);
+      const total = money(input.amountFrom);
+      if (input.sharedWith !== undefined && !input.bucketId) {
+        badRequest("Un gasto compartido necesita un bucket para registrar tu parte.");
+      }
+      if (input.sharedWith !== undefined && input.bucketAmount === undefined) {
+        badRequest("Un gasto compartido necesita indicar tu parte.");
+      }
       let bucketFields: Partial<Prisma.MovementUncheckedCreateInput> = {};
+      let sharedFields: Partial<Prisma.MovementUncheckedCreateInput> = {};
       if (input.bucketId) {
         const bucket = await loadBucket(db, userId, input.bucketId);
         await assertNotPaymentBucket(db, userId, bucket.id);
         const myShare = money(input.bucketAmount ?? input.amountFrom);
-        if (myShare.gt(money(input.amountFrom))) {
+        if (myShare.gt(total)) {
           badRequest("Mi parte no puede superar el total del gasto.");
+        }
+        if (input.sharedWith !== undefined && myShare.gte(total)) {
+          badRequest("Un gasto compartido debe tener un importe a recuperar mayor a cero.");
         }
         // Cotización: la del input (gasto cross) o la de referencia del usuario (flujo directo).
         // Solo carga el user si input.rate no vino (lazy load, igual que credit_expense).
@@ -232,6 +247,12 @@ export async function createMovement(
           bucketId: bucket.id,
           ...planToSliceFields(plan),
         };
+        if (input.sharedWith !== undefined) {
+          sharedFields = {
+            sharedWith: input.sharedWith.trim(),
+            aRecuperar: total.minus(myShare).toString(),
+          };
+        }
       }
       return db.movement.create({
         data: {
@@ -241,6 +262,7 @@ export async function createMovement(
           amountFrom: input.amountFrom,
           currencyFrom: acc.currency,
           ...bucketFields,
+          ...sharedFields,
         },
       });
     }
@@ -333,8 +355,14 @@ export async function createMovement(
       await assertNotPaymentBucket(db, userId, category.id);
 
       const myShare = money(input.bucketAmount ?? input.amountTo);
+      if (input.sharedWith !== undefined && input.bucketAmount === undefined) {
+        badRequest("Un gasto compartido necesita indicar tu parte.");
+      }
       if (myShare.gt(money(input.amountTo))) {
         badRequest("Mi parte no puede superar el total del gasto.");
+      }
+      if (input.sharedWith !== undefined && myShare.gte(money(input.amountTo))) {
+        badRequest("Un gasto compartido debe tener un importe a recuperar mayor a cero.");
       }
 
       // Cotización: la del input (gasto cross) o la de referencia del usuario (flujo 2).
@@ -371,6 +399,12 @@ export async function createMovement(
           bucketId: category.id,
           bucketToId: card.paymentBucketId,
           ...planToSliceFields(plan, arsPerUsd),
+          ...(input.sharedWith !== undefined
+            ? {
+                sharedWith: input.sharedWith.trim(),
+                aRecuperar: money(input.amountTo).minus(myShare).toString(),
+              }
+            : {}),
         },
       });
     }
