@@ -330,3 +330,90 @@ export function bucketEffectsByCurrency(
   }
   return out;
 }
+
+export interface AccountForNetWorth {
+  type: string;
+  currency: string;
+  balance: { toString(): string } | string | number;
+}
+
+export interface NetWorthCurrencyRow {
+  currency: string;
+  amount: string;
+}
+
+export interface NetWorthResult {
+  assetsByCurrency: NetWorthCurrencyRow[];
+  cardDebtByCurrency: NetWorthCurrencyRow[];
+  netWorthByCurrency: NetWorthCurrencyRow[];
+  netWorthArs: string | null;
+  netWorthUsd: string | null;
+}
+
+const SUPPORTED_CURRENCIES = ["ARS", "USD"] as const;
+
+/**
+ * Calcula el patrimonio neto segregado por moneda (activos no tarjeta y deuda de tarjetas)
+ * y los equivalentes totales convertidos a ARS y USD con la cotización de referencia.
+ */
+export function calculateNetWorth(
+  accounts: AccountForNetWorth[],
+  fxRateUsdArs: { toString(): string } | string | number | null | undefined,
+): NetWorthResult {
+  const assetsByCurrency: NetWorthCurrencyRow[] = [];
+  const cardDebtByCurrency: NetWorthCurrencyRow[] = [];
+  const netWorthByCurrency: NetWorthCurrencyRow[] = [];
+
+  const netByCcy: Record<string, Decimal> = {};
+
+  for (const ccy of SUPPORTED_CURRENCIES) {
+    const assets = accounts
+      .filter((a) => a.type !== "credit_card" && a.currency === ccy)
+      .reduce((acc, a) => acc.plus(money(String(a.balance))), new Decimal(0));
+
+    const cardDebt = accounts
+      .filter((a) => a.type === "credit_card" && a.currency === ccy)
+      .reduce((acc, a) => acc.plus(money(String(a.balance))), new Decimal(0));
+
+    const net = assets.minus(cardDebt);
+    netByCcy[ccy] = net;
+
+    assetsByCurrency.push({
+      currency: ccy,
+      amount: roundMoney(assets).toString(),
+    });
+    cardDebtByCurrency.push({
+      currency: ccy,
+      amount: roundMoney(cardDebt).toString(),
+    });
+    netWorthByCurrency.push({
+      currency: ccy,
+      amount: roundMoney(net).toString(),
+    });
+  }
+
+  let netWorthArs: string | null = null;
+  let netWorthUsd: string | null = null;
+
+  if (fxRateUsdArs !== null && fxRateUsdArs !== undefined && String(fxRateUsdArs).trim() !== "") {
+    const rate = money(String(fxRateUsdArs));
+    if (!rate.isZero()) {
+      const arsNet = netByCcy.ARS ?? new Decimal(0);
+      const usdNet = netByCcy.USD ?? new Decimal(0);
+
+      const totalArs = arsNet.plus(fxConvert(usdNet, "USD", "ARS", rate));
+      const totalUsd = usdNet.plus(fxConvert(arsNet, "ARS", "USD", rate));
+
+      netWorthArs = roundMoney(totalArs).toString();
+      netWorthUsd = roundMoney(totalUsd).toString();
+    }
+  }
+
+  return {
+    assetsByCurrency,
+    cardDebtByCurrency,
+    netWorthByCurrency,
+    netWorthArs,
+    netWorthUsd,
+  };
+}

@@ -85,3 +85,200 @@ describe("overview.get", () => {
     expect(reserve.isPaymentBucket).toBe(true);
   });
 });
+
+describe("overview.get - patrimonio neto (Issue #18)", () => {
+  it("calcula activos no tarjeta, deuda de tarjetas, patrimonio nominal por moneda y conversión con fxRate", async () => {
+    const api = await authedCaller(userId);
+
+    // Cuentas de activos (no tarjeta)
+    await api.account.create({ name: "Galicia", type: "bank", currency: "ARS", initialBalance: "100000" });
+    await api.account.create({ name: "Walbit", type: "wallet", currency: "USD", initialBalance: "2000" });
+
+    // Tarjetas de crédito
+    const { account: visa } = await api.account.createCreditCard({ name: "Visa Galicia", currency: "ARS" });
+    const { account: amex } = await api.account.createCreditCard({ name: "Amex Directa", currency: "USD" });
+
+    // Categorías para los consumos
+    const catArs = await api.bucket.create({ name: "Super", currency: "ARS" });
+    const catUsd = await api.bucket.create({ name: "Hosting", currency: "USD" });
+
+    // Gastos con tarjeta -> generan deuda
+    await api.movement.create({
+      type: "credit_expense",
+      accountToId: visa.id,
+      bucketId: catArs.id,
+      amountTo: "20000",
+    });
+    await api.movement.create({
+      type: "credit_expense",
+      accountToId: amex.id,
+      bucketId: catUsd.id,
+      amountTo: "500",
+    });
+
+    // Cotización de referencia: 1200 pesos por dólar
+    await api.user.setFxRate({ rate: "1200" });
+
+    const ov = await api.overview.get();
+
+    const netWorth = ov.netWorth;
+    expect(netWorth).toBeDefined();
+
+    // Activos no tarjeta separados por ARS/USD
+    expect(netWorth.assetsByCurrency).toEqual([
+      { currency: "ARS", amount: "100000" },
+      { currency: "USD", amount: "2000" },
+    ]);
+
+    // Deuda de tarjetas separada por ARS/USD
+    expect(netWorth.cardDebtByCurrency).toEqual([
+      { currency: "ARS", amount: "20000" },
+      { currency: "USD", amount: "500" },
+    ]);
+
+    // Patrimonio neto nominal por moneda (activos - deuda sin mezclar monedas)
+    // ARS: 100000 - 20000 = 80000
+    // USD: 2000 - 500 = 1500
+    expect(netWorth.netWorthByCurrency).toEqual([
+      { currency: "ARS", amount: "80000" },
+      { currency: "USD", amount: "1500" },
+    ]);
+
+    // Equivalentes convertidos con Decimal usando fxRateUsdArs
+    // netWorthArs = 80000 ARS + (1500 USD * 1200) = 80000 + 1800000 = 1880000
+    expect(netWorth.netWorthArs).toBe("1880000");
+
+    // netWorthUsd = 1500 USD + (80000 ARS / 1200) = 1500 + 66.66666... = 1566.6667
+    expect(netWorth.netWorthUsd).toBe("1566.6667");
+  });
+
+  it("sin tasa de cambio, devuelve netWorthByCurrency nominal y equivalentes convertidos en null", async () => {
+    const api = await authedCaller(userId);
+
+    await api.account.create({ name: "Galicia", type: "bank", currency: "ARS", initialBalance: "50000" });
+    await api.account.create({ name: "Walbit", type: "wallet", currency: "USD", initialBalance: "1000" });
+    const { account: visa } = await api.account.createCreditCard({ name: "Visa", currency: "ARS" });
+    const cat = await api.bucket.create({ name: "Salidas", currency: "ARS" });
+
+    await api.movement.create({
+      type: "credit_expense",
+      accountToId: visa.id,
+      bucketId: cat.id,
+      amountTo: "10000",
+    });
+
+    const ov = await api.overview.get();
+
+    const netWorth = ov.netWorth;
+    expect(netWorth).toBeDefined();
+
+    expect(netWorth.assetsByCurrency).toEqual([
+      { currency: "ARS", amount: "50000" },
+      { currency: "USD", amount: "1000" },
+    ]);
+    expect(netWorth.cardDebtByCurrency).toEqual([
+      { currency: "ARS", amount: "10000" },
+      { currency: "USD", amount: "0" },
+    ]);
+    expect(netWorth.netWorthByCurrency).toEqual([
+      { currency: "ARS", amount: "40000" },
+      { currency: "USD", amount: "1000" },
+    ]);
+    // Sin cotización -> equivalentes convertidos null
+    expect(netWorth.netWorthArs).toBeNull();
+    expect(netWorth.netWorthUsd).toBeNull();
+  });
+
+  it("soporta patrimonio neto negativo cuando la deuda de tarjetas supera los activos", async () => {
+    const api = await authedCaller(userId);
+
+    await api.account.create({ name: "Galicia", type: "bank", currency: "ARS", initialBalance: "5000" });
+    const { account: visa } = await api.account.createCreditCard({ name: "Visa", currency: "ARS" });
+    const { account: amex } = await api.account.createCreditCard({ name: "Amex", currency: "USD" });
+    const catArs = await api.bucket.create({ name: "Gastos ARS", currency: "ARS" });
+    const catUsd = await api.bucket.create({ name: "Gastos USD", currency: "USD" });
+
+    await api.movement.create({
+      type: "credit_expense",
+      accountToId: visa.id,
+      bucketId: catArs.id,
+      amountTo: "15000",
+    });
+    await api.movement.create({
+      type: "credit_expense",
+      accountToId: amex.id,
+      bucketId: catUsd.id,
+      amountTo: "100",
+    });
+
+    await api.user.setFxRate({ rate: "1000" });
+
+    const ov = await api.overview.get();
+
+    const netWorth = ov.netWorth;
+    expect(netWorth).toBeDefined();
+
+    expect(netWorth.netWorthByCurrency).toEqual([
+      { currency: "ARS", amount: "-10000" },
+      { currency: "USD", amount: "-100" },
+    ]);
+    // -10000 + (-100 * 1000) = -110000
+    expect(netWorth.netWorthArs).toBe("-110000");
+    // -100 + (-10000 / 1000) = -110
+    expect(netWorth.netWorthUsd).toBe("-110");
+  });
+
+  it("calcula correctamente el patrimonio neto con múltiples cuentas por tipo y moneda", async () => {
+    const api = await authedCaller(userId);
+
+    // Múltiples cuentas ARS
+    await api.account.create({ name: "Santander", type: "bank", currency: "ARS", initialBalance: "40000" });
+    await api.account.create({ name: "Galicia", type: "bank", currency: "ARS", initialBalance: "60000" });
+
+    // Múltiples cuentas USD
+    await api.account.create({ name: "Efectivo USD", type: "cash", currency: "USD", initialBalance: "500" });
+    await api.account.create({ name: "Walbit", type: "wallet", currency: "USD", initialBalance: "1500" });
+
+    // Múltiples tarjetas ARS
+    const { account: visa } = await api.account.createCreditCard({ name: "Visa", currency: "ARS" });
+    const { account: master } = await api.account.createCreditCard({ name: "Mastercard", currency: "ARS" });
+    const cat = await api.bucket.create({ name: "Varios", currency: "ARS" });
+
+    await api.movement.create({
+      type: "credit_expense",
+      accountToId: visa.id,
+      bucketId: cat.id,
+      amountTo: "15000",
+    });
+    await api.movement.create({
+      type: "credit_expense",
+      accountToId: master.id,
+      bucketId: cat.id,
+      amountTo: "5000",
+    });
+
+    await api.user.setFxRate({ rate: "1000" });
+
+    const ov = await api.overview.get();
+
+    const netWorth = ov.netWorth;
+    expect(netWorth).toBeDefined();
+
+    expect(netWorth.assetsByCurrency).toEqual([
+      { currency: "ARS", amount: "100000" },
+      { currency: "USD", amount: "2000" },
+    ]);
+    expect(netWorth.cardDebtByCurrency).toEqual([
+      { currency: "ARS", amount: "20000" },
+      { currency: "USD", amount: "0" },
+    ]);
+    expect(netWorth.netWorthByCurrency).toEqual([
+      { currency: "ARS", amount: "80000" },
+      { currency: "USD", amount: "2000" },
+    ]);
+    // 80000 + (2000 * 1000) = 2080000
+    expect(netWorth.netWorthArs).toBe("2080000");
+    // 2000 + (80000 / 1000) = 2080
+    expect(netWorth.netWorthUsd).toBe("2080");
+  });
+});
