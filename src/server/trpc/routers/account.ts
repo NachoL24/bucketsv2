@@ -155,6 +155,64 @@ export const accountRouter = router({
       });
     }),
 
+  getReconciliation: protectedProcedure
+    .input(z.object({ id: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      const account = await ctx.db.account.findFirst({
+        where: { id: input.id, userId: ctx.session.user.id, archivedAt: null },
+      });
+      if (!account) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Cuenta no encontrada." });
+      }
+      if (account.type === "credit_card") {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "La reconciliación externa es solo para cuentas reales (no tarjetas).",
+        });
+      }
+
+      const [computedBalance, lastAdjustment] = await Promise.all([
+        accountBalanceFor(ctx.db, account.id),
+        ctx.db.movement.findFirst({
+          where: {
+            userId: ctx.session.user.id,
+            type: "adjustment",
+            OR: [{ accountFromId: account.id }, { accountToId: account.id }],
+          },
+          orderBy: [{ occurredAt: "desc" }, { createdAt: "desc" }],
+          select: {
+            id: true,
+            occurredAt: true,
+            description: true,
+            accountFromId: true,
+            amountFrom: true,
+            amountTo: true,
+          },
+        }),
+      ]);
+
+      return {
+        accountId: account.id,
+        currency: account.currency,
+        computedBalance: computedBalance.toString(),
+        lastAdjustment: lastAdjustment
+          ? {
+              id: lastAdjustment.id,
+              occurredAt: lastAdjustment.occurredAt.toISOString(),
+              description: lastAdjustment.description,
+              delta: money(
+                (lastAdjustment.accountFromId === account.id
+                  ? lastAdjustment.amountFrom
+                  : lastAdjustment.amountTo
+                )?.toString() ?? "0",
+              )
+                .times(lastAdjustment.accountFromId === account.id ? -1 : 1)
+                .toString(),
+            }
+          : null,
+      };
+    }),
+
   detail: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
     .query(async ({ ctx, input }) => {

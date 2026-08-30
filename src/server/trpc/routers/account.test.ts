@@ -321,3 +321,53 @@ describe("account.detail", () => {
     await expect(api.account.detail({ id: acc.id })).rejects.toThrow("Cuenta no encontrada");
   });
 });
+
+describe("account.getReconciliation", () => {
+  it("retorna saldo computado y lastAdjustment null cuando no hay ajustes", async () => {
+    const api = await authedCaller(userId);
+    const acc = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
+    // Un ingreso no es un adjustment.
+    await api.movement.create({ type: "income", accountToId: acc.id, amountTo: "5000" });
+
+    const r = await api.account.getReconciliation({ id: acc.id });
+
+    expect(r.computedBalance).toBe("5000");
+    expect(r.currency).toBe("ARS");
+    expect(r.lastAdjustment).toBeNull();
+  });
+
+  it("retorna lastAdjustment con la fecha y descripción del ajuste más reciente", async () => {
+    const api = await authedCaller(userId);
+    const acc = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS", initialBalance: "10000" });
+    await api.account.setBalance({ id: acc.id, targetBalance: "12000" });
+
+    const r = await api.account.getReconciliation({ id: acc.id });
+
+    expect(r.computedBalance).toBe("12000");
+    expect(r.lastAdjustment).not.toBeNull();
+    expect(r.lastAdjustment!.occurredAt).toBeDefined();
+  });
+
+  it("lanza NOT_FOUND para cuenta archivada", async () => {
+    const api = await authedCaller(userId);
+    const acc = await api.account.create({ name: "Vieja", type: "bank", currency: "ARS" });
+    await api.account.archive({ id: acc.id });
+
+    await expect(api.account.getReconciliation({ id: acc.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("lanza NOT_FOUND para cuenta de otro usuario", async () => {
+    const otherApi = await authedCaller(otherUserId);
+    const acc = await otherApi.account.create({ name: "Ajena", type: "bank", currency: "ARS" });
+
+    const api = await authedCaller(userId);
+    await expect(api.account.getReconciliation({ id: acc.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("lanza BAD_REQUEST para tarjeta de crédito", async () => {
+    const api = await authedCaller(userId);
+    const { account: card } = await api.account.createCreditCard({ name: "Visa", currency: "ARS" });
+
+    await expect(api.account.getReconciliation({ id: card.id })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
