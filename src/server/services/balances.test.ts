@@ -3,6 +3,7 @@ import Decimal from "decimal.js";
 
 import {
   accountBalance,
+  calculateNetWorth,
   reconcileByCurrency,
   toAssignByCurrency,
   bucketSliceEffects,
@@ -321,5 +322,83 @@ describe("bucketAvailableFromSlices", () => {
     const r: PeriodRow[] = [{ sourceCurrency: "ARS", allocated: "50000", indicativeRate: null }];
     const fx: BucketSlices = { firm: new Decimal(-20000), reserves: {} };
     expect(bucketAvailableFromSlices("ARS", r, fx, "9999").toString()).toBe("30000");
+  });
+});
+
+describe("calculateNetWorth", () => {
+  it("separa activos no tarjeta y deuda de tarjetas por ARS y USD", () => {
+    const accounts = [
+      { id: "1", name: "Galicia", type: "bank", currency: "ARS", balance: "100000" },
+      { id: "2", name: "Walbit", type: "wallet", currency: "USD", balance: "2000" },
+      { id: "3", name: "Efectivo", type: "cash", currency: "ARS", balance: "20000" },
+      { id: "4", name: "Visa", type: "credit_card", currency: "ARS", balance: "30000" },
+      { id: "5", name: "Amex", type: "credit_card", currency: "USD", balance: "500" },
+    ];
+
+    const result = calculateNetWorth(accounts, "1200");
+
+    expect(result.assetsByCurrency).toEqual([
+      { currency: "ARS", amount: "120000" },
+      { currency: "USD", amount: "2000" },
+    ]);
+    expect(result.cardDebtByCurrency).toEqual([
+      { currency: "ARS", amount: "30000" },
+      { currency: "USD", amount: "500" },
+    ]);
+    expect(result.netWorthByCurrency).toEqual([
+      { currency: "ARS", amount: "90000" },
+      { currency: "USD", amount: "1500" },
+    ]);
+    // 90000 + 1500 * 1200 = 1890000
+    expect(result.netWorthArs).toBe("1890000");
+    // 1500 + 90000 / 1200 = 1575
+    expect(result.netWorthUsd).toBe("1575");
+  });
+
+  it("devuelve null en equivalentes convertidos cuando fxRateUsdArs es null", () => {
+    const accounts = [
+      { id: "1", name: "Galicia", type: "bank", currency: "ARS", balance: "50000" },
+      { id: "2", name: "Walbit", type: "wallet", currency: "USD", balance: "1000" },
+    ];
+
+    const result = calculateNetWorth(accounts, null);
+
+    expect(result.netWorthByCurrency).toEqual([
+      { currency: "ARS", amount: "50000" },
+      { currency: "USD", amount: "1000" },
+    ]);
+    expect(result.netWorthArs).toBeNull();
+    expect(result.netWorthUsd).toBeNull();
+  });
+
+  it("calcula conversiones usando Decimal sin error de coma flotante", () => {
+    const accounts = [
+      { id: "1", name: "Banco", type: "bank", currency: "ARS", balance: "0.1" },
+      { id: "2", name: "Billetera", type: "wallet", currency: "ARS", balance: "0.2" },
+      { id: "3", name: "USD", type: "wallet", currency: "USD", balance: "100" },
+    ];
+
+    const result = calculateNetWorth(accounts, "1300");
+
+    expect(result.assetsByCurrency.find((a) => a.currency === "ARS")!.amount).toBe("0.3");
+    expect(result.netWorthByCurrency.find((a) => a.currency === "ARS")!.amount).toBe("0.3");
+    expect(result.netWorthArs).toBe("130000.3"); // 0.3 + 100 * 1300
+  });
+
+  it("maneja patrimonios netos negativos con precisión", () => {
+    const accounts = [
+      { id: "1", name: "Banco", type: "bank", currency: "ARS", balance: "1000" },
+      { id: "2", name: "Visa", type: "credit_card", currency: "ARS", balance: "6000" },
+      { id: "3", name: "Amex", type: "credit_card", currency: "USD", balance: "50" },
+    ];
+
+    const result = calculateNetWorth(accounts, "1000");
+
+    expect(result.netWorthByCurrency).toEqual([
+      { currency: "ARS", amount: "-5000" },
+      { currency: "USD", amount: "-50" },
+    ]);
+    expect(result.netWorthArs).toBe("-55000"); // -5000 + (-50 * 1000)
+    expect(result.netWorthUsd).toBe("-55"); // -50 + (-5000 / 1000)
   });
 });

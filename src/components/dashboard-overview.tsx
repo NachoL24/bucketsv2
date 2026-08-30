@@ -124,7 +124,7 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
     return <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">No pudimos cargar tu resumen. Reintentá en unos segundos.</div>;
   }
 
-  const { accounts, buckets, toAssign, reconciliation = [] } = overview.data;
+  const { accounts, buckets, toAssign, reconciliation = [], netWorth } = overview.data;
   const realAccounts = accounts.filter((a) => a.type !== "credit_card");
   const cards = accounts.filter((a) => a.type === "credit_card");
   const overspent = buckets.filter((b) => Number(b.available) < 0);
@@ -175,6 +175,55 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
             </Card>
           );
         })}
+      </section>
+
+      <section aria-label="Patrimonio neto">
+        <Card className="glass-panel border-primary/20 bg-gradient-to-br from-primary/10 via-card to-card">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Patrimonio neto</CardTitle>
+            <p className="text-xs text-muted-foreground">Activos menos deuda de tarjetas</p>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl bg-background/50 p-4">
+                <p className="text-xs text-muted-foreground">Equivalente en ARS</p>
+                <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
+                  {netWorth.netWorthArs === null ? "—" : formatCurrency(netWorth.netWorthArs, "ARS")}
+                </p>
+              </div>
+              <div className="rounded-xl bg-background/50 p-4">
+                <p className="text-xs text-muted-foreground">Equivalente en USD</p>
+                <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
+                  {netWorth.netWorthUsd === null ? "—" : formatCurrency(netWorth.netWorthUsd, "USD")}
+                </p>
+              </div>
+            </div>
+            <div className="grid gap-x-4 gap-y-2 border-t pt-3 text-xs text-muted-foreground sm:grid-cols-2">
+              {netWorth.assetsByCurrency.map((row) => (
+                <div key={`asset-${row.currency}`} className="flex justify-between gap-3">
+                  <span>Activos · {row.currency}</span>
+                  <span className="tabular-nums text-foreground">{formatCurrency(row.amount, row.currency)}</span>
+                </div>
+              ))}
+              {netWorth.cardDebtByCurrency.map((row) => (
+                <div key={`debt-${row.currency}`} className="flex justify-between gap-3">
+                  <span>Deuda tarjetas · {row.currency}</span>
+                  <span className="tabular-nums text-foreground">{formatCurrency(row.amount, row.currency)}</span>
+                </div>
+              ))}
+            </div>
+            {netWorth.netWorthArs === null && (
+              <p className="text-xs text-amber-600 dark:text-amber-400">
+                Configurá una tasa USD/ARS para ver las equivalencias convertidas.
+              </p>
+            )}
+            {netWorth.netWorthArs !== null && (
+              <p className="text-xs text-muted-foreground">
+                Tasa usada: {formatCurrency(overview.data.fxRateUsdArs ?? "0", "ARS")} por USD
+              </p>
+            )}
+          </CardContent>
+        </Card>
       </section>
 
       <TrustSummary

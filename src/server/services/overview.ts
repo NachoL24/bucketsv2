@@ -7,6 +7,7 @@ import {
   bucketSliceEffects,
   bucketAvailableFromSlices,
   bucketEffectsByCurrency,
+  calculateNetWorth,
   reconcileByCurrency,
   toAssignByCurrency,
   toLeg,
@@ -14,6 +15,7 @@ import {
   type BucketSlices,
   type PeriodRow,
 } from "./balances";
+
 
 // Vista consolidada para el dashboard y las pantallas de gestión. DTOs con montos
 // como STRING (no Prisma.Decimal): el tipo del cliente coincide con el runtime.
@@ -125,11 +127,14 @@ export async function getOverview(db: PrismaClient, userId: string) {
     toAssignDtos,
   );
 
+  const netWorth = calculateNetWorth(accountDtos, fxRef);
+
   return {
     accounts: accountDtos,
     buckets: bucketDtos,
     toAssign: toAssignDtos,
     reconciliation,
     fxRateUsdArs: fxRef,
+    netWorth,
   };
 }
