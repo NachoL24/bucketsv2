@@ -25,6 +25,7 @@ const createInput = z.discriminatedUnion("type", [
     bucketId: z.string().uuid().optional(),
     bucketAmount: positiveMoneyString.optional(),
     rate: positiveMoneyString.optional(),
+    sharedWith: z.string().trim().min(1).optional(),
     occurredAt,
     description,
   }),
@@ -60,6 +61,7 @@ const createInput = z.discriminatedUnion("type", [
     amountTo: positiveMoneyString,
     bucketAmount: positiveMoneyString.optional(),
     rate: positiveMoneyString.optional(),
+    sharedWith: z.string().trim().min(1).optional(),
     occurredAt,
     description,
   }),
@@ -97,6 +99,8 @@ export const movementRouter = router({
       amountTo: m.amountTo?.toString() ?? null,
       currencyFrom: m.currencyFrom,
       currencyTo: m.currencyTo,
+      sharedWith: m.sharedWith,
+      aRecuperar: m.aRecuperar?.toString() ?? null,
     }));
   }),
 

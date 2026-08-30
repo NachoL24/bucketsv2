@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowDownLeft, ArrowUpRight, CreditCard, Landmark, PiggyBank, WalletCards } from "lucide-react";
+import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CreditCard, Landmark, PiggyBank, WalletCards } from "lucide-react";
 
 import { api } from "@/trpc/react";
 import { sum } from "@/lib/money";
@@ -27,6 +27,87 @@ function BucketDistributionChart({ buckets }: { buckets: Array<{ id: string; nam
       <CardHeader><CardTitle className="text-base">Distribución de fondos</CardTitle><p className="text-xs text-muted-foreground">Dónde está asignado tu dinero disponible</p></CardHeader>
       <CardContent className="space-y-4">
         {visible.map((bucket, index) => <div key={bucket.id} className="space-y-1.5"><div className="flex justify-between gap-3 text-xs"><span className="truncate text-muted-foreground">{bucket.name}</span><span className="font-medium tabular-nums">{formatCurrency(bucket.available, bucket.currency)}</span></div><div className="h-2 rounded-full bg-muted"><div className="h-full rounded-full bg-gradient-to-r from-primary to-fuchsia-400" style={{ width: `${Math.max(6, Number(bucket.available) / max * 100)}%`, opacity: 1 - index * 0.08 }} /></div></div>)}
+      </CardContent>
+    </Card>
+  );
+}
+
+// Aggregates aRecuperar by currency from the movement list (already queried in the
+// dashboard). Returns entries only when at least one shared-expense exists.
+function aRecuperarByCurrency(
+  movements: Array<{ aRecuperar: string | null; currencyFrom: string | null; currencyTo: string | null }>,
+): Array<{ currency: string; total: string }> {
+  const acc: Record<string, string> = {};
+  for (const m of movements) {
+    if (!m.aRecuperar) continue;
+    const currency = m.currencyFrom ?? m.currencyTo;
+    if (!currency) continue;
+    acc[currency] = sum([acc[currency] ?? "0", m.aRecuperar]).toString();
+  }
+  return Object.entries(acc)
+    .filter(([, total]) => !sum([total]).isZero())
+    .map(([currency, total]) => ({ currency, total }));
+}
+
+interface TrustSummaryProps {
+  reconciliationIssues: Array<{ currency: string; unexplainedDifference: string }>;
+  overspentCount: number;
+  aRecuperar: Array<{ currency: string; total: string }>;
+}
+
+function TrustSummary({ reconciliationIssues, overspentCount, aRecuperar }: TrustSummaryProps) {
+  const hasIssues = reconciliationIssues.length > 0 || overspentCount > 0 || aRecuperar.length > 0;
+  if (!hasIssues) return null;
+
+  return (
+    <Card className="glass-panel border border-amber-500/20 bg-amber-500/5">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-sm font-semibold text-amber-600 dark:text-amber-400">
+          <AlertTriangle className="size-4" />
+          Requiere atención
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {reconciliationIssues.map((row) => (
+          <div key={row.currency} className="flex items-start justify-between gap-3 rounded-lg bg-background/60 px-3 py-2 text-sm">
+            <div className="min-w-0">
+              <p className="font-medium">Diferencia de reconciliación · {row.currency}</p>
+              <p className="text-xs text-muted-foreground">Saldo real y buckets no cuadran</p>
+            </div>
+            <span className="shrink-0 font-semibold tabular-nums text-destructive">
+              {formatCurrency(row.unexplainedDifference, row.currency)}
+            </span>
+          </div>
+        ))}
+
+        {overspentCount > 0 && (
+          <Link
+            href="/buckets"
+            className="flex items-start justify-between gap-3 rounded-lg bg-background/60 px-3 py-2 text-sm transition hover:bg-background"
+          >
+            <div className="min-w-0">
+              <p className="font-medium">Buckets sobregirados</p>
+              <p className="text-xs text-muted-foreground">Necesitan cobertura para cerrar</p>
+            </div>
+            <span className="shrink-0 font-semibold text-destructive">{overspentCount}</span>
+          </Link>
+        )}
+
+        {aRecuperar.map((row) => (
+          <Link
+            key={row.currency}
+            href="/movimientos"
+            className="flex items-start justify-between gap-3 rounded-lg bg-background/60 px-3 py-2 text-sm transition hover:bg-background"
+          >
+            <div className="min-w-0">
+              <p className="font-medium">A recuperar · {row.currency}</p>
+              <p className="text-xs text-muted-foreground">Gastos compartidos pendientes de cobro</p>
+            </div>
+            <span className="shrink-0 font-semibold tabular-nums text-primary">
+              {formatCurrency(row.total, row.currency)}
+            </span>
+          </Link>
+        ))}
       </CardContent>
     </Card>
   );
@@ -95,6 +176,12 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
           );
         })}
       </section>
+
+      <TrustSummary
+        reconciliationIssues={reconciliation.filter((row) => !row.isReconciled)}
+        overspentCount={overspent.length}
+        aRecuperar={aRecuperarByCurrency(movements.data ?? [])}
+      />
 
       {overspent.length > 0 && (
         <section className="rounded-xl border border-destructive/30 bg-destructive/5 p-4" aria-label="Buckets sobregirados">
