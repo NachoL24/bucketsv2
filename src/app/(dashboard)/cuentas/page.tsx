@@ -39,6 +39,9 @@ export default function CuentasPage() {
   const [initialBalance, setInitialBalance] = useState("");
   const [adjustFor, setAdjustFor] = useState<{ id: string; name: string } | null>(null);
   const [target, setTarget] = useState("");
+  const [reconcileFor, setReconcileFor] = useState<{ id: string; name: string } | null>(null);
+  const [observedBalance, setObservedBalance] = useState("");
+  const [reconcileNotes, setReconcileNotes] = useState("");
 
   function resetForm() {
     setName("");
@@ -90,6 +93,25 @@ export default function CuentasPage() {
     },
     onError,
   });
+
+  const reconcile = api.account.reconcile.useMutation({
+    onSuccess: async () => {
+      await Promise.all([
+        utils.overview.get.invalidate(),
+        utils.account.getReconciliation.invalidate({ id: reconcileFor!.id }),
+      ]);
+      setReconcileFor(null);
+      setObservedBalance("");
+      setReconcileNotes("");
+      toast.success("Reconciliación guardada");
+    },
+    onError,
+  });
+
+  const reconciliationQuery = api.account.getReconciliation.useQuery(
+    { id: reconcileFor?.id ?? "" },
+    { enabled: reconcileFor !== null },
+  );
 
   const submitting = createAccount.isPending || createCard.isPending;
 
@@ -242,6 +264,20 @@ export default function CuentasPage() {
                       Ajustar saldo
                     </Button>
                   )}
+                  {!isCard && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="w-auto"
+                      onClick={() => {
+                        setReconcileFor({ id: a.id, name: a.name });
+                        setObservedBalance("");
+                        setReconcileNotes("");
+                      }}
+                    >
+                      Reconciliar
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
@@ -342,6 +378,147 @@ export default function CuentasPage() {
             <DialogFooter>
               <Button type="submit" disabled={setBalance.isPending}>
                 {setBalance.isPending ? "Ajustando..." : "Ajustar"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Reconciliación bancaria ────────────────────────────────────── */}
+      <Dialog
+        open={reconcileFor !== null}
+        onOpenChange={(o) => {
+          if (!o) {
+            setReconcileFor(null);
+            setObservedBalance("");
+            setReconcileNotes("");
+          }
+        }}
+      >
+        <DialogContent>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (reconcileFor && observedBalance.trim()) {
+                reconcile.mutate({
+                  id: reconcileFor.id,
+                  observedBalance: observedBalance.trim(),
+                  notes: reconcileNotes.trim() || undefined,
+                });
+              }
+            }}
+            className="flex flex-col gap-4"
+          >
+            <DialogHeader>
+              <DialogTitle>Reconciliar con el banco</DialogTitle>
+              <DialogDescription>
+                Ingresá el saldo que muestra el banco para{" "}
+                <strong>{reconcileFor?.name}</strong>. La app registra la diferencia
+                sin modificar tus movimientos.
+              </DialogDescription>
+            </DialogHeader>
+
+            {reconciliationQuery.isLoading && (
+              <p className="text-sm text-muted-foreground">Cargando…</p>
+            )}
+
+            {reconciliationQuery.data && (
+              <>
+                <div className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Saldo calculado</span>
+                    <span className="tabular-nums font-medium">
+                      {formatCurrency(
+                        reconciliationQuery.data.computedBalance,
+                        reconciliationQuery.data.currency,
+                      )}
+                    </span>
+                  </div>
+                  {reconciliationQuery.data.latestBankSnapshot && (
+                    <div className="mt-1 flex justify-between text-xs text-muted-foreground">
+                      <span>Última reconciliación</span>
+                      <span className={reconciliationQuery.data.latestBankSnapshot.status === "resolved" ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}>
+                        {reconciliationQuery.data.latestBankSnapshot.status === "resolved"
+                          ? "✓ Cuadra"
+                          : `Diferencia: ${formatCurrency(reconciliationQuery.data.latestBankSnapshot.difference, reconciliationQuery.data.currency)}`}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="observedBalance">Saldo en el banco</Label>
+                  <Input
+                    id="observedBalance"
+                    inputMode="decimal"
+                    value={observedBalance}
+                    onChange={(e) => setObservedBalance(e.target.value)}
+                    placeholder="0"
+                    autoFocus
+                  />
+                </div>
+
+                {observedBalance.trim() !== "" &&
+                  !Number.isNaN(Number(observedBalance)) && (
+                    <div className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm">
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Diferencia</span>
+                        <span className="tabular-nums font-medium">
+                          {(() => {
+                            const diff =
+                              Number(observedBalance) -
+                              Number(reconciliationQuery.data.computedBalance);
+                            const label = formatCurrency(
+                              Math.abs(diff).toString(),
+                              reconciliationQuery.data.currency,
+                            );
+                            return diff === 0 ? (
+                              <span className="text-emerald-600 dark:text-emerald-400">
+                                ✓ Cuadra
+                              </span>
+                            ) : (
+                              <span className="text-amber-600 dark:text-amber-400">
+                                {diff > 0 ? "+" : "−"}
+                                {label}
+                              </span>
+                            );
+                          })()}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {Number(observedBalance) === Number(reconciliationQuery.data.computedBalance)
+                          ? "Todo en orden — se va a marcar como resuelta."
+                          : "La diferencia queda registrada como abierta."}
+                      </p>
+                    </div>
+                  )}
+
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="reconcileNotes">
+                    Notas{" "}
+                    <span className="font-normal text-muted-foreground">(opcional)</span>
+                  </Label>
+                  <Input
+                    id="reconcileNotes"
+                    value={reconcileNotes}
+                    onChange={(e) => setReconcileNotes(e.target.value)}
+                    placeholder="Ej: cierre bancario agosto"
+                    maxLength={500}
+                  />
+                </div>
+              </>
+            )}
+
+            <DialogFooter>
+              <Button
+                type="submit"
+                disabled={
+                  reconcile.isPending ||
+                  reconciliationQuery.isLoading ||
+                  !observedBalance.trim()
+                }
+              >
+                {reconcile.isPending ? "Guardando…" : "Guardar"}
               </Button>
             </DialogFooter>
           </form>
