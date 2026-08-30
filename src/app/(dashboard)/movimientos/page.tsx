@@ -64,6 +64,8 @@ export default function MovimientosPage() {
     new Date().toLocaleDateString("en-CA"),
   );
   const [myShare, setMyShare] = useState("");
+  const [sharedExpense, setSharedExpense] = useState(false);
+  const [sharedWith, setSharedWith] = useState("");
   const [rate, setRate] = useState("");
 
   const create = api.movement.create.useMutation({
@@ -74,6 +76,8 @@ export default function MovimientosPage() {
       ]);
       setAmount("");
       setMyShare("");
+      setSharedExpense(false);
+      setSharedWith("");
       setRate("");
       setDescription("");
       toast.success("Movimiento cargado");
@@ -129,6 +133,7 @@ export default function MovimientosPage() {
         case "expense": {
           const shared = {
             bucketAmount: myShare.trim() || undefined,
+            sharedWith: sharedExpense ? (sharedWith.trim() || undefined) : undefined,
             rate: crossCurrency ? (rate.trim() || fxRef || undefined) : undefined,
             occurredAt,
             description: desc,
@@ -315,17 +320,35 @@ export default function MovimientosPage() {
                   spendAccount?.type !== "credit_card",
                 )}
 
-              {/* Mi parte — solo para gastos, siempre opcional */}
               {type === "expense" && (
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="myshare">Mi parte (opcional, si es compartido)</Label>
-                  <Input
-                    id="myshare"
-                    inputMode="decimal"
-                    value={myShare}
-                    onChange={(e) => setMyShare(e.target.value)}
-                    placeholder={amount || "Total"}
-                  />
+                <div className="flex flex-col gap-3 sm:col-span-2">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-input bg-background/30 px-3 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={sharedExpense}
+                      onChange={(e) => {
+                        setSharedExpense(e.target.checked);
+                        if (!e.target.checked) setSharedWith("");
+                      }}
+                      className="size-4 accent-primary"
+                    />
+                    <span>Es un gasto compartido</span>
+                  </label>
+                  {sharedExpense && (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="flex flex-col gap-2">
+                        <Label htmlFor="shared-with" className="text-sm text-muted-foreground">A recuperar de</Label>
+                        <Input id="shared-with" value={sharedWith} onChange={(e) => setSharedWith(e.target.value)} placeholder="Nombre o referencia" required />
+                      </div>
+                      <div className="flex flex-col gap-2">
+                        <Label htmlFor="myshare" className="text-sm text-muted-foreground">Mi parte</Label>
+                        <Input id="myshare" inputMode="decimal" value={myShare} onChange={(e) => setMyShare(e.target.value)} placeholder={amount || "0"} required />
+                      </div>
+                    </div>
+                  )}
+                  {sharedExpense && amount && myShare && money(amount).gt(money(myShare)) && (
+                    <p className="text-sm text-primary">A recuperar: {formatCurrency(money(amount).minus(money(myShare)).toString(), spendAccount?.currency ?? "ARS")}</p>
+                  )}
                 </div>
               )}
 
@@ -384,7 +407,12 @@ export default function MovimientosPage() {
                 </div>
                 <div className="flex items-center justify-between gap-3 sm:justify-end">
                   {amt && cur && (
-                    <p className="text-sm tabular-nums">{formatCurrency(amt, cur)}</p>
+                    <div className="text-right">
+                      <p className="text-sm tabular-nums">{formatCurrency(amt, cur)}</p>
+                      {m.aRecuperar && (
+                        <p className="text-xs text-primary">A recuperar {formatCurrency(m.aRecuperar, cur)}</p>
+                      )}
+                    </div>
                   )}
                   <Button
                     variant="ghost"
