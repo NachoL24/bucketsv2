@@ -57,6 +57,8 @@ describe("Buckets MCP Server & Tools", () => {
       expect(toolNames).toContain("fund_bucket");
       expect(toolNames).toContain("create_movement");
       expect(toolNames).toContain("list_movements");
+      expect(toolNames).toContain("list_recoveries");
+      expect(toolNames).toContain("settle_recovery");
       expect(toolNames).toContain("confirm_reminder");
     });
 
@@ -167,6 +169,22 @@ describe("Buckets MCP Server & Tools", () => {
       const archA = await handleToolCall(db, userId, "archive_account", { id: account.id });
       expect(archA.success).toBe(true);
     });
+    it("lista y liquida una recuperación de gasto compartido", async () => {
+      const account = await handleToolCall(db, userId, "create_account", { name: "Galicia", type: "bank", currency: "ARS" });
+      const bucket = await handleToolCall(db, userId, "create_bucket", { name: "Comida", currency: "ARS" });
+      await handleToolCall(db, userId, "create_movement", {
+        type: "expense", accountFromId: account.id, bucketId: bucket.id,
+        amountFrom: "30000", bucketAmount: "12000", sharedWith: "Juan",
+      });
+      const pending = await handleToolCall(db, userId, "list_recoveries", {});
+      expect(pending).toHaveLength(1);
+      const result = await handleToolCall(db, userId, "settle_recovery", {
+        recoveryId: pending[0].id, amount: "18000", accountToId: account.id,
+      });
+      expect(result.remaining).toBe("0");
+      expect(await handleToolCall(db, userId, "list_recoveries", {})).toHaveLength(0);
+    });
+
   });
 
   describe("Direct HTTP JSON-RPC Endpoint (/api/mcp)", () => {

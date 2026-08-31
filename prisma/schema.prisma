@@ -56,6 +56,11 @@ enum ReconciliationStatus {
   resolved
 }
 
+enum RecoveryStatus {
+  open
+  settled
+}
+
 model User {
   id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email            String           @unique
@@ -78,6 +83,7 @@ model User {
   reminders      Reminder[]
   reconciliationSnapshots AccountReconciliation[]
   apiKeys        ApiKey[]
+  recoveries     Recovery[]
 
   @@map("users")
 }
@@ -231,14 +237,16 @@ model Movement {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  accountFrom   Account?       @relation("MovementAccountFrom", fields: [accountFromId], references: [id], onDelete: Restrict)
-  accountTo     Account?       @relation("MovementAccountTo", fields: [accountToId], references: [id], onDelete: Restrict)
-  bucket        Bucket?        @relation("MovementBucket", fields: [bucketId], references: [id], onDelete: Restrict)
-  bucketFrom    Bucket?        @relation("MovementBucketFrom", fields: [bucketFromId], references: [id], onDelete: Restrict)
-  bucketTo      Bucket?        @relation("MovementBucketTo", fields: [bucketToId], references: [id], onDelete: Restrict)
-  recurrentRule RecurrentRule? @relation(fields: [recurrentRuleId], references: [id], onDelete: SetNull)
-  reminder      Reminder?      @relation(fields: [reminderId], references: [id], onDelete: SetNull)
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountFrom        Account?       @relation("MovementAccountFrom", fields: [accountFromId], references: [id], onDelete: Restrict)
+  accountTo          Account?       @relation("MovementAccountTo", fields: [accountToId], references: [id], onDelete: Restrict)
+  bucket             Bucket?        @relation("MovementBucket", fields: [bucketId], references: [id], onDelete: Restrict)
+  bucketFrom         Bucket?        @relation("MovementBucketFrom", fields: [bucketFromId], references: [id], onDelete: Restrict)
+  bucketTo           Bucket?        @relation("MovementBucketTo", fields: [bucketToId], references: [id], onDelete: Restrict)
+  recurrentRule      RecurrentRule? @relation(fields: [recurrentRuleId], references: [id], onDelete: SetNull)
+  reminder           Reminder?      @relation(fields: [reminderId], references: [id], onDelete: SetNull)
+  recoveries         Recovery[]     @relation("OriginalMovementRecoveries")
+  settledRecoveries  Recovery[]     @relation("SettlementMovementRecoveries")
 
   @@index([userId, occurredAt(sort: Desc)], map: "movements_user_occurred_idx")
   @@index([accountFromId], map: "movements_account_from_idx")
@@ -313,4 +321,26 @@ model ApiKey {
 
   @@index([userId], map: "api_keys_user_id_idx")
   @@map("api_keys")
+}
+
+// Registro persistente de montos a recuperar por gastos compartidos.
+model Recovery {
+  id                   String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId               String         @map("user_id") @db.Uuid
+  movementId           String         @map("movement_id") @db.Uuid
+  amount               Decimal        @db.Decimal(18, 4)
+  currency             Currency
+  status               RecoveryStatus @default(open)
+  settlementMovementId String?        @map("settlement_movement_id") @db.Uuid
+  createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  settledAt            DateTime?      @map("settled_at") @db.Timestamptz
+
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  movement           Movement  @relation("OriginalMovementRecoveries", fields: [movementId], references: [id], onDelete: Cascade)
+  settlementMovement Movement? @relation("SettlementMovementRecoveries", fields: [settlementMovementId], references: [id], onDelete: SetNull)
+
+  @@index([userId, status], map: "recoveries_user_status_idx")
+  @@index([movementId], map: "recoveries_movement_idx")
+  @@index([settlementMovementId], map: "recoveries_settlement_movement_idx")
+  @@map("recoveries")
 }

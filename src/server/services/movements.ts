@@ -248,9 +248,18 @@ export async function createMovement(
           ...planToSliceFields(plan),
         };
         if (input.sharedWith !== undefined) {
+          const toRecover = total.minus(myShare).toString();
           sharedFields = {
             sharedWith: input.sharedWith.trim(),
-            aRecuperar: total.minus(myShare).toString(),
+            aRecuperar: toRecover,
+            recoveries: {
+              create: {
+                userId,
+                amount: toRecover,
+                currency: acc.currency,
+                status: "open",
+              },
+            },
           };
         }
       }
@@ -403,6 +412,14 @@ export async function createMovement(
             ? {
                 sharedWith: input.sharedWith.trim(),
                 aRecuperar: money(input.amountTo).minus(myShare).toString(),
+                recoveries: {
+                  create: {
+                    userId,
+                    amount: money(input.amountTo).minus(myShare).toString(),
+                    currency: card.currency,
+                    status: "open",
+                  },
+                },
               }
             : {}),
         },
