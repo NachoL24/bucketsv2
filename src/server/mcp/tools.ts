@@ -14,6 +14,7 @@ import { accountBalanceFor, bucketSlicesFor } from "../services/bucket-queries";
 import { convertReservation } from "../services/reservations";
 import { convertPaymentSlice, paymentWithdrawExcess, paymentCover } from "../services/payment-bucket";
 import { confirmReminder, skipReminder } from "../services/recurrent-rules";
+import { listRecoveries, settleRecovery } from "../services/recoveries";
 
 // ─── Tool Definitions & Schemas ──────────────────────────────────────────────
 
@@ -312,6 +313,7 @@ export const toolDefinitions = [
         rate: { type: "string", description: "Exchange rate if transaction crosses currencies" },
         occurredAt: { type: "string", description: "ISO date-time when transaction occurred (defaults to now)" },
         description: { type: "string", description: "Transaction description/note" },
+        sharedWith: { type: "string", description: "Person or reference to recover money from for a shared expense" },
       },
       required: ["type"],
     },
@@ -335,6 +337,28 @@ export const toolDefinitions = [
         movementId: { type: "string", description: "ID of the movement to delete" },
       },
       required: ["movementId"],
+    },
+  },
+  {
+    name: "list_recoveries",
+    description: "List pending or settled amounts to recover from shared expenses.",
+    inputSchema: {
+      type: "object",
+      properties: { status: { type: "string", enum: ["open", "settled"], description: "Optional status filter; defaults to open" } },
+    },
+  },
+  {
+    name: "settle_recovery",
+    description: "Register a partial or total recovery as an auditable income movement.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        recoveryId: { type: "string", description: "Pending recovery ID" },
+        amount: { type: "string", description: "Amount received" },
+        accountToId: { type: "string", description: "Real account where the money was received" },
+        description: { type: "string", description: "Optional note" },
+      },
+      required: ["recoveryId", "amount", "accountToId"],
     },
   },
   {
@@ -966,6 +990,8 @@ export async function handleToolCall(
           currencyTo: m.currencyTo,
           bucketDelta: m.bucketDelta?.toString() ?? null,
           reserveDelta: m.reserveDelta?.toString() ?? null,
+          sharedWith: m.sharedWith,
+          aRecuperar: m.aRecuperar?.toString() ?? null,
         })),
       };
     }
@@ -976,6 +1002,31 @@ export async function handleToolCall(
       });
       if (res.count === 0) throw new Error("Movimiento no encontrado.");
       return { success: true, deletedMovementId: args.movementId };
+    }
+
+    case "list_recoveries": {
+      const status = args.status === "settled" ? "settled" : "open";
+      const recoveries = await listRecoveries(db, userId, status);
+      return recoveries.map((r) => ({
+        id: r.id,
+        movementId: r.movementId,
+        amount: r.amount.toString(),
+        currency: r.currency,
+        status: r.status,
+        sharedWith: r.movement.sharedWith,
+        description: r.movement.description,
+        occurredAt: r.movement.occurredAt.toISOString(),
+        settlementMovementId: r.settlementMovementId,
+      }));
+    }
+
+    case "settle_recovery": {
+      return settleRecovery(db, userId, {
+        recoveryId: args.recoveryId,
+        amount: args.amount,
+        accountToId: args.accountToId,
+        description: args.description,
+      });
     }
 
     // ── Recurrent Rules & Reminders ──────────────────────────────────────────

@@ -53,6 +53,7 @@ export default function MovimientosPage() {
   const utils = api.useUtils();
   const overview = api.overview.get.useQuery();
   const recent = api.movement.list.useQuery();
+  const recoveries = api.recovery.list.useQuery();
 
   const [type, setType] = useState<MovementType>("expense");
   const [accountFromId, setAccountFromId] = useState("");
@@ -66,6 +67,8 @@ export default function MovimientosPage() {
   const [myShare, setMyShare] = useState("");
   const [sharedExpense, setSharedExpense] = useState(false);
   const [sharedWith, setSharedWith] = useState("");
+  const [recoveryAmounts, setRecoveryAmounts] = useState<Record<string, string>>({});
+  const [recoveryAccounts, setRecoveryAccounts] = useState<Record<string, string>>({});
   const [rate, setRate] = useState("");
 
   const create = api.movement.create.useMutation({
@@ -92,6 +95,20 @@ export default function MovimientosPage() {
         utils.movement.list.invalidate(),
       ]);
       toast.success("Movimiento borrado");
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  const recover = api.recovery.settle.useMutation({
+    onSuccess: async () => {
+      await Promise.all([
+        utils.recovery.list.invalidate(),
+        utils.overview.get.invalidate(),
+        utils.movement.list.invalidate(),
+      ]);
+      setRecoveryAmounts({});
+      setRecoveryAccounts({});
+      toast.success("Recuperación registrada");
     },
     onError: (e) => toast.error(e.message),
   });
@@ -383,6 +400,49 @@ export default function MovimientosPage() {
             </form>
           </CardContent>
         </Card>
+      )}
+
+      {recoveries.data && recoveries.data.length > 0 && (
+        <section className="space-y-3" aria-label="Dinero a recuperar">
+          <div>
+            <h2 className="text-base font-semibold">A recuperar</h2>
+            <p className="text-sm text-muted-foreground">Registrá cuando te devuelvan dinero de un gasto compartido.</p>
+          </div>
+          {recoveries.data.map((recovery) => {
+            const amount = recovery.amount.toString();
+            const currency = recovery.currency;
+            const realAccountsForRecovery = realAccounts.filter((account) => account.currency === currency);
+            const selectedAccount = recoveryAccounts[recovery.id] ?? "";
+            const enteredAmount = recoveryAmounts[recovery.id] ?? amount;
+            return (
+              <Card key={recovery.id} className="glass-panel">
+                <CardContent className="space-y-3 p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-medium">{recovery.movement.sharedWith ?? "Gasto compartido"}</p>
+                      <p className="text-xs text-muted-foreground">{recovery.movement.description || "Sin descripción"}</p>
+                    </div>
+                    <p className="shrink-0 font-semibold tabular-nums text-primary">Pendiente {formatCurrency(amount, currency)}</p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor={`recovery-amount-${recovery.id}`}>Importe recibido</Label>
+                      <Input id={`recovery-amount-${recovery.id}`} inputMode="decimal" value={enteredAmount} onChange={(e) => setRecoveryAmounts((current) => ({ ...current, [recovery.id]: e.target.value }))} />
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor={`recovery-account-${recovery.id}`}>Ingresó en</Label>
+                      <select id={`recovery-account-${recovery.id}`} className={selectClass} value={selectedAccount} onChange={(e) => setRecoveryAccounts((current) => ({ ...current, [recovery.id]: e.target.value }))}>
+                        <option value="">Elegí una cuenta</option>
+                        {realAccountsForRecovery.map((account) => <option key={account.id} value={account.id}>{account.name} ({account.currency})</option>)}
+                      </select>
+                    </div>
+                    <Button type="button" disabled={recover.isPending || !selectedAccount || !enteredAmount} onClick={() => recover.mutate({ recoveryId: recovery.id, amount: enteredAmount, accountToId: selectedAccount })}>Registrar cobro</Button>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
+        </section>
       )}
 
       <div className="flex flex-col gap-2">
