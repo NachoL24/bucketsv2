@@ -16,12 +16,9 @@ flutter pub get
 flutter run
 ```
 
-En la primera pantalla se configura:
+En la primera pantalla se inicia sesión con el mismo email y password de la versión web. La URL de staging se incorpora al build mediante `--dart-define=BUCKETS_BASE_URL=...`.
 
-- URL base de Buckets, sin `/` final;
-- API key de Buckets.
-
-La app consume el MCP HTTP existente (`/api/mcp`) y usa estas herramientas:
+El token de sesión mobile se guarda con `flutter_secure_storage` y no se incluye en el repositorio.
 
 - `get_overview`
 - `list_recoveries`
