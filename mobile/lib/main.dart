@@ -5,11 +5,12 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 const lavender = Color(0xFFB9A7FF);
+const bucketsBaseUrl = String.fromEnvironment('BUCKETS_BASE_URL');
 
 class McpClient {
-  McpClient(this.baseUrl, this.apiKey);
+  McpClient(this.baseUrl, this.token);
   final String baseUrl;
-  final String apiKey;
+  final String token;
 
   Future<dynamic> call(
     String name, [
@@ -19,7 +20,7 @@ class McpClient {
       Uri.parse('$baseUrl/api/mcp'),
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Bearer $apiKey',
+        'Authorization': 'Bearer $token',
       },
       body: jsonEncode({
         'jsonrpc': '2.0',
@@ -259,13 +260,18 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> load() async {
-    final url = await storage.read(key: 'baseUrl');
-    final key = await storage.read(key: 'apiKey');
-    if (url == null || key == null) {
-      setState(() => error = 'Configurá la conexión para empezar.');
+    final token = await storage.read(key: 'mobileToken');
+    if (bucketsBaseUrl.isEmpty) {
+      setState(
+        () => error = 'Esta versión no tiene configurada la URL de staging.',
+      );
       return;
     }
-    client = McpClient(url, key);
+    if (token == null) {
+      setState(() => error = 'Iniciá sesión para continuar.');
+      return;
+    }
+    client = McpClient(bucketsBaseUrl, token);
     try {
       final data = await client!.call('get_overview') as Map<String, dynamic>;
       final pending = await client!.call('list_recoveries') as List<dynamic>;
@@ -279,50 +285,73 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> settings() async {
-    final url = TextEditingController(
-      text: await storage.read(key: 'baseUrl') ?? '',
-    );
-    final key = TextEditingController(
-      text: await storage.read(key: 'apiKey') ?? '',
-    );
-    if (!mounted) return;
+  Future<void> login() async {
+    final email = TextEditingController();
+    final password = TextEditingController();
+    var pending = false;
     await showDialog<void>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Conexión Buckets'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: url,
-              decoration: const InputDecoration(labelText: 'URL de Buckets'),
+      builder: (_) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Entrar a Buckets'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: email,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(labelText: 'Email'),
+              ),
+              TextField(
+                controller: password,
+                obscureText: true,
+                decoration: const InputDecoration(labelText: 'Password'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: pending ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
             ),
-            TextField(
-              controller: key,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'API key'),
+            FilledButton(
+              onPressed: pending
+                  ? null
+                  : () async {
+                      setDialogState(() => pending = true);
+                      try {
+                        final response = await http.post(
+                          Uri.parse('$bucketsBaseUrl/api/mobile/auth/login'),
+                          headers: {'Content-Type': 'application/json'},
+                          body: jsonEncode({
+                            'email': email.text.trim(),
+                            'password': password.text,
+                          }),
+                        );
+                        if (response.statusCode != 200) {
+                          throw Exception('Email o password incorrectos.');
+                        }
+                        final body =
+                            jsonDecode(response.body) as Map<String, dynamic>;
+                        await storage.write(
+                          key: 'mobileToken',
+                          value: body['token'] as String,
+                        );
+                        if (dialogContext.mounted) Navigator.pop(dialogContext);
+                        await load();
+                      } catch (exception) {
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(exception.toString())),
+                          );
+                        }
+                        setDialogState(() => pending = false);
+                      }
+                    },
+              child: Text(pending ? 'Entrando...' : 'Entrar'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await storage.write(
-                key: 'baseUrl',
-                value: url.text.trim().replaceAll(RegExp(r'/$'), ''),
-              );
-              await storage.write(key: 'apiKey', value: key.text.trim());
-              if (mounted) Navigator.pop(context);
-              load();
-            },
-            child: const Text('Guardar'),
-          ),
-        ],
       ),
     );
   }
@@ -335,9 +364,7 @@ class _HomePageState extends State<HomePage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Buckets'),
-        actions: [
-          IconButton(onPressed: settings, icon: const Icon(Icons.settings)),
-        ],
+        actions: [IconButton(onPressed: login, icon: const Icon(Icons.login))],
       ),
       floatingActionButton: overview == null
           ? null
@@ -365,8 +392,8 @@ class _HomePageState extends State<HomePage> {
                     Text(error!, textAlign: TextAlign.center),
                     const SizedBox(height: 16),
                     FilledButton(
-                      onPressed: settings,
-                      child: const Text('Configurar'),
+                      onPressed: login,
+                      child: const Text('Iniciar sesión'),
                     ),
                   ],
                 ),
