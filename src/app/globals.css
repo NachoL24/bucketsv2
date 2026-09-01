@@ -158,6 +158,19 @@
       max-width: 100%;
     }
 
+    .app-main select {
+      appearance: none;
+      padding-right: 3.25rem;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%23B9A7FF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 1rem center;
+      background-size: 1.15rem;
+    }
+
+    .app-main select:focus {
+      background-position: right 1rem center;
+    }
+
     .app-bottom-nav {
       position: fixed !important;
       inset-inline: 0;
