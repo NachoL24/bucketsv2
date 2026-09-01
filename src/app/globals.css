@@ -134,11 +134,15 @@
 
   @media (max-width: 767px) {
     .app-main {
-      padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+      padding-bottom: calc(9rem + env(safe-area-inset-bottom));
     }
 
     .app-bottom-nav {
+      position: fixed !important;
+      inset-block-end: 0;
       padding-bottom: env(safe-area-inset-bottom);
+      transform: translateZ(0);
+      will-change: transform;
     }
   }
 }
