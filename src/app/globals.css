@@ -171,6 +171,15 @@
       background-position: right 1rem center;
     }
 
+    .app-main input[type="date"] {
+      padding-right: 3.25rem;
+    }
+
+    .app-main input[type="date"]::-webkit-calendar-picker-indicator {
+      margin-right: 0.75rem;
+      opacity: 0.8;
+    }
+
     .app-bottom-nav {
       position: fixed !important;
       inset-inline: 0;
