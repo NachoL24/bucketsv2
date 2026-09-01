@@ -5,6 +5,20 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // Módulos nativos / que no deben bundlearse en el server.
   serverExternalPackages: ["argon2", "@prisma/client"],
+  async headers() {
+    return [
+      {
+        // HTML dinámico: nunca conservar una versión vieja en Cloudflare/WebView.
+        source: "/((?!_next/static|_next/image).*)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "private, no-store, max-age=0, must-revalidate",
+          },
+        ],
+      },
+    ];
+  },
 };
 
 export default nextConfig;
