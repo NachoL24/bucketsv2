@@ -7,6 +7,7 @@ import { protectedProcedure, router } from "../trpc";
 
 const occurredAt = z.string().datetime().optional();
 const description = z.string().optional();
+const clientMutationId = z.string().uuid().optional();
 
 // Input discriminado por tipo. Los 5 tipos simples de Hito 1; credit_expense /
 // credit_payment entran en el slice de tarjeta.
@@ -17,6 +18,7 @@ const createInput = z.discriminatedUnion("type", [
     amountTo: positiveMoneyString,
     occurredAt,
     description,
+    clientMutationId,
   }),
   z.object({
     type: z.literal("expense"),
@@ -28,6 +30,7 @@ const createInput = z.discriminatedUnion("type", [
     sharedWith: z.string().trim().min(1).optional(),
     occurredAt,
     description,
+    clientMutationId,
   }),
   z.object({
     type: z.literal("transfer"),
@@ -36,6 +39,7 @@ const createInput = z.discriminatedUnion("type", [
     amount: positiveMoneyString,
     occurredAt,
     description,
+    clientMutationId,
   }),
   z.object({
     type: z.literal("exchange"),
@@ -45,6 +49,7 @@ const createInput = z.discriminatedUnion("type", [
     amountTo: positiveMoneyString,
     occurredAt,
     description,
+    clientMutationId,
   }),
   z.object({
     type: z.literal("bucket_transfer"),
@@ -53,6 +58,7 @@ const createInput = z.discriminatedUnion("type", [
     amount: positiveMoneyString,
     occurredAt,
     description,
+    clientMutationId,
   }),
   z.object({
     type: z.literal("credit_expense"),
@@ -64,6 +70,7 @@ const createInput = z.discriminatedUnion("type", [
     sharedWith: z.string().trim().min(1).optional(),
     occurredAt,
     description,
+    clientMutationId,
   }),
   z.object({
     type: z.literal("credit_payment"),
@@ -72,6 +79,7 @@ const createInput = z.discriminatedUnion("type", [
     amount: positiveMoneyString,
     occurredAt,
     description,
+    clientMutationId,
   }),
 ]);
 
