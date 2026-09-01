@@ -127,6 +127,20 @@
   html {
     @apply font-sans;
   }
+
+  body {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  @media (max-width: 767px) {
+    .app-main {
+      padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+    }
+
+    .app-bottom-nav {
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+  }
 }
 
 @layer components {

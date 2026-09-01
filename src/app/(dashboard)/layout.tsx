@@ -15,7 +15,7 @@ export default async function DashboardLayout({
   return (
     <div className="ambient-glow min-h-full bg-background">
       <DashboardNav />
-      <main className="min-h-full px-4 pb-24 pt-6 sm:px-6 md:ml-64 md:px-8 md:py-8 lg:px-10">
+      <main className="app-main min-h-full px-4 pt-6 sm:px-6 md:ml-64 md:px-8 md:py-8 lg:px-10">
         <div className="mx-auto w-full max-w-7xl">{children}</div>
       </main>
       <Toaster />
