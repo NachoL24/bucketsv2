@@ -33,4 +33,17 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Check out [the Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Android with Capacitor
+
+La app Android se construye sobre este mismo frontend web para mantener la misma UI, navegación y autenticación.
+
+- Capacitor 7 + Android
+- Java 21
+- `applicationId`: `app.buckets.mobile`
+- URL de staging integrada: `https://buckets-staging.zaosx.com`
+- Build: `npm ci && npx cap sync android && (cd android && ./gradlew assembleDebug)`
+- El APK de CI se publica como artifact del workflow `Build Capacitor Android`.
+
+El cliente Flutter anterior queda en `mobile/` como referencia durante la migración. El listener de notificaciones se agregará después mediante un plugin Android nativo.

@@ -6,6 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "cap:sync": "cap sync android",
+    "cap:open": "cap open android",
     "lint": "eslint",
     "test": "vitest",
     "test:run": "vitest run",
@@ -15,6 +17,8 @@
   "dependencies": {
     "@auth/prisma-adapter": "^2.11.2",
     "@base-ui/react": "^1.5.0",
+    "@capacitor/android": "^7.6.0",
+    "@capacitor/core": "^7.6.0",
     "@modelcontextprotocol/sdk": "^1.6.1",
     "@prisma/client": "^6.19.3",
     "@sentry/nextjs": "^10.56.0",
@@ -45,6 +49,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@capacitor/cli": "^7.6.0",
     "@playwright/test": "^1.60.0",
     "@tailwindcss/postcss": "^4",
     "@testing-library/jest-dom": "^6.9.1",
