@@ -1,0 +1,86 @@
+package app.buckets.mobile;
+
+import android.content.Intent;
+import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public class BucketsNotificationListenerService extends NotificationListenerService {
+    private static final String PREFS = "buckets-notification-capture";
+    private static final String KEY_QUEUE = "queue";
+    private static final Pattern AMOUNT = Pattern.compile("(?:[$€]|ARS\\s*)?\\s*([0-9][0-9.,]*)");
+
+    @Override
+    public void onNotificationPosted(StatusBarNotification notification) {
+        String packageName = notification.getPackageName();
+        if (!isSupportedPackage(packageName)) return;
+
+        String title = notification.getNotification().extras.getString("android.title", "");
+        CharSequence textValue = notification.getNotification().extras.getCharSequence("android.text");
+        String text = textValue == null ? "" : textValue.toString();
+        String rawText = (title + " " + text).trim();
+        Matcher matcher = AMOUNT.matcher(rawText);
+        if (!matcher.find()) return;
+
+        String amount = normalizeAmount(matcher.group(1));
+        try {
+            JSONObject candidate = new JSONObject();
+            candidate.put("id", UUID.randomUUID().toString());
+            candidate.put("source", sourceName(packageName));
+            candidate.put("amount", amount);
+            candidate.put("currency", rawText.contains("USD") ? "USD" : "ARS");
+            candidate.put("occurredAt", isoDate(notification.getPostTime()));
+            candidate.put("rawText", rawText);
+            append(candidate);
+        } catch (Exception ignored) {
+            // A malformed notification must never crash the listener.
+        }
+    }
+
+    private String isoDate(long timestamp) {
+        SimpleDateFormat formatter = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
+        formatter.setTimeZone(TimeZone.getTimeZone("UTC"));
+        return formatter.format(new Date(timestamp));
+    }
+
+    private boolean isSupportedPackage(String packageName) {
+        return packageName.contains("googlequicksearchbox")
+            || packageName.contains("google.android.apps.walletnfcrel")
+            || packageName.contains("galicia");
+    }
+
+    private String sourceName(String packageName) {
+        if (packageName.contains("google")) return "Google Pay";
+        return "Galicia";
+    }
+
+    private String normalizeAmount(String value) {
+        String normalized = value.replace(".", "").replace(",", ".");
+        return normalized;
+    }
+
+    private synchronized void append(JSONObject candidate) throws Exception {
+        String existing = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_QUEUE, "[]");
+        JSONArray queue = new JSONArray(existing);
+        queue.put(candidate);
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_QUEUE, queue.toString()).apply();
+        sendBroadcast(new Intent(BucketsNotificationCapturePlugin.ACTION_CAPTURED));
+    }
+
+    static JSONArray drain(android.content.Context context) throws Exception {
+        android.content.SharedPreferences preferences = context.getSharedPreferences(PREFS, MODE_PRIVATE);
+        JSONArray queue = new JSONArray(preferences.getString(KEY_QUEUE, "[]"));
+        preferences.edit().remove(KEY_QUEUE).apply();
+        return queue;
+    }
+}
