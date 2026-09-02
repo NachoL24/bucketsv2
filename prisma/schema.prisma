@@ -198,6 +198,8 @@ model BucketPeriod {
 model Movement {
   id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId      String       @map("user_id") @db.Uuid
+  // Clave generada por el cliente para reintentos offline idempotentes.
+  clientMutationId String? @map("client_mutation_id")
   type        MovementType
   occurredAt  DateTime     @map("occurred_at") @db.Timestamptz
   description String?
@@ -252,6 +254,7 @@ model Movement {
   @@index([accountFromId], map: "movements_account_from_idx")
   @@index([accountToId], map: "movements_account_to_idx")
   @@index([bucketId], map: "movements_bucket_idx")
+  @@unique([userId, clientMutationId], map: "movements_user_client_mutation_key")
   @@map("movements")
 }
 

@@ -21,6 +21,7 @@ export type CreateMovementInput =
       amountTo: string;
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
     }
   | {
       type: "expense";
@@ -35,6 +36,7 @@ export type CreateMovementInput =
       sharedWith?: string;
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
     }
   | {
       type: "transfer";
@@ -43,6 +45,7 @@ export type CreateMovementInput =
       amount: string;
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
     }
   | {
       type: "exchange";
@@ -52,6 +55,7 @@ export type CreateMovementInput =
       amountTo: string;
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
     }
   | {
       type: "bucket_transfer";
@@ -60,6 +64,7 @@ export type CreateMovementInput =
       amount: string;
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
     }
   | {
       type: "credit_expense";
@@ -74,6 +79,7 @@ export type CreateMovementInput =
       sharedWith?: string;
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
     }
   | {
       type: "credit_payment";
@@ -82,6 +88,7 @@ export type CreateMovementInput =
       amount: string;
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
     }
   | {
       type: "adjustment";
@@ -89,6 +96,7 @@ export type CreateMovementInput =
       delta: string; // firmado: + sube el saldo, − lo baja
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
     };
 
 function badRequest(message: string): never {
@@ -182,8 +190,21 @@ export async function createMovement(
   input: CreateMovementInput,
   metadata?: { source: string; recurrentRuleId: string; reminderId: string },
 ) {
+  if (input.clientMutationId) {
+    const existing = await db.movement.findFirst({
+      where: { userId, clientMutationId: input.clientMutationId },
+    });
+    if (existing) return existing;
+  }
+
   const occurredAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
-  const base = { userId, occurredAt, description: input.description, ...metadata };
+  const base = {
+    userId,
+    occurredAt,
+    description: input.description,
+    clientMutationId: input.clientMutationId,
+    ...metadata,
+  };
 
   switch (input.type) {
     case "income": {
