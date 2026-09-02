@@ -12,7 +12,7 @@ export type NotificationCandidateInput = {
 export type NotificationCandidate = NotificationCandidateInput & {
   id: string;
   sources: string[];
-  status: "needs_review" | "confirmed" | "ignored";
+  status: "needs_review" | "deferred" | "confirmed" | "ignored";
 };
 
 const DEDUPLICATION_WINDOW_MS = 60_000;
