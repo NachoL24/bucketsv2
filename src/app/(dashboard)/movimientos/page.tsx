@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -56,6 +57,8 @@ export default function MovimientosPage() {
   const overview = api.overview.get.useQuery();
   const recent = api.movement.list.useQuery();
   const recoveries = api.recovery.list.useQuery();
+  const recurringRules = api.recurrentRule.list.useQuery();
+  const recurringReminders = api.recurrentRule.listReminders.useQuery({ status: "pending" });
 
   const [type, setType] = useState<MovementType>("expense");
   const [accountFromId, setAccountFromId] = useState("");
@@ -73,6 +76,16 @@ export default function MovimientosPage() {
   const [recoveryAccounts, setRecoveryAccounts] = useState<Record<string, string>>({});
   const [rate, setRate] = useState("");
   const [pendingOffline, setPendingOffline] = useState<OutboxEntry[]>([]);
+  const [createMode, setCreateMode] = useState(false);
+  const [activeTab, setActiveTab] = useState<"movements" | "recurring">("movements");
+
+  useEffect(() => {
+    const selectedType = new URLSearchParams(window.location.search).get("new");
+    if (selectedType === "income" || selectedType === "expense" || selectedType === "transfer") {
+      setType(selectedType);
+      setCreateMode(true);
+    }
+  }, []);
 
   useEffect(() => {
     if (!isCapacitorClient()) return;
@@ -325,12 +338,22 @@ export default function MovimientosPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <p className="text-sm font-medium text-primary">Registro financiero</p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight">Movimientos</h1>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium text-primary">{createMode ? "Nueva carga" : "Registro financiero"}</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight">{createMode ? SELECTABLE_TYPE_LABELS[type] : "Movimientos"}</h1>
+        </div>
+        {createMode ? <Link href="/movimientos" className="rounded-xl border border-input px-3 py-2 text-sm text-muted-foreground">Volver</Link> : null}
       </div>
 
-      {accounts.length === 0 ? (
+      {!createMode && (
+        <div className="grid grid-cols-2 gap-1 rounded-xl border border-input bg-background/30 p-1" role="tablist" aria-label="Movimientos y recurrentes">
+          <button type="button" role="tab" aria-selected={activeTab === "movements"} onClick={() => setActiveTab("movements")} className={`min-h-11 rounded-lg px-3 text-sm font-medium ${activeTab === "movements" ? "bg-primary/15 text-primary" : "text-muted-foreground"}`}>Movimientos</button>
+          <button type="button" role="tab" aria-selected={activeTab === "recurring"} onClick={() => setActiveTab("recurring")} className={`min-h-11 rounded-lg px-3 text-sm font-medium ${activeTab === "recurring" ? "bg-primary/15 text-primary" : "text-muted-foreground"}`}>Recurrentes</button>
+        </div>
+      )}
+
+      {createMode && (accounts.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           Creá al menos una cuenta antes de cargar movimientos.
         </p>
@@ -454,9 +477,9 @@ export default function MovimientosPage() {
             </form>
           </CardContent>
         </Card>
-      )}
+      ))}
 
-      {recoveries.data && recoveries.data.length > 0 && (
+      {activeTab === "movements" && recoveries.data && recoveries.data.length > 0 && (
         <section className="space-y-3" aria-label="Dinero a recuperar">
           <div>
             <h2 className="text-base font-semibold">A recuperar</h2>
@@ -499,7 +522,23 @@ export default function MovimientosPage() {
         </section>
       )}
 
-      <div className="flex flex-col gap-2">
+      {activeTab === "recurring" && (
+        <section className="space-y-3" aria-label="Reglas recurrentes y pendientes">
+          <div className="flex items-center justify-between gap-3">
+            <div><h2 className="text-base font-semibold">Reglas activas</h2><p className="text-sm text-muted-foreground">Pagos y movimientos programados.</p></div>
+            <Link href="/recurrentes?new=1" className="rounded-xl border border-input px-3 py-2 text-sm text-primary">Nueva regla</Link>
+          </div>
+          {(recurringRules.data ?? []).filter((rule) => rule.active).map((rule) => (
+            <Card key={rule.id} className="glass-panel"><CardContent className="flex items-center justify-between gap-3 p-4"><div className="min-w-0"><p className="truncate font-medium">{rule.name}</p><p className="text-sm text-muted-foreground">{formatCurrency(rule.amountExpected.toString(), rule.currency)} · {rule.frequency === "monthly" ? `día ${rule.dayOfMonth}` : "semanal"}</p></div><span className="text-xs text-emerald-400">Activa</span></CardContent></Card>
+          ))}
+          {recurringRules.data?.filter((rule) => rule.active).length === 0 && <p className="text-sm text-muted-foreground">No tenés reglas activas.</p>}
+          <div className="pt-3"><h2 className="text-base font-semibold">Pendientes</h2><p className="text-sm text-muted-foreground">Movimientos esperando confirmación.</p></div>
+          {(recurringReminders.data ?? []).map((reminder) => <Card key={reminder.id} className="border-primary/30 bg-primary/5"><CardContent className="flex items-center justify-between gap-3 p-4"><div className="min-w-0"><p className="truncate font-medium">{reminder.description}</p><p className="text-sm text-muted-foreground">{formatCurrency(reminder.amountExpected.toString(), reminder.currency)}</p></div><span className="text-xs text-primary">Pendiente</span></CardContent></Card>)}
+          {recurringReminders.data?.length === 0 && <p className="text-sm text-muted-foreground">No tenés pendientes.</p>}
+        </section>
+      )}
+
+      {activeTab === "movements" && <div className="flex flex-col gap-2">
         {pendingOffline.length > 0 && (
           <section className="space-y-2" aria-label="Movimientos pendientes de sincronización">
             <h2 className="text-sm font-medium text-primary">Pendientes de sincronización</h2>
@@ -575,7 +614,7 @@ export default function MovimientosPage() {
             </Card>
           );
         })}
-      </div>
+      </div>}
     </div>
   );
 }
