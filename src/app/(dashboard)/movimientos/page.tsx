@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { api } from "@/trpc/react";
 import { formatCurrency } from "@/lib/format";
 import { money } from "@/lib/money";
+import { isCapacitorClient, shouldQueueOffline } from "@/lib/offline/submit";
+import { IndexedDbOutboxRepository, type OfflineMovementPayload } from "@/lib/offline/outbox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -85,8 +87,46 @@ export default function MovimientosPage() {
       setDescription("");
       toast.success("Movimiento cargado");
     },
-    onError: (e) => toast.error(e.message),
+    onError: () => {},
   });
+
+  const outbox = new IndexedDbOutboxRepository();
+  type CreateInput = Parameters<typeof create.mutate>[0];
+
+  async function submit(input: CreateInput) {
+    const clientMutationId = crypto.randomUUID();
+    const payload = {
+      ...input,
+      clientMutationId,
+    } as CreateInput;
+    const isOnline = typeof navigator === "undefined" || navigator.onLine;
+
+    if (shouldQueueOffline({ isCapacitor: isCapacitorClient(), online: isOnline, message: "" })) {
+      await outbox.enqueue({
+        clientMutationId,
+        payload: payload as unknown as OfflineMovementPayload,
+        createdAt: new Date().toISOString(),
+      });
+      toast.success("Guardado localmente; se sincroniza al volver internet.");
+      return;
+    }
+
+    try {
+      await create.mutateAsync(payload);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Error de red";
+      if (shouldQueueOffline({ isCapacitor: isCapacitorClient(), online: isOnline, message })) {
+        await outbox.enqueue({
+          clientMutationId,
+          payload: payload as unknown as OfflineMovementPayload,
+          createdAt: new Date().toISOString(),
+        });
+        toast.success("Guardado localmente; se sincroniza al volver internet.");
+        return;
+      }
+      toast.error(message);
+    }
+  }
 
   const del = api.movement.delete.useMutation({
     onSuccess: async () => {
@@ -145,7 +185,7 @@ export default function MovimientosPage() {
     try {
       switch (type) {
         case "income":
-          create.mutate({ type, accountToId, amountTo: amount, occurredAt, description: desc });
+          submit({ type, accountToId, amountTo: amount, occurredAt, description: desc });
           break;
         case "expense": {
           const shared = {
@@ -157,7 +197,7 @@ export default function MovimientosPage() {
           };
           if (spendAccount?.type === "credit_card") {
             // Gasto con tarjeta: transparente para el usuario, se envía como credit_expense.
-            create.mutate({
+            submit({
               type: "credit_expense",
               accountToId: accountFromId,
               bucketId,
@@ -168,7 +208,7 @@ export default function MovimientosPage() {
               description: desc,
             });
           } else {
-            create.mutate({
+            submit({
               type: "expense",
               accountFromId,
               amountFrom: amount,
@@ -193,7 +233,7 @@ export default function MovimientosPage() {
               from.currency === "USD"
                 ? money(amount).times(money(r)).toString()
                 : money(amount).div(money(r)).toDecimalPlaces(4).toString();
-            create.mutate({
+            submit({
               type: "exchange",
               accountFromId,
               accountToId,
@@ -203,12 +243,12 @@ export default function MovimientosPage() {
               description: desc,
             });
           } else {
-            create.mutate({ type: "transfer", accountFromId, accountToId, amount, occurredAt, description: desc });
+            submit({ type: "transfer", accountFromId, accountToId, amount, occurredAt, description: desc });
           }
           break;
         }
         case "credit_payment":
-          create.mutate({ type, accountFromId, accountToId, amount, occurredAt, description: desc });
+          submit({ type, accountFromId, accountToId, amount, occurredAt, description: desc });
           break;
       }
     } catch {
