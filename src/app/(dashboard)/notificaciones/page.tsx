@@ -2,8 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Bell, Clock3, EyeOff } from "lucide-react";
+import { toast } from "sonner";
 
+import { api } from "@/trpc/react";
+import { buildMovementFromNotification } from "@/lib/offline/notification-review";
+import { IndexedDbOutboxRepository } from "@/lib/offline/outbox";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/format";
 import {
@@ -15,8 +21,16 @@ import { isCapacitorClient } from "@/lib/offline/submit";
 const inbox = new IndexedDbNotificationInboxRepository();
 
 export default function NotificacionesPage() {
+  const overview = api.overview.get.useQuery();
+  const create = api.movement.create.useMutation();
   const [candidates, setCandidates] = useState<NotificationCandidate[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reviewing, setReviewing] = useState<NotificationCandidate | null>(null);
+  const [movementType, setMovementType] = useState<"income" | "expense" | "transfer" | "credit_payment">("expense");
+  const [accountFromId, setAccountFromId] = useState("");
+  const [accountToId, setAccountToId] = useState("");
+  const [bucketId, setBucketId] = useState("");
+  const [description, setDescription] = useState("");
   const refresh = useCallback(async () => {
     if (!isCapacitorClient()) {
       setLoading(false);
@@ -34,6 +48,60 @@ export default function NotificacionesPage() {
     await inbox.updateStatus(id, status);
     await refresh();
   }
+
+  async function confirmReview() {
+    if (!reviewing) return;
+    try {
+      const selectedAccount = (overview.data?.accounts ?? []).find(
+        (account) => account.id === accountFromId,
+      );
+      const reviewed = buildMovementFromNotification({
+        notificationId: reviewing.id,
+        amount: reviewing.amount,
+        currency: reviewing.currency,
+        occurredAt: reviewing.occurredAt,
+        type: movementType,
+        accountFromId: movementType === "income" ? undefined : accountFromId,
+        accountToId: movementType === "income" || movementType === "transfer" || movementType === "credit_payment" ? accountToId : undefined,
+        accountIsCreditCard: movementType === "expense" && selectedAccount?.type === "credit_card",
+        bucketId: movementType === "expense" ? bucketId || undefined : undefined,
+        description,
+      });
+      const clientMutationId = crypto.randomUUID();
+      const payload = { ...reviewed, clientMutationId };
+      const online = typeof navigator === "undefined" || navigator.onLine;
+      if (online) {
+        await create.mutateAsync(payload as Parameters<typeof create.mutateAsync>[0]);
+      } else {
+        await new IndexedDbOutboxRepository().enqueue({
+          clientMutationId,
+          payload,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      await inbox.updateStatus(reviewing.id, "confirmed");
+      setReviewing(null);
+      setDescription("");
+      await refresh();
+      toast.success(online ? "Movimiento confirmado" : "Guardado para sincronizar");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "No se pudo confirmar");
+    }
+  }
+
+  function startReview(candidate: NotificationCandidate) {
+    setReviewing(candidate);
+    setMovementType("expense");
+    setAccountFromId("");
+    setAccountToId("");
+    setBucketId("");
+    setDescription(candidate.merchant ?? "");
+  }
+
+  const accounts = overview.data?.accounts ?? [];
+  const buckets = overview.data?.buckets ?? [];
+  const compatibleAccounts = accounts.filter((account) => account.currency === reviewing?.currency);
+  const compatibleBuckets = buckets.filter((bucket) => !bucket.isPaymentBucket && bucket.currency === reviewing?.currency);
 
   return (
     <div className="flex flex-col gap-6">
@@ -80,8 +148,66 @@ export default function NotificacionesPage() {
                   <p>{new Date(candidate.occurredAt).toLocaleString("es-AR")}</p>
                   <p className="whitespace-pre-line break-words">{candidate.rawText}</p>
                 </div>
+                {reviewing?.id === candidate.id ? (
+                  <div className="space-y-3 rounded-xl border border-primary/30 bg-background/30 p-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="flex flex-col gap-2">
+                        <Label htmlFor={`notification-type-${candidate.id}`}>Tipo de movimiento</Label>
+                        <select id={`notification-type-${candidate.id}`} className="h-11 rounded-xl border border-input bg-background/40 px-3 text-sm" value={movementType} onChange={(event) => setMovementType(event.target.value as typeof movementType)}>
+                          <option value="expense">Gasto</option>
+                          <option value="income">Ingreso</option>
+                          <option value="transfer">Transferencia</option>
+                          <option value="credit_payment">Pago de tarjeta</option>
+                        </select>
+                      </div>
+                      {movementType === "income" ? (
+                        <div className="flex flex-col gap-2">
+                          <Label htmlFor={`notification-account-to-${candidate.id}`}>Cuenta destino</Label>
+                          <select id={`notification-account-to-${candidate.id}`} className="h-11 rounded-xl border border-input bg-background/40 px-3 text-sm" value={accountToId} onChange={(event) => setAccountToId(event.target.value)}>
+                            <option value="">Elegí una cuenta</option>
+                            {compatibleAccounts.filter((account) => account.type !== "credit_card").map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+                          </select>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          <Label htmlFor={`notification-account-from-${candidate.id}`}>Cuenta / tarjeta</Label>
+                          <select id={`notification-account-from-${candidate.id}`} className="h-11 rounded-xl border border-input bg-background/40 px-3 text-sm" value={accountFromId} onChange={(event) => setAccountFromId(event.target.value)}>
+                            <option value="">Elegí una cuenta</option>
+                            {compatibleAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                    {movementType === "transfer" || movementType === "credit_payment" ? (
+                      <div className="flex flex-col gap-2">
+                        <Label htmlFor={`notification-account-destination-${candidate.id}`}>{movementType === "transfer" ? "Cuenta destino" : "Tarjeta"}</Label>
+                        <select id={`notification-account-destination-${candidate.id}`} className="h-11 rounded-xl border border-input bg-background/40 px-3 text-sm" value={accountToId} onChange={(event) => setAccountToId(event.target.value)}>
+                          <option value="">Elegí una cuenta</option>
+                          {compatibleAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+                        </select>
+                      </div>
+                    ) : null}
+                    {movementType === "expense" && (
+                      <div className="flex flex-col gap-2">
+                        <Label htmlFor={`notification-bucket-${candidate.id}`}>Bucket / categoría</Label>
+                        <select id={`notification-bucket-${candidate.id}`} className="h-11 rounded-xl border border-input bg-background/40 px-3 text-sm" value={bucketId} onChange={(event) => setBucketId(event.target.value)}>
+                          <option value="">Sin bucket</option>
+                          {compatibleBuckets.map((bucket) => <option key={bucket.id} value={bucket.id}>{bucket.name}</option>)}
+                        </select>
+                      </div>
+                    )}
+                    <div className="flex flex-col gap-2">
+                      <Label htmlFor={`notification-description-${candidate.id}`}>Descripción</Label>
+                      <Input id={`notification-description-${candidate.id}`} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Qué fue este movimiento" />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" disabled={create.isPending} onClick={() => void confirmReview()}>{create.isPending ? "Guardando..." : "Confirmar movimiento"}</Button>
+                      <Button type="button" variant="ghost" onClick={() => setReviewing(null)}>Cancelar</Button>
+                    </div>
+                  </div>
+                ) : null}
                 <div className="flex flex-wrap gap-2">
-                  <Button type="button" className="gap-2" disabled>
+                  <Button type="button" className="gap-2" onClick={() => startReview(candidate)}>
                     <Bell className="size-4" /> Completar movimiento
                   </Button>
                   <Button type="button" variant="outline" className="gap-2" onClick={() => void updateStatus(candidate.id, "deferred")}>
