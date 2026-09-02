@@ -4,7 +4,6 @@ import Link from "next/link";
 import { Bell } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { Button } from "@/components/ui/button";
 import { IndexedDbNotificationInboxRepository } from "@/lib/offline/notification-inbox-repository";
 import { isCapacitorClient } from "@/lib/offline/submit";
 
@@ -25,17 +24,19 @@ export function NotificationsShortcut() {
 
   return (
     <div className="flex justify-end">
-      <Button asChild variant="outline" size="sm" className="relative min-h-11 gap-2 rounded-xl">
-        <Link href="/notificaciones" aria-label={count > 0 ? `Avisos, ${count} pendientes` : "Avisos"}>
-          <Bell className="size-4" />
-          <span>Avisos</span>
-          {count > 0 && (
-            <span className="flex size-5 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">
-              {count > 9 ? "9+" : count}
-            </span>
-          )}
-        </Link>
-      </Button>
+      <Link
+        href="/notificaciones"
+        aria-label={count > 0 ? `Avisos, ${count} pendientes` : "Avisos"}
+        className="relative inline-flex min-h-11 items-center gap-2 rounded-xl border border-input bg-background/40 px-3 text-sm font-medium transition-colors hover:bg-muted"
+      >
+        <Bell className="size-4" />
+        <span>Avisos</span>
+        {count > 0 && (
+          <span className="flex size-5 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground">
+            {count > 9 ? "9+" : count}
+          </span>
+        )}
+      </Link>
     </div>
   );
 }
