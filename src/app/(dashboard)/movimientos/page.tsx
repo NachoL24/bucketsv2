@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { api } from "@/trpc/react";
 import { formatCurrency } from "@/lib/format";
 import { money } from "@/lib/money";
 import { isCapacitorClient, shouldQueueOffline } from "@/lib/offline/submit";
-import { IndexedDbOutboxRepository, type OfflineMovementPayload } from "@/lib/offline/outbox";
+import { IndexedDbOutboxRepository, type OfflineMovementPayload, type OutboxEntry } from "@/lib/offline/outbox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -72,6 +72,20 @@ export default function MovimientosPage() {
   const [recoveryAmounts, setRecoveryAmounts] = useState<Record<string, string>>({});
   const [recoveryAccounts, setRecoveryAccounts] = useState<Record<string, string>>({});
   const [rate, setRate] = useState("");
+  const [pendingOffline, setPendingOffline] = useState<OutboxEntry[]>([]);
+
+  useEffect(() => {
+    if (!isCapacitorClient()) return;
+    const outbox = new IndexedDbOutboxRepository();
+    const refresh = () => void outbox.pending().then(setPendingOffline);
+    refresh();
+    window.addEventListener("online", refresh);
+    const interval = window.setInterval(refresh, 1500);
+    return () => {
+      window.removeEventListener("online", refresh);
+      window.clearInterval(interval);
+    };
+  }, []);
 
   const create = api.movement.create.useMutation({
     onSuccess: async () => {
@@ -486,8 +500,42 @@ export default function MovimientosPage() {
       )}
 
       <div className="flex flex-col gap-2">
+        {pendingOffline.length > 0 && (
+          <section className="space-y-2" aria-label="Movimientos pendientes de sincronización">
+            <h2 className="text-sm font-medium text-primary">Pendientes de sincronización</h2>
+            {pendingOffline.map((entry) => {
+              const payload = entry.payload;
+              const amount = [payload.amountTo, payload.amountFrom, payload.amount]
+                .find((value): value is string => typeof value === "string");
+              const accountId = [payload.accountToId, payload.accountFromId]
+                .find((value): value is string => typeof value === "string");
+              const currency = accounts.find((account) => account.id === accountId)?.currency;
+              const occurredAt = typeof payload.occurredAt === "string" ? payload.occurredAt : entry.createdAt;
+              const status = entry.status === "failed" ? "Error; se reintentará" : "Pendiente";
+              return (
+                <Card key={entry.clientMutationId} className="glass-panel border-primary/40">
+                  <CardContent className="grid gap-2 p-4 sm:flex sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="break-words text-sm font-medium">
+                        {MOVEMENT_LABELS[payload.type] ?? payload.type}
+                        {typeof payload.description === "string" ? ` · ${payload.description}` : ""}
+                      </p>
+                      <p className="text-xs text-primary">{status} · {new Date(occurredAt).toLocaleDateString("es-AR")}</p>
+                    </div>
+                    {amount && (
+                      <p className="shrink-0 text-sm font-semibold tabular-nums">
+                        {currency ? formatCurrency(amount, currency) : amount}
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </section>
+        )}
+
         <h2 className="text-sm font-medium text-muted-foreground">Últimos movimientos</h2>
-        {(recent.data ?? []).length === 0 && (
+        {(recent.data ?? []).length === 0 && pendingOffline.length === 0 && (
           <p className="text-sm text-muted-foreground">Sin movimientos todavía.</p>
         )}
         {(recent.data ?? []).map((m) => {
