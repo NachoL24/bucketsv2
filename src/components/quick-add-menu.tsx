@@ -5,17 +5,17 @@ import { useState } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, Plus, X } from "lucide-react";
 
 const actions = [
-  { href: "/movimientos?new=income", label: "Ingreso", icon: ArrowDownLeft, color: "bg-emerald-500", x: "clamp(-180px, -42vw, -95px)", bottom: 18 },
-  { href: "/movimientos?new=expense", label: "Gasto", icon: ArrowUpRight, color: "bg-rose-500", x: "clamp(-78px, -18vw, -58px)", bottom: 164 },
-  { href: "/movimientos?new=transfer", label: "Transferencia", icon: ArrowLeftRight, color: "bg-violet-500", x: "clamp(58px, 18vw, 78px)", bottom: 164 },
-  { href: "/recurrentes?new=1", label: "Recurrente", icon: CalendarClock, color: "bg-amber-500", x: "clamp(95px, 42vw, 180px)", bottom: 18 },
+  { href: "/movimientos?new=income", label: "Ingreso", icon: ArrowDownLeft, color: "bg-emerald-500", x: "clamp(-140px, -34vw, -78px)", bottom: 12 },
+  { href: "/movimientos?new=expense", label: "Gasto", icon: ArrowUpRight, color: "bg-rose-500", x: "clamp(-62px, -15vw, -46px)", bottom: 130 },
+  { href: "/movimientos?new=transfer", label: "Transferencia", icon: ArrowLeftRight, color: "bg-violet-500", x: "clamp(46px, 15vw, 62px)", bottom: 130 },
+  { href: "/recurrentes?new=1", label: "Recurrente", icon: CalendarClock, color: "bg-amber-500", x: "clamp(78px, 34vw, 140px)", bottom: 12 },
 ];
 
 export function QuickAddMenu() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      {open && <button type="button" aria-label="Cerrar menú de carga" onClick={() => setOpen(false)} className="fixed inset-0 z-[55] cursor-default bg-background/45 backdrop-blur-[2px]" />}
+      {open && <button type="button" aria-label="Cerrar menú de carga" onClick={() => setOpen(false)} className="fixed inset-0 z-[55] cursor-default bg-[radial-gradient(ellipse_280px_300px_at_50%_100%,rgba(8,7,18,0.78)_0%,rgba(8,7,18,0.46)_42%,transparent_100%)] backdrop-blur-[5px] [mask-image:radial-gradient(ellipse_330px_390px_at_50%_100%,black_0%,black_45%,transparent_100%)]" />}
       <div className="relative flex flex-1 justify-center md:my-3 md:flex-none">
         <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] h-52 md:absolute md:inset-auto md:bottom-16 md:left-1/2 md:h-52 md:w-80 md:-translate-x-1/2">
           {actions.map(({ href, label, icon: Icon, color, x, bottom }, index) => (
