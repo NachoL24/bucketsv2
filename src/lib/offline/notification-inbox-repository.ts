@@ -1,4 +1,6 @@
 
+import { type NotificationCandidate } from "@/lib/offline/notifications";
+
 const INBOX_DB_NAME = "buckets-offline";
 const INBOX_STORE_NAME = "notification-inbox";
 const INBOX_DB_VERSION = 2;
