@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { BarChart3, Bell, CreditCard, FolderKanban, House, LogOut, Repeat2, WalletCards } from "lucide-react";
+import { BarChart3, CreditCard, FolderKanban, House, LogOut, Repeat2, WalletCards } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,6 @@ const links = [
   { href: "/buckets", label: "Buckets", icon: FolderKanban },
   { href: "/movimientos", label: "Movimientos", icon: BarChart3 },
   { href: "/recurrentes", label: "Recurrentes", icon: Repeat2 },
-  { href: "/notificaciones", label: "Avisos", icon: Bell },
 ];
 
 export function DashboardNav() {
