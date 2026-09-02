@@ -17,6 +17,7 @@ import {
 } from "@/lib/offline/notification-inbox-repository";
 import { type NotificationCandidate } from "@/lib/offline/notifications";
 import { isCapacitorClient } from "@/lib/offline/submit";
+import { NotificationCapture } from "@/lib/offline/notification-capture";
 
 const inbox = new IndexedDbNotificationInboxRepository();
 
@@ -113,6 +114,11 @@ export default function NotificacionesPage() {
         <p className="mt-2 text-sm text-muted-foreground">
           Revisá los pagos detectados antes de convertirlos en movimientos.
         </p>
+        {isCapacitorClient() && (
+          <Button type="button" variant="outline" className="mt-3" onClick={() => void NotificationCapture.openNotificationAccessSettings()}>
+            Activar lectura de notificaciones
+          </Button>
+        )}
       </div>
 
       {!isCapacitorClient() ? (
