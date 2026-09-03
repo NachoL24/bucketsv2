@@ -52,7 +52,11 @@ const MOVEMENT_LABELS: Record<string, string> = {
 const selectClass =
   "h-11 rounded-xl border border-input bg-background/40 px-3 text-sm outline-none transition focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
-export default function MovimientosPage() {
+export default function MovimientosRoute() {
+  return <MovimientosPage />;
+}
+
+export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) {
   const utils = api.useUtils();
   const overview = api.overview.get.useQuery();
   const recent = api.movement.list.useQuery();
@@ -76,11 +80,11 @@ export default function MovimientosPage() {
   const [recoveryAccounts, setRecoveryAccounts] = useState<Record<string, string>>({});
   const [rate, setRate] = useState("");
   const [pendingOffline, setPendingOffline] = useState<OutboxEntry[]>([]);
-  const [createMode, setCreateMode] = useState(false);
+  const [createMode, setCreateMode] = useState(dedicated);
   const [activeTab, setActiveTab] = useState<"movements" | "recurring">("movements");
 
   useEffect(() => {
-    const selectedType = new URLSearchParams(window.location.search).get("new");
+    const selectedType = new URLSearchParams(window.location.search).get("type") ?? new URLSearchParams(window.location.search).get("new");
     if (selectedType === "income" || selectedType === "expense" || selectedType === "transfer") {
       setType(selectedType);
       setCreateMode(true);
@@ -343,7 +347,7 @@ export default function MovimientosPage() {
           <p className="text-sm font-medium text-primary">{createMode ? "Nueva carga" : "Registro financiero"}</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">{createMode ? SELECTABLE_TYPE_LABELS[type] : "Movimientos"}</h1>
         </div>
-        {createMode ? <Link href="/movimientos" className="rounded-xl border border-input px-3 py-2 text-sm text-muted-foreground">Volver</Link> : null}
+        {createMode ? <Link href={dedicated ? "/" : "/movimientos"} className="rounded-xl border border-input px-3 py-2 text-sm text-muted-foreground">Volver</Link> : null}
       </div>
 
       {!createMode && (
@@ -479,7 +483,7 @@ export default function MovimientosPage() {
         </Card>
       ))}
 
-      {activeTab === "movements" && recoveries.data && recoveries.data.length > 0 && (
+      {!dedicated && activeTab === "movements" && recoveries.data && recoveries.data.length > 0 && (
         <section className="space-y-3" aria-label="Dinero a recuperar">
           <div>
             <h2 className="text-base font-semibold">A recuperar</h2>
@@ -522,7 +526,7 @@ export default function MovimientosPage() {
         </section>
       )}
 
-      {activeTab === "recurring" && (
+      {!dedicated && activeTab === "recurring" && (
         <section className="space-y-3" aria-label="Reglas recurrentes y pendientes">
           <div className="flex items-center justify-between gap-3">
             <div><h2 className="text-base font-semibold">Reglas activas</h2><p className="text-sm text-muted-foreground">Pagos y movimientos programados.</p></div>
@@ -538,7 +542,7 @@ export default function MovimientosPage() {
         </section>
       )}
 
-      {activeTab === "movements" && <div className="flex flex-col gap-2">
+      {!dedicated && activeTab === "movements" && <div className="flex flex-col gap-2">
         {pendingOffline.length > 0 && (
           <section className="space-y-2" aria-label="Movimientos pendientes de sincronización">
             <h2 className="text-sm font-medium text-primary">Pendientes de sincronización</h2>

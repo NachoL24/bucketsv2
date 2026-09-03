@@ -5,9 +5,9 @@ import { useEffect, useState } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, Plus, X } from "lucide-react";
 
 const actions = [
-  { href: "/movimientos?new=income", label: "Ingreso", icon: ArrowDownLeft, color: "bg-emerald-500", x: "clamp(-140px, -34vw, -78px)", bottom: 12 },
-  { href: "/movimientos?new=expense", label: "Gasto", icon: ArrowUpRight, color: "bg-rose-500", x: "clamp(-62px, -15vw, -46px)", bottom: 130 },
-  { href: "/movimientos?new=transfer", label: "Transferencia", icon: ArrowLeftRight, color: "bg-violet-500", x: "clamp(46px, 15vw, 62px)", bottom: 130 },
+  { href: "/movimientos/nuevo?type=income", label: "Ingreso", icon: ArrowDownLeft, color: "bg-emerald-500", x: "clamp(-140px, -34vw, -78px)", bottom: 12 },
+  { href: "/movimientos/nuevo?type=expense", label: "Gasto", icon: ArrowUpRight, color: "bg-rose-500", x: "clamp(-62px, -15vw, -46px)", bottom: 130 },
+  { href: "/movimientos/nuevo?type=transfer", label: "Transferencia", icon: ArrowLeftRight, color: "bg-violet-500", x: "clamp(46px, 15vw, 62px)", bottom: 130 },
   { href: "/recurrentes?new=1", label: "Recurrente", icon: CalendarClock, color: "bg-amber-500", x: "clamp(78px, 34vw, 140px)", bottom: 12 },
 ];
 
