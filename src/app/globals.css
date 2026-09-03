@@ -137,12 +137,14 @@
 
   .quick-add-action {
     left: calc(50% + var(--quick-add-x));
+    bottom: var(--quick-add-bottom);
   }
 
   @media (min-width: 768px) {
     .quick-add-action {
       left: auto;
       right: calc(32px + 160px - var(--quick-add-desktop-x));
+      bottom: var(--quick-add-desktop-bottom);
     }
   }
 
