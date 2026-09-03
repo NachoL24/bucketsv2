@@ -15,7 +15,7 @@ export function QuickAddMenu() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      {open && <button type="button" aria-label="Cerrar menú de carga" onClick={() => setOpen(false)} className="fixed inset-0 z-[55] cursor-default bg-[radial-gradient(ellipse_280px_300px_at_50%_100%,rgba(8,7,18,0.78)_0%,rgba(8,7,18,0.46)_42%,transparent_100%)] backdrop-blur-[5px] [mask-image:radial-gradient(ellipse_330px_390px_at_50%_100%,black_0%,black_45%,transparent_100%)]" />}
+      {open && <button type="button" aria-label="Cerrar menú de carga" onClick={() => setOpen(false)} className="fixed inset-0 z-[55] cursor-default bg-[radial-gradient(ellipse_500px_720px_at_50%_100%,rgba(8,7,18,0.78)_0%,rgba(8,7,18,0.46)_48%,transparent_100%)] backdrop-blur-[6px] [mask-image:radial-gradient(ellipse_650px_780px_at_50%_100%,black_0%,black_42%,transparent_100%)]" />}
       <div className="relative flex flex-1 justify-center md:my-3 md:flex-none">
         <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] h-52 md:absolute md:inset-auto md:bottom-16 md:left-1/2 md:h-52 md:w-80 md:-translate-x-1/2">
           {actions.map(({ href, label, icon: Icon, color, x, bottom }, index) => (
