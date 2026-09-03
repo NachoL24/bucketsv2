@@ -78,7 +78,23 @@ public class BucketsNotificationListenerService extends NotificationListenerServ
     }
 
     private String normalizeAmount(String value) {
-        String normalized = value.replace(".", "").replace(",", ".");
+        String normalized = value.trim();
+        int lastDot = normalized.lastIndexOf('.');
+        int lastComma = normalized.lastIndexOf(',');
+        if (lastDot >= 0 && lastComma >= 0) {
+            if (lastDot > lastComma) {
+                normalized = normalized.replace(",", "");
+            } else {
+                normalized = normalized.replace(".", "").replace(",", ".");
+            }
+        } else if (lastDot >= 0) {
+            int decimals = normalized.length() - lastDot - 1;
+            if (decimals == 3) normalized = normalized.replace(".", "");
+        } else if (lastComma >= 0) {
+            int decimals = normalized.length() - lastComma - 1;
+            if (decimals == 3) normalized = normalized.replace(",", "");
+            else normalized = normalized.replace(",", ".");
+        }
         return normalized;
     }
 
