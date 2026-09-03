@@ -26,9 +26,7 @@ public class BucketsNotificationListenerService extends NotificationListenerServ
         if (!isSupportedPackage(packageName)) return;
 
         String title = notification.getNotification().extras.getString("android.title", "");
-        CharSequence textValue = notification.getNotification().extras.getCharSequence("android.text");
-        String text = textValue == null ? "" : textValue.toString();
-        String rawText = (title + " " + text).trim();
+        String rawText = extractNotificationText(notification, title);
         if (!isPaymentNotification(rawText)) return;
         Matcher matcher = AMOUNT.matcher(rawText);
         if (!matcher.find()) return;
@@ -46,6 +44,23 @@ public class BucketsNotificationListenerService extends NotificationListenerServ
         } catch (Exception ignored) {
             // A malformed notification must never crash the listener.
         }
+    }
+
+    private String extractNotificationText(StatusBarNotification notification, String title) {
+        android.os.Bundle extras = notification.getNotification().extras;
+        StringBuilder content = new StringBuilder(title == null ? "" : title);
+        String[] keys = {"android.text", "android.bigText", "android.subText"};
+        for (String key : keys) {
+            CharSequence value = extras.getCharSequence(key);
+            if (value != null) content.append(' ').append(value);
+        }
+        CharSequence[] lines = extras.getCharSequenceArray("android.textLines");
+        if (lines != null) {
+            for (CharSequence line : lines) {
+                if (line != null) content.append(' ').append(line);
+            }
+        }
+        return content.toString().trim();
     }
 
     private String isoDate(long timestamp) {
