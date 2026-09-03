@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, Plus, X } from "lucide-react";
 
@@ -13,26 +14,35 @@ const actions = [
 
 export function QuickAddMenu() {
   const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
+    setMounted(true);
     document.documentElement.classList.toggle("quick-add-open", open);
     return () => document.documentElement.classList.remove("quick-add-open");
   }, [open]);
 
+  const menu = mounted && open ? createPortal(
+    <>
+      <button type="button" aria-label="Cerrar menú de carga" onClick={() => setOpen(false)} className="fixed inset-0 z-[55] cursor-default bg-[linear-gradient(to_top,rgba(8,7,18,0.82)_0%,rgba(8,7,18,0.58)_30%,rgba(8,7,18,0.22)_58%,transparent_82%)] backdrop-blur-[5px]" />
+      <div className="pointer-events-none fixed inset-0 z-[60]">
+        {actions.map(({ href, label, icon: Icon, color, x, desktopX, bottom, desktopBottom }, index) => (
+          <Link key={href} href={href} onClick={() => setOpen(false)} className={`quick-add-action pointer-events-auto absolute flex flex-col items-center gap-1 transition-all duration-300 ${open ? "scale-100 opacity-100" : "pointer-events-none scale-0 opacity-0"}`} style={{ "--quick-add-x": x, "--quick-add-desktop-x": `${desktopX}px`, "--quick-add-bottom": `${bottom}px`, "--quick-add-desktop-bottom": `${desktopBottom}px`, transform: `translateX(-50%) scale(${open ? 1 : 0})`, transitionDelay: `${index * 45}ms` } as React.CSSProperties}>
+            <span className={`flex size-16 items-center justify-center rounded-full text-white shadow-xl ring-4 ring-background/40 ${color}`}><Icon className="size-7" /></span>
+            <span className="whitespace-nowrap rounded-full bg-background/95 px-3 py-1 text-sm font-semibold text-foreground shadow-lg">{label}</span>
+          </Link>
+        ))}
+      </div>
+    </>,
+    document.body,
+  ) : null;
+
   return (
     <>
-      {open && <button type="button" aria-label="Cerrar menú de carga" onClick={() => setOpen(false)} className="fixed inset-0 z-[55] cursor-default bg-[linear-gradient(to_top,rgba(8,7,18,0.82)_0%,rgba(8,7,18,0.58)_30%,rgba(8,7,18,0.22)_58%,transparent_82%)] backdrop-blur-[5px]" />}
+      {menu}
       <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-[70] flex -translate-x-1/2 justify-center md:bottom-8 md:left-auto md:right-8 md:transform-none">
-        <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] h-52 md:inset-0 md:h-screen md:w-screen md:translate-x-0">
-          {actions.map(({ href, label, icon: Icon, color, x, desktopX, bottom, desktopBottom }, index) => (
-            <Link key={href} href={href} onClick={() => setOpen(false)} className={`quick-add-action pointer-events-auto absolute flex flex-col items-center gap-1 transition-all duration-300 ${open ? "scale-100 opacity-100" : "pointer-events-none scale-0 opacity-0"}`} style={{ "--quick-add-x": x, "--quick-add-desktop-x": `${desktopX}px`, "--quick-add-bottom": `${bottom}px`, "--quick-add-desktop-bottom": `${desktopBottom}px`, transform: `translateX(-50%) scale(${open ? 1 : 0})`, transitionDelay: `${index * 45}ms` } as React.CSSProperties}>
-              <span className={`flex size-16 items-center justify-center rounded-full text-white shadow-xl ring-4 ring-background/40 ${color}`}><Icon className="size-7" /></span>
-              <span className="whitespace-nowrap rounded-full bg-background/95 px-3 py-1 text-sm font-semibold text-foreground shadow-lg">{label}</span>
-            </Link>
-          ))}
-        </div>
         <button type="button" aria-expanded={open} aria-label={open ? "Cerrar carga" : "Cargar nuevo movimiento"} onClick={() => setOpen((value) => !value)} className="relative z-[70] flex size-14 -translate-y-3 items-center justify-center rounded-full border-4 border-background bg-primary text-primary-foreground shadow-lg shadow-primary/30 transition-transform duration-300 hover:scale-105 md:size-12 md:translate-y-0 md:rounded-xl md:border-0">
-        <span className={`transition-transform duration-300 ${open ? "rotate-90" : "rotate-0"}`}>{open ? <X className="size-7" /> : <Plus className="size-7" />}</span>
+          <span className={`transition-transform duration-300 ${open ? "rotate-90" : "rotate-0"}`}>{open ? <X className="size-7" /> : <Plus className="size-7" />}</span>
         </button>
       </div>
     </>
