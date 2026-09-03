@@ -145,7 +145,7 @@
       left: auto;
       right: 40px;
       bottom: var(--quick-add-desktop-bottom);
-      transform: translateX(calc(-50% + 127px)) scale(1) !important;
+      transform: translateX(-50%) scale(1) !important;
     }
   }
 
