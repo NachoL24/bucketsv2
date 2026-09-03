@@ -135,6 +135,10 @@
     overflow-x: hidden;
   }
 
+  .quick-add-open .app-main {
+    filter: blur(5px);
+    transition: filter 220ms ease;
+  }
   @media (max-width: 767px) {
     .app-main {
       width: 100%;

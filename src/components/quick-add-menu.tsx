@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, Plus, X } from "lucide-react";
 
 const actions = [
@@ -13,6 +13,12 @@ const actions = [
 
 export function QuickAddMenu() {
   const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("quick-add-open", open);
+    return () => document.documentElement.classList.remove("quick-add-open");
+  }, [open]);
+
   return (
     <>
       {open && <button type="button" aria-label="Cerrar menú de carga" onClick={() => setOpen(false)} className="fixed inset-0 z-[55] cursor-default bg-[linear-gradient(to_top,rgba(8,7,18,0.82)_0%,rgba(8,7,18,0.58)_30%,rgba(8,7,18,0.22)_58%,transparent_82%)] backdrop-blur-[5px]" />}
