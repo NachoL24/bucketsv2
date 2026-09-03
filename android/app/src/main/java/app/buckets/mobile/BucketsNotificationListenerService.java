@@ -69,7 +69,12 @@ public class BucketsNotificationListenerService extends NotificationListenerServ
         return normalized.contains("pago") || normalized.contains("compra")
             || normalized.contains("consumo") || normalized.contains("gastaste")
             || normalized.contains("merchant") || normalized.contains("purchase")
-            || normalized.contains("charged") || normalized.contains("debit");
+            || normalized.contains("charged") || normalized.contains("debit")
+            || normalized.contains("recibiste") || normalized.contains("recibió")
+            || normalized.contains("recibio") || normalized.contains("te envió")
+            || normalized.contains("te envio") || normalized.contains("transferencia")
+            || normalized.contains("acreditado") || normalized.contains("acreditada")
+            || normalized.contains("depósito") || normalized.contains("deposito");
     }
 
     private String sourceName(String packageName) {
