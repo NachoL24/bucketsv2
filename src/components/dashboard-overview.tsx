@@ -152,10 +152,8 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
           <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{greeting ? `Hola, ${greeting}` : "Tu dinero, claro"}</h1>
           <p className="mt-2 text-sm text-muted-foreground">Todo lo importante de tus cuentas y buckets en un solo lugar.</p>
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2 sm:items-end">
+        <div className="flex items-center justify-end">
           <NotificationsShortcut />
-          <Link href="/movimientos" className="rounded-lg border px-3 py-2 text-center text-sm font-medium transition hover:bg-muted">Movimientos</Link>
-          <Link href="/buckets" className="rounded-lg bg-primary px-3 py-2 text-center text-sm font-medium text-primary-foreground transition hover:opacity-90">Asignar fondos</Link>
         </div>
       </header>
 
