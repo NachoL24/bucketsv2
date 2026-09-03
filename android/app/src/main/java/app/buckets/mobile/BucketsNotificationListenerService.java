@@ -29,6 +29,7 @@ public class BucketsNotificationListenerService extends NotificationListenerServ
         CharSequence textValue = notification.getNotification().extras.getCharSequence("android.text");
         String text = textValue == null ? "" : textValue.toString();
         String rawText = (title + " " + text).trim();
+        if (!isPaymentNotification(rawText)) return;
         Matcher matcher = AMOUNT.matcher(rawText);
         if (!matcher.find()) return;
 
@@ -54,9 +55,21 @@ public class BucketsNotificationListenerService extends NotificationListenerServ
     }
 
     private boolean isSupportedPackage(String packageName) {
-        return packageName.contains("googlequicksearchbox")
-            || packageName.contains("google.android.apps.walletnfcrel")
+        return packageName.contains("google.android.apps.walletnfcrel")
             || packageName.contains("galicia");
+    }
+
+    private boolean isPaymentNotification(String value) {
+        String normalized = value.toLowerCase(Locale.ROOT);
+        if (normalized.contains("clima") || normalized.contains("pronóstico")
+            || normalized.contains("pronostico") || normalized.contains("weather")
+            || normalized.contains("nubla") || normalized.contains("temperatura")
+            || normalized.contains("humedad") || normalized.contains("lluvia")
+            || normalized.contains("grados")) return false;
+        return normalized.contains("pago") || normalized.contains("compra")
+            || normalized.contains("consumo") || normalized.contains("gastaste")
+            || normalized.contains("merchant") || normalized.contains("purchase")
+            || normalized.contains("charged") || normalized.contains("debit");
     }
 
     private String sourceName(String packageName) {
