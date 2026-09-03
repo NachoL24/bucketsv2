@@ -7,8 +7,8 @@ import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, Plus, X } f
 
 const actions = [
   { href: "/movimientos/nuevo?type=income", label: "Ingreso", icon: ArrowDownLeft, color: "bg-emerald-500", x: "clamp(-140px, -34vw, -78px)", desktopX: 160, bottom: 100, desktopBottom: 112 },
-  { href: "/movimientos/nuevo?type=expense", label: "Gasto", icon: ArrowUpRight, color: "bg-rose-500", x: "clamp(-62px, -15vw, -46px)", desktopX: 160, bottom: 130, desktopBottom: 192 },
-  { href: "/movimientos/nuevo?type=transfer", label: "Transferencia", icon: ArrowLeftRight, color: "bg-violet-500", x: "clamp(46px, 15vw, 62px)", desktopX: 160, bottom: 130, desktopBottom: 272 },
+  { href: "/movimientos/nuevo?type=expense", label: "Gasto", icon: ArrowUpRight, color: "bg-rose-500", x: "clamp(-62px, -15vw, -46px)", desktopX: 160, bottom: 200, desktopBottom: 192 },
+  { href: "/movimientos/nuevo?type=transfer", label: "Transferencia", icon: ArrowLeftRight, color: "bg-violet-500", x: "clamp(46px, 15vw, 62px)", desktopX: 160, bottom: 200, desktopBottom: 272 },
   { href: "/recurrentes?new=1", label: "Recurrente", icon: CalendarClock, color: "bg-amber-500", x: "clamp(78px, 34vw, 140px)", desktopX: 160, bottom: 100, desktopBottom: 352 },
 ];
 
