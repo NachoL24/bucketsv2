@@ -7,7 +7,6 @@ import { BarChart3, CreditCard, FolderKanban, House, LogOut, WalletCards } from 
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { QuickAddMenu } from "@/components/quick-add-menu";
 
 const links = [
   { href: "/", label: "Resumen", icon: House },
@@ -23,7 +22,6 @@ export function DashboardNav() {
       <div className="hidden h-16 items-center gap-3 px-5 md:flex"><div className="flex size-9 items-center justify-center rounded-xl bg-primary text-primary-foreground"><CreditCard className="size-5" /></div><div><p className="font-semibold tracking-tight">Buckets</p><p className="text-xs text-muted-foreground">Tu dinero, claro</p></div></div>
       <nav className="flex justify-around gap-1 px-1 py-2 md:flex-1 md:flex-col md:justify-start md:overflow-visible md:px-3 md:py-6" aria-label="Navegación principal">
         {links.slice(0, 2).map(({ href, label, icon: Icon }) => { const active = href === "/" ? pathname === href : pathname.startsWith(href); return <Link key={href} href={href} className={cn("flex min-h-12 min-w-14 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 text-[10px] font-medium transition-colors md:min-h-0 md:flex-none md:flex-row md:justify-start md:gap-3 md:px-3 md:py-2.5 md:text-sm", active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")}><Icon className="size-4" />{label}</Link>; })}
-        <QuickAddMenu />
         {links.slice(2).map(({ href, label, icon: Icon }) => { const active = href === "/" ? pathname === href : pathname.startsWith(href); return <Link key={href} href={href} className={cn("flex min-h-12 min-w-14 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 text-[10px] font-medium transition-colors md:min-h-0 md:flex-none md:flex-row md:justify-start md:gap-3 md:px-3 md:py-2.5 md:text-sm", active ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")}><Icon className="size-4" />{label}</Link>; })}
       </nav>
       <div className="hidden border-t p-3 md:block"><Button variant="ghost" className="w-full justify-start gap-3 text-muted-foreground" onClick={() => signOut({ callbackUrl: "/login" })}><LogOut className="size-4" />Salir</Button></div>

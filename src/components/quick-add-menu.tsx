@@ -22,7 +22,7 @@ export function QuickAddMenu() {
   return (
     <>
       {open && <button type="button" aria-label="Cerrar menú de carga" onClick={() => setOpen(false)} className="fixed inset-0 z-[55] cursor-default bg-[linear-gradient(to_top,rgba(8,7,18,0.82)_0%,rgba(8,7,18,0.58)_30%,rgba(8,7,18,0.22)_58%,transparent_82%)] backdrop-blur-[5px]" />}
-      <div className="relative flex flex-1 justify-center md:fixed md:bottom-8 md:right-8 md:z-[70] md:flex-none">
+      <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 z-[70] flex -translate-x-1/2 justify-center md:bottom-8 md:left-auto md:right-8 md:translate-x-0">
         <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] h-52 md:inset-0 md:h-screen md:w-screen md:translate-x-0">
           {actions.map(({ href, label, icon: Icon, color, x, desktopX, bottom }, index) => (
             <Link key={href} href={href} onClick={() => setOpen(false)} className={`quick-add-action pointer-events-auto absolute flex flex-col items-center gap-1 transition-all duration-300 ${open ? "scale-100 opacity-100" : "pointer-events-none scale-0 opacity-0"}`} style={{ "--quick-add-x": x, "--quick-add-desktop-x": `${desktopX}px`, bottom: `${bottom}px`, transform: `translateX(-50%) scale(${open ? 1 : 0})`, transitionDelay: `${index * 45}ms` } as React.CSSProperties}>
