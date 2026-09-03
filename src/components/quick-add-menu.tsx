@@ -6,10 +6,10 @@ import { useEffect, useState } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, Plus, X } from "lucide-react";
 
 const actions = [
-  { href: "/movimientos/nuevo?type=income", label: "Ingreso", icon: ArrowDownLeft, color: "bg-emerald-500", x: "clamp(-140px, -34vw, -78px)", desktopX: -220, bottom: 12, desktopBottom: 16 },
-  { href: "/movimientos/nuevo?type=expense", label: "Gasto", icon: ArrowUpRight, color: "bg-rose-500", x: "clamp(-62px, -15vw, -46px)", desktopX: -165, bottom: 130, desktopBottom: 112 },
-  { href: "/movimientos/nuevo?type=transfer", label: "Transferencia", icon: ArrowLeftRight, color: "bg-violet-500", x: "clamp(46px, 15vw, 62px)", desktopX: -95, bottom: 130, desktopBottom: 202 },
-  { href: "/recurrentes?new=1", label: "Recurrente", icon: CalendarClock, color: "bg-amber-500", x: "clamp(78px, 34vw, 140px)", desktopX: -20, bottom: 12, desktopBottom: 280 },
+  { href: "/movimientos/nuevo?type=income", label: "Ingreso", icon: ArrowDownLeft, color: "bg-emerald-500", x: "clamp(-140px, -34vw, -78px)", desktopX: -280, bottom: 12, desktopBottom: 12 },
+  { href: "/movimientos/nuevo?type=expense", label: "Gasto", icon: ArrowUpRight, color: "bg-rose-500", x: "clamp(-62px, -15vw, -46px)", desktopX: -230, bottom: 130, desktopBottom: 100 },
+  { href: "/movimientos/nuevo?type=transfer", label: "Transferencia", icon: ArrowLeftRight, color: "bg-violet-500", x: "clamp(46px, 15vw, 62px)", desktopX: -170, bottom: 130, desktopBottom: 185 },
+  { href: "/recurrentes?new=1", label: "Recurrente", icon: CalendarClock, color: "bg-amber-500", x: "clamp(78px, 34vw, 140px)", desktopX: -100, bottom: 12, desktopBottom: 265 },
 ];
 
 export function QuickAddMenu() {
