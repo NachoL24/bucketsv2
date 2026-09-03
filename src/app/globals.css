@@ -135,6 +135,17 @@
     overflow-x: hidden;
   }
 
+  .quick-add-action {
+    left: calc(50% + var(--quick-add-x));
+  }
+
+  @media (min-width: 768px) {
+    .quick-add-action {
+      left: auto;
+      right: calc(32px + 160px - var(--quick-add-desktop-x));
+    }
+  }
+
   .quick-add-open .app-main {
     filter: blur(5px);
     transition: filter 220ms ease;
