@@ -1,4 +1,4 @@
-const CACHE_NAME = "buckets-shell-v1";
+const CACHE_NAME = "buckets-shell-v2";
 const PRECACHE_URLS = ["/login", "/offline.html"];
 
 self.addEventListener("install", (event) => {
@@ -9,7 +9,12 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys().then((keys) => Promise.all(
+      keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)),
+    )),
+  );
+  self.clients.claim();
 });
 
 self.addEventListener("fetch", (event) => {
@@ -18,9 +23,15 @@ self.addEventListener("fetch", (event) => {
   const requestUrl = new URL(event.request.url);
   if (requestUrl.origin !== self.location.origin) return;
 
+  // Always fetch the worker itself so a new release can take control.
+  if (requestUrl.pathname === "/sw.js") {
+    event.respondWith(fetch(event.request, { cache: "no-store" }));
+    return;
+  }
+
   if (event.request.mode === "navigate") {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: "no-store" })
         .then((response) => {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
@@ -35,16 +46,15 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (requestUrl.pathname.startsWith("/_next/static/") || requestUrl.pathname === "/sw.js") {
+  if (requestUrl.pathname.startsWith("/_next/static/")) {
     event.respondWith(
-      caches.match(event.request).then((cached) => {
-        const network = fetch(event.request).then((response) => {
+      fetch(event.request, { cache: "no-store" })
+        .then((response) => {
           const copy = response.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
           return response;
-        });
-        return cached ?? network;
-      }),
+        })
+        .catch(() => caches.match(event.request)),
     );
   }
 });
