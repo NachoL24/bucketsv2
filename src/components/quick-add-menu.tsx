@@ -31,8 +31,8 @@ export function QuickAddMenu() {
             </Link>
           ))}
         </div>
-        <button type="button" aria-expanded={open} aria-label={open ? "Cerrar carga" : "Cargar nuevo movimiento"} onClick={() => setOpen((value) => !value)} className={`relative z-[70] flex size-14 -translate-y-3 items-center justify-center rounded-full border-4 border-background bg-primary text-primary-foreground shadow-lg shadow-primary/30 transition-transform duration-300 hover:scale-105 ${open ? "rotate-90" : "rotate-0"} md:size-12 md:translate-y-0 md:rounded-xl md:border-0`}>
-          {open ? <X className="size-7" /> : <Plus className="size-7" />}
+        <button type="button" aria-expanded={open} aria-label={open ? "Cerrar carga" : "Cargar nuevo movimiento"} onClick={() => setOpen((value) => !value)} className="relative z-[70] flex size-14 -translate-y-3 items-center justify-center rounded-full border-4 border-background bg-primary text-primary-foreground shadow-lg shadow-primary/30 transition-transform duration-300 hover:scale-105 md:size-12 md:translate-y-0 md:rounded-xl md:border-0">
+        <span className={`transition-transform duration-300 ${open ? "rotate-90" : "rotate-0"}`}>{open ? <X className="size-7" /> : <Plus className="size-7" />}</span>
         </button>
       </div>
     </>
