@@ -29,7 +29,7 @@ export function QuickAddMenu() {
         {actions.map(({ href, label, icon: Icon, color, x, desktopX, bottom, desktopBottom }, index) => (
           <Link key={href} href={href} onClick={() => setOpen(false)} className={`quick-add-action pointer-events-auto absolute flex flex-col items-center gap-1 transition-all duration-300 ${open ? "scale-100 opacity-100" : "pointer-events-none scale-0 opacity-0"}`} style={{ "--quick-add-x": x, "--quick-add-desktop-x": `${desktopX}px`, "--quick-add-bottom": `${bottom}px`, "--quick-add-desktop-bottom": `${desktopBottom}px`, transform: `translateX(-50%) scale(${open ? 1 : 0})`, transitionDelay: `${index * 45}ms` } as React.CSSProperties}>
             <span className={`flex size-16 items-center justify-center rounded-full text-white shadow-xl ring-4 ring-background/40 ${color}`}><Icon className="size-7" /></span>
-            <span className="absolute left-1/2 top-full mt-2 -translate-x-1/2 whitespace-nowrap rounded-full bg-background/95 px-3 py-1 text-sm font-semibold text-foreground shadow-lg md:left-auto md:right-full md:top-1/2 md:mr-3 md:mt-0 md:-translate-y-1/2 md:translate-x-0">{label}</span>
+            <span className="absolute left-1/2 top-full mt-2 -translate-x-1/2 whitespace-nowrap rounded-full bg-background/95 px-3 py-1 text-sm font-semibold text-foreground shadow-lg md:left-auto md:right-full md:top-1/2 md:mr-3 md:mt-0 md:-translate-y-1/2 md:-translate-x-0">{label}</span>
           </Link>
         ))}
       </div>
