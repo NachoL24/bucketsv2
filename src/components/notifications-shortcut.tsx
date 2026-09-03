@@ -23,8 +23,7 @@ export function NotificationsShortcut() {
   }, [refresh]);
 
   return (
-    <div className="flex justify-end">
-      <Link
+    <Link
         href="/notificaciones"
         aria-label={count > 0 ? `Avisos, ${count} pendientes` : "Avisos"}
         className="relative inline-flex min-h-11 items-center gap-2 rounded-xl border border-input bg-background/40 px-3 text-sm font-medium transition-colors hover:bg-muted"
@@ -37,6 +36,5 @@ export function NotificationsShortcut() {
           </span>
         )}
       </Link>
-    </div>
   );
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CreditCard, Landmark, PiggyBank, WalletCards } from "lucide-react";
 
+import { NotificationsShortcut } from "@/components/notifications-shortcut";
 import { api } from "@/trpc/react";
 import { sum } from "@/lib/money";
 import { formatCurrency, ACCOUNT_TYPE_LABELS, MOVEMENT_TYPE_LABELS } from "@/lib/format";
@@ -147,7 +148,10 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
     <div className="space-y-8">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-medium text-primary">Resumen financiero</p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm font-medium text-primary">Resumen financiero</p>
+            <NotificationsShortcut />
+          </div>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{greeting ? `Hola, ${greeting}` : "Tu dinero, claro"}</h1>
           <p className="mt-2 text-sm text-muted-foreground">Todo lo importante de tus cuentas y buckets en un solo lugar.</p>
         </div>
