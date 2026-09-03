@@ -146,13 +146,13 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
 
   return (
     <div className="space-y-8">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <header className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm font-medium text-primary">Resumen financiero</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{greeting ? `Hola, ${greeting}` : "Tu dinero, claro"}</h1>
           <p className="mt-2 text-sm text-muted-foreground">Todo lo importante de tus cuentas y buckets en un solo lugar.</p>
         </div>
-        <div className="flex items-center justify-end">
+        <div className="absolute right-0 top-0 flex items-center justify-end sm:static">
           <NotificationsShortcut />
         </div>
       </header>
