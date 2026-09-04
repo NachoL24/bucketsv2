@@ -26,7 +26,7 @@ export function NotificationsShortcut() {
     <Link
         href="/notificaciones"
         aria-label={count > 0 ? `Avisos, ${count} pendientes` : "Avisos"}
-        className="relative inline-flex min-h-11 items-center gap-2 rounded-xl border border-input bg-background/40 px-3 text-sm font-medium transition-colors hover:bg-muted"
+        className="relative inline-flex min-h-11 items-center gap-2 rounded-xl border border-input bg-background/40 px-3 text-sm font-medium transition-all duration-200 hover:-translate-y-0.5 hover:bg-muted active:translate-y-0 active:scale-95 focus-visible:ring-2 focus-visible:ring-primary/50"
       >
         <Bell className="size-4" />
         <span>Avisos</span>
