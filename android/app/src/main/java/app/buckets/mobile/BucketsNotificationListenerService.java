@@ -25,7 +25,8 @@ public class BucketsNotificationListenerService extends NotificationListenerServ
         String packageName = notification.getPackageName();
         if (!isSupportedPackage(packageName)) return;
 
-        String title = notification.getNotification().extras.getString("android.title", "");
+        CharSequence titleValue = notification.getNotification().extras.getCharSequence("android.title");
+        String title = titleValue == null ? "" : titleValue.toString();
         String rawText = extractNotificationText(notification, title);
         if (!isPaymentNotification(rawText)) return;
         Matcher matcher = AMOUNT.matcher(rawText);
@@ -49,7 +50,7 @@ public class BucketsNotificationListenerService extends NotificationListenerServ
     private String extractNotificationText(StatusBarNotification notification, String title) {
         android.os.Bundle extras = notification.getNotification().extras;
         StringBuilder content = new StringBuilder(title == null ? "" : title);
-        String[] keys = {"android.text", "android.bigText", "android.subText"};
+        String[] keys = {"android.text", "android.bigText", "android.subText", "android.infoText"};
         for (String key : keys) {
             CharSequence value = extras.getCharSequence(key);
             if (value != null) content.append(' ').append(value);
@@ -60,6 +61,8 @@ public class BucketsNotificationListenerService extends NotificationListenerServ
                 if (line != null) content.append(' ').append(line);
             }
         }
+        CharSequence ticker = notification.getNotification().tickerText;
+        if (ticker != null) content.append(' ').append(ticker);
         return content.toString().trim();
     }
 
@@ -70,8 +73,9 @@ public class BucketsNotificationListenerService extends NotificationListenerServ
     }
 
     private boolean isSupportedPackage(String packageName) {
-        return packageName.contains("google.android.apps.walletnfcrel")
-            || packageName.contains("galicia");
+        String normalizedPackage = packageName.toLowerCase(Locale.ROOT);
+        return normalizedPackage.contains("google.android.apps.walletnfcrel")
+            || normalizedPackage.contains("galicia");
     }
 
     private boolean isPaymentNotification(String value) {
