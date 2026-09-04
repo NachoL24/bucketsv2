@@ -145,7 +145,7 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
   }).filter((x) => x.hasAny);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 motion-safe:animate-[zaos-fade-up_450ms_ease-out_both]">
       <header className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm font-medium text-primary">Resumen financiero</p>
