@@ -7,7 +7,6 @@ import {
 
 const command: OfflineMovementCommand = {
   clientMutationId: "00000000-0000-0000-0000-000000000001",
-  type: "income",
   payload: {
     type: "income",
     accountToId: "00000000-0000-0000-0000-000000000002",
