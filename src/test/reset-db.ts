@@ -5,6 +5,7 @@ import { db } from "@/server/db";
 // tests de integración, que comparten la misma buckets_test (ver fileParallelism
 // en vitest.config.ts). Mantener este orden si se agregan tablas con FK.
 export async function resetDb() {
+  await db.mobileRefreshSession.deleteMany();
   await db.movement.deleteMany();
   await db.reminder.deleteMany();
   await db.recovery.deleteMany();
