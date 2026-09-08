@@ -7,6 +7,8 @@ import { NotificationsShortcut } from "@/components/notifications-shortcut";
 import { api } from "@/trpc/react";
 import { sum } from "@/lib/money";
 import { formatCurrency, ACCOUNT_TYPE_LABELS, MOVEMENT_TYPE_LABELS } from "@/lib/format";
+import { useDashboardOverviewSnapshot } from "@/lib/offline/dashboard-overview-adapter";
+import { isCapacitorAndroidClient } from "@/lib/offline/submit";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 const CURRENCIES = ["ARS", "USD"] as const;
@@ -116,16 +118,17 @@ function TrustSummary({ reconciliationIssues, overspentCount, aRecuperar }: Trus
 
 export function DashboardOverview({ greeting }: { greeting: string }) {
   const overview = api.overview.get.useQuery();
+  const dashboardOverview = useDashboardOverviewSnapshot(overview, isCapacitorAndroidClient());
   const movements = api.movement.list.useQuery();
 
-  if (overview.isLoading) {
+  if (dashboardOverview.isLoading) {
     return <div className="grid gap-4 sm:grid-cols-2"><div className="h-32 animate-pulse rounded-xl bg-muted" /><div className="h-32 animate-pulse rounded-xl bg-muted" /></div>;
   }
-  if (overview.error || !overview.data) {
+  if (dashboardOverview.error || !dashboardOverview.data) {
     return <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">No pudimos cargar tu resumen. Reintentá en unos segundos.</div>;
   }
 
-  const { accounts, buckets, toAssign, reconciliation = [], netWorth } = overview.data;
+  const { accounts, buckets, toAssign, reconciliation = [], netWorth } = dashboardOverview.data;
   const realAccounts = accounts.filter((a) => a.type !== "credit_card");
   const cards = accounts.filter((a) => a.type === "credit_card");
   const overspent = buckets.filter((b) => Number(b.available) < 0);
@@ -151,6 +154,11 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
           <p className="text-sm font-medium text-primary">Resumen financiero</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{greeting ? `Hola, ${greeting}` : "Tu dinero, claro"}</h1>
           <p className="mt-2 text-sm text-muted-foreground">Todo lo importante de tus cuentas y buckets en un solo lugar.</p>
+          {dashboardOverview.capturedAt && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {dashboardOverview.source === "snapshot" ? "Sin conexión · snapshot offline" : "Datos actuales del servidor"} · {new Date(dashboardOverview.capturedAt).toLocaleString("es-AR")}
+            </p>
+          )}
         </div>
         <div className="absolute right-0 top-0 flex items-center justify-end sm:static">
           <NotificationsShortcut />
@@ -219,7 +227,7 @@ export function DashboardOverview({ greeting }: { greeting: string }) {
             )}
             {netWorth.netWorthArs !== null && (
               <p className="text-xs text-muted-foreground">
-                Tasa usada: {formatCurrency(overview.data.fxRateUsdArs ?? "0", "ARS")} por USD
+                Tasa usada: {formatCurrency(dashboardOverview.data.fxRateUsdArs ?? "0", "ARS")} por USD
               </p>
             )}
           </CardContent>

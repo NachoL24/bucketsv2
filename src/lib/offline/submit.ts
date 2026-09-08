@@ -15,3 +15,11 @@ export function isCapacitorClient(): boolean {
   return typeof window !== "undefined" &&
     Boolean((window as Window & { Capacitor?: unknown }).Capacitor);
 }
+
+export function isCapacitorAndroidClient(): boolean {
+  if (typeof window === "undefined") return false;
+  const capacitor = (window as Window & {
+    Capacitor?: { getPlatform?: () => string };
+  }).Capacitor;
+  return capacitor?.getPlatform?.() === "android";
+}
