@@ -1,9 +1,9 @@
 const SNAPSHOT_DB_NAME = "buckets-offline-overview-snapshot";
 const SNAPSHOT_DB_VERSION = 1;
 const SNAPSHOT_STORE_NAME = "overview-snapshots";
-const LATEST_SNAPSHOT_KEY = "latest";
 
 export type OfflineOverviewSnapshot = {
+  userId: string;
   version: string;
   capturedAt: string;
   payload: unknown;
@@ -11,22 +11,32 @@ export type OfflineOverviewSnapshot = {
 
 export interface OverviewSnapshotRepository {
   save(snapshot: OfflineOverviewSnapshot): Promise<void>;
-  latest(requiredVersion: string): Promise<OfflineOverviewSnapshot | undefined>;
+  latest(requiredVersion: string, userId: string): Promise<OfflineOverviewSnapshot | undefined>;
+}
+
+function requireUserId(userId: string | undefined): string {
+  if (!userId) throw new Error("Overview snapshots require an authenticated user identity");
+  return userId;
 }
 
 export class MemoryOverviewSnapshotRepository implements OverviewSnapshotRepository {
-  private snapshot: OfflineOverviewSnapshot | undefined;
+  private snapshots = new Map<string, OfflineOverviewSnapshot>();
 
   async save(snapshot: OfflineOverviewSnapshot): Promise<void> {
-    this.snapshot = snapshot;
+    this.snapshots.set(requireUserId(snapshot.userId), snapshot);
   }
 
-  async latest(requiredVersion: string): Promise<OfflineOverviewSnapshot | undefined> {
-    return this.snapshot?.version === requiredVersion ? this.snapshot : undefined;
+  async latest(requiredVersion: string, userId: string): Promise<OfflineOverviewSnapshot | undefined> {
+    const snapshot = this.snapshots.get(requireUserId(userId));
+    return snapshot?.version === requiredVersion ? snapshot : undefined;
   }
 }
 
-type StoredSnapshot = OfflineOverviewSnapshot & { id: typeof LATEST_SNAPSHOT_KEY };
+type StoredSnapshot = OfflineOverviewSnapshot & { id: string };
+
+function snapshotKey(userId: string): string {
+  return `user:${requireUserId(userId)}`;
+}
 
 function openSnapshotDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -44,11 +54,12 @@ function openSnapshotDatabase(): Promise<IDBDatabase> {
 
 export class IndexedDbOverviewSnapshotRepository implements OverviewSnapshotRepository {
   async save(snapshot: OfflineOverviewSnapshot): Promise<void> {
+    requireUserId(snapshot.userId);
     const database = await openSnapshotDatabase();
     await new Promise<void>((resolve, reject) => {
       const transaction = database.transaction(SNAPSHOT_STORE_NAME, "readwrite");
       transaction.objectStore(SNAPSHOT_STORE_NAME).put({
-        id: LATEST_SNAPSHOT_KEY,
+        id: snapshotKey(snapshot.userId),
         ...snapshot,
       } satisfies StoredSnapshot);
       transaction.oncomplete = () => resolve();
@@ -57,16 +68,16 @@ export class IndexedDbOverviewSnapshotRepository implements OverviewSnapshotRepo
     });
   }
 
-  async latest(requiredVersion: string): Promise<OfflineOverviewSnapshot | undefined> {
+  async latest(requiredVersion: string, userId: string): Promise<OfflineOverviewSnapshot | undefined> {
     const database = await openSnapshotDatabase();
     return new Promise((resolve, reject) => {
       const request = database
         .transaction(SNAPSHOT_STORE_NAME)
         .objectStore(SNAPSHOT_STORE_NAME)
-        .get(LATEST_SNAPSHOT_KEY);
+        .get(snapshotKey(userId));
       request.onsuccess = () => {
         const snapshot = request.result as StoredSnapshot | undefined;
-        resolve(snapshot?.version === requiredVersion ? snapshot : undefined);
+        resolve(snapshot?.version === requiredVersion && snapshot.userId === userId ? snapshot : undefined);
       };
       request.onerror = () => reject(request.error ?? new Error("Unable to load snapshot"));
     });

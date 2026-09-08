@@ -10,8 +10,13 @@ import {
 
 export const DASHBOARD_OVERVIEW_SNAPSHOT_VERSION = "dashboard-overview-v1";
 
+export function dashboardOverviewQueryEnabled(isAndroid: boolean, cacheBootstrapSettled: boolean): boolean {
+  return !isAndroid || cacheBootstrapSettled;
+}
+
 type LoadDashboardOverviewOptions<T> = {
   isAndroid: boolean;
+  userId: string;
   fetchOverview: () => Promise<T>;
   repository: OverviewSnapshotRepository;
   now?: () => string;
@@ -31,12 +36,29 @@ export async function loadDashboardOverview<T>(
     fetchOverview: options.fetchOverview,
     repository: options.repository,
     version: DASHBOARD_OVERVIEW_SNAPSHOT_VERSION,
-    isPayload: options.isPayload ?? ((payload: unknown): payload is T => {
-      void payload;
-      return true;
-    }),
+    userId: options.userId,
+    isPayload: options.isPayload ?? (isDashboardOverview as (payload: unknown) => payload is T),
     now,
   });
+}
+
+type LoadDashboardOverviewCacheOptions = {
+  isAndroid: boolean;
+  userId: string;
+  repository: OverviewSnapshotRepository;
+};
+
+export async function loadDashboardOverviewCache(
+  options: LoadDashboardOverviewCacheOptions,
+): Promise<LoadedOverviewSnapshot<unknown> | undefined> {
+  if (!options.isAndroid) return undefined;
+  try {
+    const snapshot = await options.repository.latest(DASHBOARD_OVERVIEW_SNAPSHOT_VERSION, options.userId);
+    if (!snapshot || !isDashboardOverview(snapshot.payload)) return undefined;
+    return { data: snapshot.payload, source: "snapshot", capturedAt: snapshot.capturedAt };
+  } catch {
+    return undefined;
+  }
 }
 
 type DashboardOverviewQuery<T> = {
@@ -47,15 +69,101 @@ type DashboardOverviewQuery<T> = {
 
 const snapshotRepository = new IndexedDbOverviewSnapshotRepository();
 
-function isDashboardOverview(value: unknown): value is { accounts: unknown[]; buckets: unknown[]; toAssign: unknown[]; netWorth: unknown } {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  return Array.isArray(candidate.accounts) && Array.isArray(candidate.buckets) && Array.isArray(candidate.toAssign) && candidate.netWorth !== undefined;
+export function useDashboardOverviewCacheBootstrap(isAndroid: boolean, userId: string) {
+  const [snapshot, setSnapshot] = useState<LoadedOverviewSnapshot<unknown>>();
+  const [settled, setSettled] = useState(!isAndroid);
+  const [loadedForUserId, setLoadedForUserId] = useState(userId);
+  const belongsToCurrentUser = loadedForUserId === userId;
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!isAndroid) {
+      setSnapshot(undefined);
+      setLoadedForUserId(userId);
+      setSettled(true);
+      return;
+    }
+    setSettled(false);
+    void loadDashboardOverviewCache({ isAndroid, userId, repository: snapshotRepository }).then((result) => {
+      if (!cancelled) {
+        setSnapshot(result);
+        setLoadedForUserId(userId);
+        setSettled(true);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAndroid, userId]);
+
+  const currentSnapshot = belongsToCurrentUser ? snapshot : undefined;
+  const currentSettled = belongsToCurrentUser ? settled : !isAndroid;
+  return {
+    snapshot: currentSnapshot,
+    settled: currentSettled,
+    queryEnabled: dashboardOverviewQueryEnabled(isAndroid, currentSettled),
+  };
+}
+
+type SnapshotRecord = Record<string, unknown>;
+
+function isRecord(value: unknown): value is SnapshotRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || isString(value);
+}
+
+function hasStringFields(value: unknown, fields: string[]): value is SnapshotRecord {
+  return isRecord(value) && fields.every((field) => isString(value[field]));
+}
+
+function isMoneyRow(value: unknown): boolean {
+  return hasStringFields(value, ["currency", "amount"]);
+}
+
+export function isDashboardOverview(value: unknown): value is {
+  accounts: unknown[];
+  buckets: unknown[];
+  toAssign: unknown[];
+  reconciliation: unknown[];
+  fxRateUsdArs: string | null;
+  netWorth: unknown;
+} {
+  if (!isRecord(value)) return false;
+  const accounts = value.accounts;
+  const buckets = value.buckets;
+  const toAssign = value.toAssign;
+  const reconciliation = value.reconciliation;
+  const netWorth = value.netWorth;
+  if (!Array.isArray(accounts) || !Array.isArray(buckets) || !Array.isArray(toAssign) || !Array.isArray(reconciliation) || !isNullableString(value.fxRateUsdArs) || !isRecord(netWorth)) return false;
+
+  return accounts.every((account) =>
+    hasStringFields(account, ["id", "name", "type", "currency", "balance"]) && isNullableString(account.paymentBucketId),
+  ) && buckets.every((bucket) =>
+    hasStringFields(bucket, ["id", "name", "currency", "available"]) &&
+    isNullableString(bucket.monthlyTarget) &&
+    isNullableString(bucket.goalTarget) &&
+    typeof bucket.isPaymentBucket === "boolean",
+  ) && toAssign.every(isMoneyRow) && reconciliation.every((row) =>
+    hasStringFields(row, ["currency", "realBalance", "allocations", "toAssign", "unexplainedDifference"]) &&
+    typeof row.isReconciled === "boolean",
+  ) && ["assetsByCurrency", "cardDebtByCurrency", "netWorthByCurrency"].every((field) =>
+    Array.isArray(netWorth[field]) && netWorth[field].every(isMoneyRow),
+  ) && isNullableString(netWorth.netWorthArs) && isNullableString(netWorth.netWorthUsd);
 }
 
 export function useDashboardOverviewSnapshot<T>(
   query: DashboardOverviewQuery<T>,
   isAndroid: boolean,
+  userId: string,
+  cachedSnapshot?: LoadedOverviewSnapshot<unknown>,
+  cacheBootstrapSettled = true,
 ) {
   const serverCapturedAt = useMemo(
     () => (query.data ? new Date().toISOString() : undefined),
@@ -69,6 +177,7 @@ export function useDashboardOverviewSnapshot<T>(
     if (!isAndroid || !query.data || !serverCapturedAt) return;
     void snapshotRepository
       .save({
+        userId,
         version: DASHBOARD_OVERVIEW_SNAPSHOT_VERSION,
         capturedAt: serverCapturedAt,
         payload: query.data,
@@ -76,7 +185,7 @@ export function useDashboardOverviewSnapshot<T>(
       .catch(() => {
         // Snapshot storage must never prevent live dashboard data from rendering.
       });
-  }, [isAndroid, query.data, serverCapturedAt]);
+  }, [isAndroid, query.data, serverCapturedAt, userId]);
 
   useEffect(() => {
     if (!isAndroid || !query.error || query.data) {
@@ -91,6 +200,7 @@ export function useDashboardOverviewSnapshot<T>(
     setFallbackSettled(false);
     void loadDashboardOverview({
       isAndroid,
+      userId,
       fetchOverview: async () => Promise.reject(query.error),
       repository: snapshotRepository,
       isPayload: isDashboardOverview as (payload: unknown) => payload is T,
@@ -111,7 +221,7 @@ export function useDashboardOverviewSnapshot<T>(
     return () => {
       cancelled = true;
     };
-  }, [isAndroid, query.data, query.error]);
+  }, [isAndroid, query.data, query.error, userId]);
 
   if (query.data) {
     return {
@@ -123,10 +233,20 @@ export function useDashboardOverviewSnapshot<T>(
     };
   }
 
+  if (cachedSnapshot) {
+    return {
+      data: cachedSnapshot.data as T,
+      error: undefined,
+      isLoading: false,
+      source: cachedSnapshot.source,
+      capturedAt: cachedSnapshot.capturedAt,
+    };
+  }
+
   return {
     data: fallback?.data,
     error: fallback ? undefined : query.error,
-    isLoading: query.isLoading || loadingFallback || (isAndroid && Boolean(query.error) && !fallbackSettled),
+    isLoading: !cacheBootstrapSettled || query.isLoading || loadingFallback || (isAndroid && Boolean(query.error) && !fallbackSettled),
     source: fallback?.source,
     capturedAt: fallback?.capturedAt,
   };
