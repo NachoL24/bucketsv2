@@ -7,7 +7,7 @@ import { NotificationsShortcut } from "@/components/notifications-shortcut";
 import { api } from "@/trpc/react";
 import { sum } from "@/lib/money";
 import { formatCurrency, ACCOUNT_TYPE_LABELS, MOVEMENT_TYPE_LABELS } from "@/lib/format";
-import { useDashboardOverviewSnapshot } from "@/lib/offline/dashboard-overview-adapter";
+import { useDashboardOverviewCacheBootstrap, useDashboardOverviewSnapshot } from "@/lib/offline/dashboard-overview-adapter";
 import { isCapacitorAndroidClient } from "@/lib/offline/submit";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -116,9 +116,11 @@ function TrustSummary({ reconciliationIssues, overspentCount, aRecuperar }: Trus
   );
 }
 
-export function DashboardOverview({ greeting }: { greeting: string }) {
-  const overview = api.overview.get.useQuery();
-  const dashboardOverview = useDashboardOverviewSnapshot(overview, isCapacitorAndroidClient());
+export function DashboardOverview({ greeting, userId }: { greeting: string; userId: string }) {
+  const isAndroid = isCapacitorAndroidClient();
+  const cacheBootstrap = useDashboardOverviewCacheBootstrap(isAndroid, userId);
+  const overview = api.overview.get.useQuery(undefined, { enabled: cacheBootstrap.queryEnabled });
+  const dashboardOverview = useDashboardOverviewSnapshot(overview, isAndroid, userId, cacheBootstrap.snapshot, cacheBootstrap.settled);
   const movements = api.movement.list.useQuery();
 
   if (dashboardOverview.isLoading) {

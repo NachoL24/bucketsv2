@@ -2,34 +2,62 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   DASHBOARD_OVERVIEW_SNAPSHOT_VERSION,
+  isDashboardOverview,
   loadDashboardOverview,
 } from "@/lib/offline/dashboard-overview-adapter";
 import { MemoryOverviewSnapshotRepository } from "@/lib/offline/overview-snapshot-repository";
 
-type Overview = {
-  accounts: Array<{ id: string; balance: string }>;
+const dashboardPayload = {
+  accounts: [{ id: "account-1", name: "Cash", type: "cash", currency: "ARS", paymentBucketId: null, balance: "1000" }],
+  buckets: [{ id: "bucket-1", name: "Food", currency: "ARS", monthlyTarget: null, goalTarget: null, available: "50", isPaymentBucket: false }],
+  toAssign: [{ currency: "ARS", amount: "950" }],
+  reconciliation: [{ currency: "ARS", realBalance: "1000", allocations: "50", toAssign: "950", unexplainedDifference: "0", isReconciled: true }],
+  fxRateUsdArs: null,
+  netWorth: {
+    assetsByCurrency: [{ currency: "ARS", amount: "1000" }],
+    cardDebtByCurrency: [{ currency: "ARS", amount: "0" }],
+    netWorthByCurrency: [{ currency: "ARS", amount: "1000" }],
+    netWorthArs: null,
+    netWorthUsd: null,
+  },
 };
 
 const capturedAt = "2026-09-07T12:00:00.000Z";
-const overview: Overview = {
-  accounts: [{ id: "account-1", balance: "1000" }],
-};
+const userId = "nacho";
+const overview = dashboardPayload;
 
 describe("dashboard overview adapter", () => {
+  it.each([
+    ["account balance", { ...dashboardPayload, accounts: [{ ...dashboardPayload.accounts[0], balance: 1000 }] }],
+    ["bucket availability", { ...dashboardPayload, buckets: [{ ...dashboardPayload.buckets[0], available: 50 }] }],
+    ["to-assign amount", { ...dashboardPayload, toAssign: [{ currency: "ARS", amount: 950 }] }],
+    ["nullable FX rate", { ...dashboardPayload, fxRateUsdArs: 1000 }],
+    ["net-worth money row", { ...dashboardPayload, netWorth: { ...dashboardPayload.netWorth, assetsByCurrency: [{ currency: "ARS", amount: 1000 }] } }],
+  ])("rejects malformed %s in a cached dashboard payload", (_field, payload) => {
+    expect(isDashboardOverview(payload)).toBe(false);
+  });
+
+  it("requires all nested dashboard fields consumed by the component", () => {
+    expect(isDashboardOverview(dashboardPayload)).toBe(true);
+    expect(isDashboardOverview({ ...dashboardPayload, reconciliation: [{ ...dashboardPayload.reconciliation[0], isReconciled: "true" }] })).toBe(false);
+    expect(isDashboardOverview({ ...dashboardPayload, netWorth: { ...dashboardPayload.netWorth, cardDebtByCurrency: null } })).toBe(false);
+  });
   it("uses a valid stored Android snapshot and labels it snapshot when the server fetch fails", async () => {
     const repository = new MemoryOverviewSnapshotRepository();
     await repository.save({
+      userId,
       version: DASHBOARD_OVERVIEW_SNAPSHOT_VERSION,
       capturedAt,
       payload: overview,
     });
-    const fetchOverview = vi.fn(async (): Promise<Overview> => {
+    const fetchOverview = vi.fn(async (): Promise<typeof overview> => {
       throw new Error("Network unavailable");
     });
 
     await expect(
       loadDashboardOverview({
         isAndroid: true,
+        userId,
         fetchOverview,
         repository,
       }),
@@ -45,13 +73,15 @@ describe("dashboard overview adapter", () => {
     await expect(
       loadDashboardOverview({
         isAndroid: true,
+        userId,
         fetchOverview: async () => overview,
         repository,
         now: () => now,
       }),
     ).resolves.toEqual({ data: overview, source: "server", capturedAt: now });
 
-    await expect(repository.latest(DASHBOARD_OVERVIEW_SNAPSHOT_VERSION)).resolves.toEqual({
+    await expect(repository.latest(DASHBOARD_OVERVIEW_SNAPSHOT_VERSION, userId)).resolves.toEqual({
+      userId,
       version: DASHBOARD_OVERVIEW_SNAPSHOT_VERSION,
       capturedAt: now,
       payload: overview,
@@ -61,6 +91,7 @@ describe("dashboard overview adapter", () => {
   it("does not use a stored snapshot outside Android", async () => {
     const repository = new MemoryOverviewSnapshotRepository();
     await repository.save({
+      userId,
       version: DASHBOARD_OVERVIEW_SNAPSHOT_VERSION,
       capturedAt,
       payload: overview,
@@ -70,7 +101,8 @@ describe("dashboard overview adapter", () => {
     await expect(
       loadDashboardOverview({
         isAndroid: false,
-        fetchOverview: async (): Promise<Overview> => {
+        userId,
+        fetchOverview: async (): Promise<typeof overview> => {
           throw failure;
         },
         repository,
