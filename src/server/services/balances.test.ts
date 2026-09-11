@@ -15,18 +15,56 @@ import {
 } from "./balances";
 
 describe("reconcileByCurrency", () => {
-  it("deriva Para asignar como saldo real menos asignaciones y efectos", () => {
+  it("deriva Para asignar como saldo real menos asignaciones en moneda de origen, exponiendo efectos por separado", () => {
     const result = reconcileByCurrency(
       [{ currency: "ARS", balance: "1000" }, { currency: "USD", balance: "200" }],
       [{ sourceCurrency: "ARS", allocated: "300" }, { sourceCurrency: "USD", allocated: "40" }],
       [{ currency: "ARS", effect: "-20" }, { currency: "USD", effect: "-10" }],
-      [{ currency: "ARS", amount: "720" }, { currency: "USD", amount: "170" }],
+      [{ currency: "ARS", amount: "700" }, { currency: "USD", amount: "160" }],
     );
 
     expect(result).toEqual([
-      { currency: "ARS", realBalance: "1000", allocations: "300", effects: "-20", toAssign: "720", unexplainedDifference: "0", isReconciled: true },
-      { currency: "USD", realBalance: "200", allocations: "40", effects: "-10", toAssign: "170", unexplainedDifference: "0", isReconciled: true },
+      { currency: "ARS", realBalance: "1000", allocations: "300", effects: "-20", toAssign: "700", unexplainedDifference: "0", isReconciled: true },
+      { currency: "USD", realBalance: "200", allocations: "40", effects: "-10", toAssign: "160", unexplainedDifference: "0", isReconciled: true },
     ]);
+  });
+
+  it("gasto en efectivo sin fondear reduce saldo real y no infla toAssign en reconciliación", () => {
+    const [result] = reconcileByCurrency(
+      [{ currency: "ARS", balance: "900" }],
+      [{ sourceCurrency: "ARS", allocated: "0" }],
+      [{ currency: "ARS", effect: "-100" }],
+      [{ currency: "ARS", amount: "900" }],
+    );
+
+    expect(result).toEqual({
+      currency: "ARS",
+      realBalance: "900",
+      allocations: "0",
+      effects: "-100",
+      toAssign: "900",
+      unexplainedDifference: "0",
+      isReconciled: true,
+    });
+  });
+
+  it("gasto con tarjeta sin fondear genera efecto pero no fabrica dinero en toAssign en reconciliación", () => {
+    const [result] = reconcileByCurrency(
+      [{ currency: "ARS", balance: "1000" }],
+      [{ sourceCurrency: "ARS", allocated: "0" }],
+      [{ currency: "ARS", effect: "-100" }],
+      [{ currency: "ARS", amount: "1000" }],
+    );
+
+    expect(result).toEqual({
+      currency: "ARS",
+      realBalance: "1000",
+      allocations: "0",
+      effects: "-100",
+      toAssign: "1000",
+      unexplainedDifference: "0",
+      isReconciled: true,
+    });
   });
 
   it("mantiene las reservas ARS y USD en su moneda de origen", () => {
@@ -67,6 +105,31 @@ describe("reconcileByCurrency", () => {
 });
 
 describe("toAssignByCurrency", () => {
+  it("define Para asignar como saldo real menos asignaciones en moneda de origen", () => {
+    const res = toAssignByCurrency(
+      [{ currency: "ARS", balance: "1000" }, { currency: "USD", balance: "200" }],
+      [{ sourceCurrency: "ARS", allocated: "300" }, { sourceCurrency: "USD", allocated: "40" }],
+    );
+    expect(res.find((r) => r.currency === "ARS")!.amount).toBe("700");
+    expect(res.find((r) => r.currency === "USD")!.amount).toBe("160");
+  });
+
+  it("un gasto en efectivo sin fondear reduce el saldo real y no infla Para asignar", () => {
+    const res = toAssignByCurrency(
+      [{ currency: "ARS", balance: "900" }],
+      [{ sourceCurrency: "ARS", allocated: "0" }],
+    );
+    expect(res.find((r) => r.currency === "ARS")!.amount).toBe("900");
+  });
+
+  it("un gasto con tarjeta sin fondear no altera el saldo real ni fabrica dinero en Para asignar", () => {
+    const res = toAssignByCurrency(
+      [{ currency: "ARS", balance: "1000" }],
+      [{ sourceCurrency: "ARS", allocated: "0" }],
+    );
+    expect(res.find((r) => r.currency === "ARS")!.amount).toBe("1000");
+  });
+
   it("una reserva USD descuenta del pozo USD, no del ARS", () => {
     const res = toAssignByCurrency(
       [{ currency: "USD", balance: "2000" }, { currency: "ARS", balance: "0" }],

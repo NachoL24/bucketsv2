@@ -64,23 +64,17 @@ export interface PeriodRow {
   indicativeRate: { toString(): string } | string | number | null;
 }
 
-// "Para asignar" por moneda = real(moneda) − Σ allocated cuyo source = esa moneda
-// − Σ efecto de movimientos sobre los sobres de esa moneda. El allocated ya viene en
-// su moneda de origen. El término del efecto evita que gastar de un sobre mueva el
-// "Para asignar" (el gasto baja real y disponible por igual).
+// "Para asignar" por moneda = saldo real no tarjeta(moneda) − Σ allocated cuyo source = esa moneda.
+// El allocated ya viene en su moneda de origen. Representa la liquidez real no asignada.
 export function toAssignByCurrency(
   realByCurrency: Array<{ currency: string; balance: { toString(): string } | string | number }>,
   sourcedAllocations: Array<{ sourceCurrency: string; allocated: { toString(): string } | string | number }>,
-  bucketEffects: Array<{ currency: string; effect: { toString(): string } | string | number }> = [],
 ): Array<{ currency: string; amount: string }> {
   return realByCurrency.map(({ currency, balance }) => {
     const assigned = sourcedAllocations
       .filter((a) => a.sourceCurrency === currency)
       .reduce((acc, a) => acc.plus(money(String(a.allocated))), new Decimal(0));
-    const effect = bucketEffects
-      .filter((e) => e.currency === currency)
-      .reduce((acc, e) => acc.plus(money(String(e.effect))), new Decimal(0));
-    return { currency, amount: money(String(balance)).minus(assigned).minus(effect).toString() };
+    return { currency, amount: money(String(balance)).minus(assigned).toString() };
   });
 }
 
@@ -114,7 +108,7 @@ export function reconcileByCurrency(
       .filter((effect) => effect.currency === currency)
       .reduce((acc, effect) => acc.plus(money(String(effect.effect))), new Decimal(0));
     const realBalance = money(String(balance));
-    const toAssign = realBalance.minus(allocations).minus(effects);
+    const toAssign = realBalance.minus(allocations);
     const reported = reportedToAssign.find((row) => row.currency === currency);
     const unexplainedDifference = roundMoney(toAssign.minus(reported ? money(String(reported.amount)) : new Decimal(0)));
 
@@ -177,9 +171,9 @@ function addSlice(s: BucketSlices, bucketCurrency: string, ccy: string, amt: Dec
 // Efectos por slice. Reglas (spec 2026-07-04 §3-§4):
 // - Marcado (reserveDelta/bucketDelta nuevos): bucketDelta = firme del bucket
 //   primario; reserveDelta = slice reserveCurrency del bucket primario.
-// - credit_expense: el bucket de pago (bucketToId) recibe los MISMOS slices que
-//   entrega la categoría (regla de oro) + la diferencia del split como firme en
-//   moneda tarjeta. Legado (sin marca): amountTo a ambos, como siempre.
+// - credit_expense: el bucket de pago (bucketToId) recibe únicamente los slices
+//   pre-fondeados que entregó la categoría; el descubierto queda como faltante.
+//   Legado (sin marca): amountTo a ambos, como siempre.
 // - credit_payment: firme del bucket de pago baja por amountFrom (sin cambios).
 // - bucket_transfer / expense legado: bucketDelta firme (sin cambios).
 // Precondición: bucketId ≠ bucketToId en credit_expense (la categoría nunca es el bucket de pago; lo garantiza assertNotPaymentBucket).
@@ -308,8 +302,7 @@ export function bucketAvailableFromSlices(
 
 // Efecto neto de los movimientos sobre TODOS los sobres, agrupado por la moneda
 // del SLICE (firme → moneda del sobre; reserva → reserveCurrency). Alimenta
-// toAssignByCurrency: así "Para asignar" descuenta en la moneda verdadera de la
-// marca y no se mueve al gastar cross-moneda.
+// la reconciliación auditable por separado sin alterar "Para asignar".
 export function bucketEffectsByCurrency(
   movements: MovementLeg[],
   buckets: Array<{ id: string; currency: string }>,

@@ -112,14 +112,14 @@ export async function getOverview(db: PrismaClient, userId: string) {
   }));
 
   // Efecto neto de los movimientos sobre los sobres, agrupado por moneda del SLICE.
-  // Así "Para asignar" no se mueve al gastar cross-moneda (la marca viaja en la moneda real).
+  // Se expone en la reconciliación auditable por separado.
   const effByCcy = bucketEffectsByCurrency(legs, buckets.map((b) => ({ id: b.id, currency: b.currency })), sliceEffectsByBucket);
   const bucketEffects = (["ARS", "USD"] as const).map((cur) => ({
     currency: cur,
     effect: (effByCcy[cur] ?? new Decimal(0)).toString(),
   }));
 
-  const toAssignDtos = toAssignByCurrency(realByCurrency, sourcedAllocations, bucketEffects);
+  const toAssignDtos = toAssignByCurrency(realByCurrency, sourcedAllocations);
   const reconciliation = reconcileByCurrency(
     realByCurrency,
     sourcedAllocations,

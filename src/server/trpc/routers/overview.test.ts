@@ -23,7 +23,7 @@ beforeEach(async () => {
 });
 
 describe("overview.get", () => {
-  it("devuelve disponible por bucket y Para asignar por moneda", async () => {
+  it("devuelve disponible por bucket y Para asignar por moneda como liquidez real no asignada", async () => {
     const api = await authedCaller(userId);
     const bank = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
     await api.movement.create({ type: "income", accountToId: bank.id, amountTo: "10000" });
@@ -40,22 +40,86 @@ describe("overview.get", () => {
     const bucketRow = ov.buckets.find((x) => x.id === b.id)!;
     expect(bucketRow.available).toBe("2500"); // 3000 fondeado − 500 gastado
     expect(bucketRow.monthlyTarget).toBe("100000");
-    // Para asignar ARS = real (10000 − 500 = 9500) − disponible buckets (2500) = 7000.
-    // Gastar de un sobre NO cambia "Para asignar": el gasto baja real y disponible
-    // por igual (presupuesto por sobres).
-    expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("7000");
+    // Para asignar ARS = saldo real líquido no asignado: 9500 banco − 3000 asignado = 6500.
+    expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("6500");
     expect(ov.reconciliation).toEqual([
       {
         currency: "ARS",
         realBalance: "9500",
         allocations: "3000",
         effects: "-500",
-        toAssign: "7000",
+        toAssign: "6500",
         unexplainedDifference: "0",
         isReconciled: true,
       },
     ]);
     expect(ov.fxRateUsdArs).toBeNull();
+  });
+
+  it("gasto en efectivo sin fondear reduce saldo real y no infla Para asignar", async () => {
+    const api = await authedCaller(userId);
+    const bank = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
+    await api.movement.create({ type: "income", accountToId: bank.id, amountTo: "10000" });
+    const b = await api.bucket.create({ name: "Salidas", currency: "ARS" });
+    // Bucket con 0 fondeo
+    await api.movement.create({
+      type: "expense",
+      accountFromId: bank.id,
+      amountFrom: "1000",
+      bucketId: b.id,
+    });
+
+    const ov = await api.overview.get();
+    expect(ov.accounts.find((a) => a.id === bank.id)!.balance).toBe("9000");
+    expect(ov.buckets.find((x) => x.id === b.id)!.available).toBe("-1000");
+    // ToAssign es el efectivo líquido real (9000), NUNCA inflado a 10000
+    expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("9000");
+    expect(ov.reconciliation.find((r) => r.currency === "ARS")).toEqual({
+      currency: "ARS",
+      realBalance: "9000",
+      allocations: "0",
+      effects: "-1000",
+      toAssign: "9000",
+      unexplainedDifference: "0",
+      isReconciled: true,
+    });
+  });
+
+  it("gasto con tarjeta sin fondear genera deuda y déficit pero no fabrica dinero en Para asignar", async () => {
+    const api = await authedCaller(userId);
+    const bank = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
+    await api.movement.create({ type: "income", accountToId: bank.id, amountTo: "10000" });
+    const { account: card, paymentBucket } = await api.account.createCreditCard({
+      name: "Visa",
+      currency: "ARS",
+    });
+    const b = await api.bucket.create({ name: "Salidas", currency: "ARS" });
+
+    // Gasto con tarjeta de 2000 ARS en sobre sin fondear
+    await api.movement.create({
+      type: "credit_expense",
+      accountToId: card.id,
+      bucketId: b.id,
+      amountTo: "2000",
+    });
+
+    const ov = await api.overview.get();
+    expect(ov.accounts.find((a) => a.id === bank.id)!.balance).toBe("10000");
+    expect(ov.accounts.find((a) => a.id === card.id)!.balance).toBe("2000");
+    expect(ov.buckets.find((x) => x.id === b.id)!.available).toBe("-2000");
+    expect(ov.buckets.find((x) => x.id === paymentBucket.id)!.available).toBe("0");
+
+    // ToAssign es el efectivo líquido real no asignado (10000), no fabrica dinero (no es 12000)
+    expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("10000");
+    expect(ov.reconciliation.find((r) => r.currency === "ARS")).toEqual({
+      currency: "ARS",
+      realBalance: "10000",
+      allocations: "0",
+      effects: "-2000",
+      toAssign: "10000",
+      unexplainedDifference: "0",
+      isReconciled: true,
+    });
   });
 
   it("reservar USD para un sobre ARS descuenta del pozo USD, no del ARS", async () => {
@@ -71,6 +135,45 @@ describe("overview.get", () => {
     expect(ov.reconciliation.find((row) => row.currency === "USD")!.allocations).toBe("415");
     expect(ov.reconciliation.find((row) => row.currency === "ARS")!.allocations).toBe("0");
     expect(ov.buckets.find((b) => b.id === comida.id)!.available).toBe("500075");
+  });
+
+  it("gasto cross-moneda preserva asignaciones y refleja disponibilidad sin alterar Para asignar", async () => {
+    await db.user.update({ where: { id: userId }, data: { fxRateUsdArs: "1000" } });
+    const api = await authedCaller(userId);
+    await api.account.create({ name: "Walbit", type: "wallet", currency: "USD", initialBalance: "2000" });
+    await api.account.create({ name: "Galicia", type: "bank", currency: "ARS", initialBalance: "10000" });
+    const comida = await api.bucket.create({ name: "Comida", currency: "ARS" });
+    await api.bucket.fund({ bucketId: comida.id, amount: "415", sourceCurrency: "USD", indicativeRate: "1000" });
+
+    const { account: card } = await api.account.createCreditCard({
+      name: "Visa ARS",
+      currency: "ARS",
+    });
+
+    await api.movement.create({
+      type: "credit_expense",
+      accountToId: card.id,
+      bucketId: comida.id,
+      amountTo: "5000",
+    });
+
+    const ov = await api.overview.get();
+    // USD ToAssign = 2000 - 415 = 1585
+    expect(ov.toAssign.find((t) => t.currency === "USD")!.amount).toBe("1585");
+    // ARS ToAssign = 10000 - 0 = 10000
+    expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("10000");
+
+    const recUsd = ov.reconciliation.find((r) => r.currency === "USD")!;
+    expect(recUsd.realBalance).toBe("2000");
+    expect(recUsd.allocations).toBe("415");
+    expect(recUsd.toAssign).toBe("1585");
+    expect(recUsd.isReconciled).toBe(true);
+
+    const recArs = ov.reconciliation.find((r) => r.currency === "ARS")!;
+    expect(recArs.realBalance).toBe("10000");
+    expect(recArs.allocations).toBe("0");
+    expect(recArs.toAssign).toBe("10000");
+    expect(recArs.isReconciled).toBe(true);
   });
 
   it("marca el bucket de pago de la tarjeta", async () => {
