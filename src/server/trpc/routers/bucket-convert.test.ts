@@ -185,12 +185,13 @@ describe("bucket.convertPaymentSlice — fxRate invertido (slice ARS en bucket U
     // Tarjeta USD → bucket de pago en USD.
     const { account: visaUsd, paymentBucket } = await api.account.createCreditCard({ name: "Visa USD", currency: "USD" });
 
-    // Categoría ARS (sin reservas). El credit_expense cruzado generará reserves.ARS en el bucket de pago.
+    // Categoría ARS fondeada con fondos genuinos. El credit_expense cruzado consumirá el saldo pre-fondeado y transferirá reserves.ARS al bucket de pago.
     const compras = await api.bucket.create({ name: "Compras", currency: "ARS" });
+    await api.bucket.fund({ bucketId: compras.id, amount: "70000" });
 
     // 70 USD contra categoría ARS, rate=1000 (ARS/USD):
-    //   planSliceConsumption → firmPart=70000 ARS, reservePart=0.
-    //   Regla de oro: el bucket de pago USD recibe reserves.ARS=70000.
+    //   planSliceConsumption → firmPart=70000 ARS, coveredFirmPart=70000 ARS, reservePart=0.
+    //   El bucket de pago USD recibe reserves.ARS=70000 pre-fondeados reales.
     await createMovement(db, userId, {
       type: "credit_expense",
       accountToId: visaUsd.id,

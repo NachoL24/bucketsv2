@@ -27,7 +27,7 @@ describe("movement.create idempotency", () => {
       type: "bank",
       currency: "ARS",
     });
-    const clientMutationId = "offline-command-00000000-0000-0000-0000-000000000001";
+    const clientMutationId = "00000000-0000-4000-8000-000000000001";
     const input = {
       type: "income" as const,
       accountToId: account.id,

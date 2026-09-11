@@ -15,7 +15,7 @@ describe("planSliceConsumption", () => {
       slices: slices("500000", "30"), arsPerUsd: "1300",
     });
     expect(plan).toEqual({
-      firmPart: "91000", reservePart: "30", reserveCurrency: "USD", fxArsPerUsd: "1300",
+      firmPart: "91000", coveredFirmPart: "91000", reservePart: "30", reserveCurrency: "USD", fxArsPerUsd: "1300",
     });
   });
 
@@ -36,7 +36,7 @@ describe("planSliceConsumption", () => {
       slices: slices("500000"), arsPerUsd: "1300",
     });
     expect(plan).toEqual({
-      firmPart: "130000", reservePart: "0", reserveCurrency: null, fxArsPerUsd: "1300",
+      firmPart: "130000", coveredFirmPart: "130000", reservePart: "0", reserveCurrency: null, fxArsPerUsd: "1300",
     });
   });
 
@@ -45,7 +45,7 @@ describe("planSliceConsumption", () => {
       bucketCurrency: "ARS", spendCurrency: "USD", amount: "20",
       slices: slices("0", "30"), arsPerUsd: null,
     });
-    expect(plan).toEqual({ firmPart: "0", reservePart: "20", reserveCurrency: "USD", fxArsPerUsd: null });
+    expect(plan).toEqual({ firmPart: "0", coveredFirmPart: "0", reservePart: "20", reserveCurrency: "USD", fxArsPerUsd: null });
   });
 
   it("misma moneda: firme primero, luego reservas a cotización de referencia (flujo 2)", () => {
@@ -74,6 +74,6 @@ describe("planSliceConsumption", () => {
       bucketCurrency: "ARS", spendCurrency: "ARS", amount: "5000",
       slices: slices("100000"), arsPerUsd: null,
     });
-    expect(plan).toEqual({ firmPart: "5000", reservePart: "0", reserveCurrency: null, fxArsPerUsd: null });
+    expect(plan).toEqual({ firmPart: "5000", coveredFirmPart: "5000", reservePart: "0", reserveCurrency: null, fxArsPerUsd: null });
   });
 });

@@ -236,9 +236,9 @@ describe("createMovement: shared credit_expense", () => {
     expect(m.aRecuperar?.toString()).toBe("40000");
     expect(m.sharedWith).toBe("Laura");
 
-    // Bucket de pago: respalda la deuda total (regla de oro)
+    // Bucket de pago: recibe solo la parte efectivamente pre-fondeada por la categoría (40000)
     const pago = await bucketSlicesFor(db, paymentBucket.id);
-    expect(pago.firm.toString()).toBe("80000");
+    expect(pago.firm.toString()).toBe("40000");
   });
 
   it("borrar credit_expense compartido restaura slices de ambos buckets", async () => {

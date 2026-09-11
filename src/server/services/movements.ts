@@ -106,9 +106,10 @@ function badRequest(message: string): never {
 function planToSliceFields(
   plan: ConsumptionPlan,
   fxFallback: string | null = null,
-): Pick<Prisma.MovementUncheckedCreateInput, "bucketDelta" | "reserveDelta" | "reserveCurrency" | "fxRate"> {
+): Pick<Prisma.MovementUncheckedCreateInput, "bucketDelta" | "bucketCoveredDelta" | "reserveDelta" | "reserveCurrency" | "fxRate"> {
   return {
     bucketDelta: money(plan.firmPart).isZero() ? null : money(plan.firmPart).neg().toString(),
+    bucketCoveredDelta: money(plan.coveredFirmPart).isZero() ? "0" : money(plan.coveredFirmPart).neg().toString(),
     reserveDelta: money(plan.reservePart).isZero() ? null : money(plan.reservePart).neg().toString(),
     reserveCurrency: money(plan.reservePart).isZero() ? null : (plan.reserveCurrency as Currency | null),
     fxRate: plan.fxArsPerUsd ?? fxFallback,

@@ -349,19 +349,17 @@ describe("createMovement: credit_expense (cross-moneda + split)", () => {
     expect(m.reserveDelta?.toString()).toBe("-30");
     expect(m.bucketDelta?.toString()).toBe("-91000");
 
-    // Regla de oro: el bucket de pago (USD) recibe los mismos slices que entregó la categoría.
-    // Firm: los US$30 de reserva viajan 1:1 (misma moneda que el pago). Reserva: $91.000 ARS de la parte firme.
-    // Diff: 100 - (91000/1300 + 30) = 100 - (70 + 30) = 0 → no hay split.
+    // Regla de cobertura explícita: el bucket de pago (USD) recibe solo los slices efectivamente pre-fondeados.
+    // Firm: los US$30 de reserva pre-fondeados viajan 1:1. El remanente en descubierto no genera reserva en el pago.
     const pago = await bucketSlicesFor(db, visaUsd.paymentBucketId!);
     expect(pago.firm.toString()).toBe("30");
-    expect((pago.reserves["ARS"] ?? new Decimal(0)).toString()).toBe("91000");
+    expect(pago.reserves["ARS"]?.toString() ?? "0").toBe("0");
   });
 
-  it("credit_expense con split: deuda y reserva de pago completas, sobre solo mi parte", async () => {
-    // Total $100.000; mi parte $60.000. La deuda de la tarjeta sube 100.000
-    // y el bucket de pago la respalda entera (regla de oro).
+  it("credit_expense con split: deuda completa en tarjeta, sobre solo mi parte, pago recibe solo cobertura pre-fondeada", async () => {
+    // Total $100.000; mi parte $60.000. La deuda de la tarjeta sube 100.000.
     // superBucket tiene US$200 reserve; 60000 ARS consume roundMoney(60000/1300)=46.1538 USD de reserva.
-    // El diff del split (100000 - 46.1538×1300) = 100000 - 59999.94 = 40000.06 ARS va firme al pago.
+    // El bucket de pago recibe únicamente la reserva efectivamente pre-fondeada (46.1538 USD), sin cobertura fantasma por el split.
     const m = await createMovement(db, userId, {
       type: "credit_expense",
       accountToId: visaArs.id,
@@ -372,14 +370,9 @@ describe("createMovement: credit_expense (cross-moneda + split)", () => {
     expect(m.amountTo?.toString()).toBe("100000");
     expect((await accountBalanceFor(db, visaArs.id)).toString()).toBe("100000");
 
-    // Regla de oro: firm (40000.06) + reserva USD valuada a 1300 (46.1538×1300=59999.94) = 100000.
-    // Una regresión en bucketSliceEffects bucketToId rompe esta suma.
     const pago = await bucketSlicesFor(db, visaArs.paymentBucketId!);
-    expect(pago.firm.toString()).toBe("40000.06");
+    expect(pago.firm.toString()).toBe("0");
     expect((pago.reserves["USD"] ?? new Decimal(0)).toString()).toBe("46.1538");
-    expect(
-      pago.firm.plus((pago.reserves["USD"] ?? new Decimal(0)).times("1300")).toString(),
-    ).toBe("100000");
   });
 
   it("credit_expense rechaza mi parte mayor al total (split inválido)", async () => {
@@ -394,9 +387,9 @@ describe("createMovement: credit_expense (cross-moneda + split)", () => {
     ).rejects.toThrow(/mi parte/i);
   });
 
-  it("credit_expense same-currency sin reserva: todo firme, bucket de pago lo refleja", async () => {
-    // Sobre ARS sin reservas; tarjeta ARS; sin rate → funciona, todo sale del firme (descubierto).
-    // Verifica la ruta simple: bucketDelta = -amountTo, reserveDelta = null, pago.firm = amountTo.
+  it("credit_expense same-currency sin fondos previos: categoría en descubierto y pago no recibe cobertura fantasma", async () => {
+    // Sobre ARS sin reservas ni fondeo previo; tarjeta ARS; sin rate → categoría en descubierto (-5000).
+    // El bucket de pago no recibe cobertura firme ficticia (pago.firm = 0).
     const pureArs = await db.bucket.create({ data: { userId, name: "Puro ARS", currency: "ARS" } });
     const m = await createMovement(db, userId, {
       type: "credit_expense",
@@ -409,7 +402,7 @@ describe("createMovement: credit_expense (cross-moneda + split)", () => {
     expect(m.reserveCurrency).toBeNull();
 
     const pago = await bucketSlicesFor(db, visaArs.paymentBucketId!);
-    expect(pago.firm.toString()).toBe("5000");
+    expect(pago.firm.toString()).toBe("0");
     expect(Object.keys(pago.reserves)).toHaveLength(0);
   });
 });

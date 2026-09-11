@@ -220,7 +220,7 @@ describe("bucketSliceEffects", () => {
     expect(pago.reserves.ARS.toString()).toBe("91000");
   });
 
-  it("credit_expense con split: la diferencia llega firme al bucket de pago en moneda tarjeta", () => {
+  it("credit_expense con split: el pago recibe solo la parte propia pre-fondeada", () => {
     // $100.000 con tarjeta ARS, mi parte $60.000 (todo firme), categoría ARS.
     const movs = [mk({
       type: "credit_expense", bucketId: "cat", bucketToId: "pago",
@@ -228,7 +228,7 @@ describe("bucketSliceEffects", () => {
       bucketDelta: "-60000", reserveDelta: null, fxRate: null,
     })];
     expect(bucketSliceEffects(movs, "cat", "ARS").firm.toString()).toBe("-60000");
-    expect(bucketSliceEffects(movs, "pago", "ARS").firm.toString()).toBe("100000");
+    expect(bucketSliceEffects(movs, "pago", "ARS").firm.toString()).toBe("60000");
   });
 
   it("exchange marcado (conversión sobre bucket de pago): reserva baja, firme sube", () => {

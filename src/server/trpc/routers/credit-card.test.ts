@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import Decimal from "decimal.js";
 
 import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
@@ -38,7 +39,7 @@ describe("createCreditCard", () => {
 });
 
 describe("credit_expense", () => {
-  it("baja la categoría, sube la deuda y el reserve (deuda == reserve)", async () => {
+  it("sin fondos previos en categoría: categoría en descubierto, cobertura de pago 0 y faltante igual al total", async () => {
     const api = await authedCaller(userId);
     const { account: card, paymentBucket } = await api.account.createCreditCard({
       name: "Visa",
@@ -53,9 +54,149 @@ describe("credit_expense", () => {
       amountTo: "5000",
     });
 
-    expect((await accountBalanceFor(db, card.id)).toString()).toBe("5000"); // deuda
-    expect((await bucketSlicesFor(db, cat.id)).firm.toString()).toBe("-5000");
-    expect((await bucketSlicesFor(db, paymentBucket.id)).firm.toString()).toBe("5000");
+    const cardDebt = await accountBalanceFor(db, card.id);
+    const catSlices = await bucketSlicesFor(db, cat.id);
+    const paymentSlices = await bucketSlicesFor(db, paymentBucket.id);
+    const shortfall = cardDebt.minus(paymentSlices.firm);
+
+    expect(cardDebt.toString()).toBe("5000"); // deuda
+    expect(catSlices.firm.toString()).toBe("-5000"); // descubierto en categoría
+    expect(paymentSlices.firm.toString()).toBe("0"); // reserva de pago NO recibe cobertura fantasma
+    expect(shortfall.toString()).toBe("5000"); // faltante total
+  });
+
+  it("categoría parcialmente fondeada: categoría 20, gasto 30 => categoría -10, reserva pago 20, deuda 30, faltante 10", async () => {
+    const api = await authedCaller(userId);
+    const { account: card, paymentBucket } = await api.account.createCreditCard({
+      name: "Visa",
+      currency: "ARS",
+    });
+    const cat = await api.bucket.create({ name: "Salidas", currency: "ARS" });
+    await api.bucket.fund({ bucketId: cat.id, amount: "20" });
+
+    await api.movement.create({
+      type: "credit_expense",
+      accountToId: card.id,
+      bucketId: cat.id,
+      amountTo: "30",
+    });
+
+    const cardDebt = await accountBalanceFor(db, card.id);
+    const catSlices = await bucketSlicesFor(db, cat.id);
+    const paymentSlices = await bucketSlicesFor(db, paymentBucket.id);
+    const shortfall = cardDebt.minus(paymentSlices.firm);
+
+    expect(catSlices.firm.toString()).toBe("-10"); // categoría termina en -10
+    expect(paymentSlices.firm.toString()).toBe("20"); // pago recibe SOLO los 20 reales pre-fondeados
+    expect(cardDebt.toString()).toBe("30"); // deuda de la tarjeta es 30
+    expect(shortfall.toString()).toBe("10"); // faltante (shortfall) es 10
+  });
+
+  it("categoría 100% fondeada: transfiere la totalidad al bucket de pago y no genera faltante", async () => {
+    const api = await authedCaller(userId);
+    const { account: card, paymentBucket } = await api.account.createCreditCard({
+      name: "Visa",
+      currency: "ARS",
+    });
+    const cat = await api.bucket.create({ name: "Salidas", currency: "ARS" });
+    await api.bucket.fund({ bucketId: cat.id, amount: "50" });
+
+    await api.movement.create({
+      type: "credit_expense",
+      accountToId: card.id,
+      bucketId: cat.id,
+      amountTo: "30",
+    });
+
+    const cardDebt = await accountBalanceFor(db, card.id);
+    const catSlices = await bucketSlicesFor(db, cat.id);
+    const paymentSlices = await bucketSlicesFor(db, paymentBucket.id);
+    const shortfall = cardDebt.minus(paymentSlices.firm);
+
+    expect(catSlices.firm.toString()).toBe("20");
+    expect(paymentSlices.firm.toString()).toBe("30");
+    expect(cardDebt.toString()).toBe("30");
+    expect(shortfall.toString()).toBe("0");
+  });
+
+  it("cross-currency: categoría ARS con reserva USD transfiere solo el slice USD pre-fondeado y no el descubierto no fondeado", async () => {
+    await db.user.update({
+      where: { id: userId },
+      data: { fxRateUsdArs: "1300" },
+    });
+    const api = await authedCaller(userId);
+    const { account: cardUsd, paymentBucket } = await api.account.createCreditCard({
+      name: "Visa USD",
+      currency: "USD",
+    });
+    const cat = await api.bucket.create({ name: "Compras ARS", currency: "ARS" });
+    // Pre-fondeo: únicamente USD 30 de reserva, 0 ARS firmes
+    await api.bucket.fund({ bucketId: cat.id, amount: "30", sourceCurrency: "USD", indicativeRate: "1300" });
+
+    await api.movement.create({
+      type: "credit_expense",
+      accountToId: cardUsd.id,
+      bucketId: cat.id,
+      amountTo: "100",
+      rate: "1300",
+    });
+
+    const cardDebt = await accountBalanceFor(db, cardUsd.id);
+    const catSlices = await bucketSlicesFor(db, cat.id);
+    const paymentSlices = await bucketSlicesFor(db, paymentBucket.id);
+
+    // Categoría: agota sus USD 30 de reserva y el remanente (70 USD * 1300 = 91.000 ARS) queda en descubierto firme
+    expect(catSlices.reserves["USD"]?.toString() ?? "0").toBe("0");
+    expect(catSlices.firm.toString()).toBe("-91000");
+
+    // El bucket de pago USD recibe solo los USD 30 reales pre-fondeados, NUNCA el descubierto en ARS no fondeado
+    expect(paymentSlices.firm.toString()).toBe("30");
+    expect(paymentSlices.reserves["ARS"]?.toString() ?? "0").toBe("0");
+    expect(cardDebt.toString()).toBe("100");
+    const shortfall = cardDebt.minus(paymentSlices.firm);
+    expect(shortfall.toString()).toBe("70");
+  });
+
+  it("cross-currency preservando slices: categoría con reserva USD y firme ARS transfiere slices reales hasta su cobertura", async () => {
+    await db.user.update({
+      where: { id: userId },
+      data: { fxRateUsdArs: "1000" },
+    });
+    const api = await authedCaller(userId);
+    const { account: cardArs, paymentBucket } = await api.account.createCreditCard({
+      name: "Visa ARS",
+      currency: "ARS",
+    });
+    const cat = await api.bucket.create({ name: "Super ARS", currency: "ARS" });
+    // Pre-fondeo: 10.000 ARS firme + USD 10 de reserva (@1000 = 10.000 ARS) => Total disponible 20.000 ARS
+    await api.bucket.fund({ bucketId: cat.id, amount: "10000" });
+    await api.bucket.fund({ bucketId: cat.id, amount: "10", sourceCurrency: "USD", indicativeRate: "1000" });
+
+    // Gasto de 30.000 ARS (supera los 20.000 pre-fondeados por 10.000)
+    await api.movement.create({
+      type: "credit_expense",
+      accountToId: cardArs.id,
+      bucketId: cat.id,
+      amountTo: "30000",
+    });
+
+    const cardDebt = await accountBalanceFor(db, cardArs.id);
+    const catSlices = await bucketSlicesFor(db, cat.id);
+    const paymentSlices = await bucketSlicesFor(db, paymentBucket.id);
+
+    // Categoría: agota los 10 USD de reserva y queda en -10.000 firme
+    expect(catSlices.firm.toString()).toBe("-10000");
+    expect(catSlices.reserves["USD"]?.toString() ?? "0").toBe("0");
+
+    // Bucket de pago recibe exactamente los slices pre-fondeados: 10.000 firme + 10 USD de reserva
+    expect(paymentSlices.firm.toString()).toBe("10000");
+    expect(paymentSlices.reserves["USD"]?.toString()).toBe("10");
+
+    expect(cardDebt.toString()).toBe("30000");
+    // Cobertura total = 10.000 firme + 10 USD * 1000 = 20.000 ARS => Faltante = 10.000 ARS
+    const coveredInArs = paymentSlices.firm.plus((paymentSlices.reserves["USD"] ?? new Decimal(0)).times("1000"));
+    const shortfall = cardDebt.minus(coveredInArs);
+    expect(shortfall.toString()).toBe("10000");
   });
 
   it("rechaza usar el bucket de pago como categoría", async () => {
@@ -76,13 +217,14 @@ describe("credit_expense", () => {
 });
 
 describe("credit_payment", () => {
-  it("baja real, deuda y reserve; mantiene el invariante deuda == reserve", async () => {
+  it("baja real, deuda y reserve; mantiene el invariante deuda == reserve cuando está fondeado", async () => {
     const api = await authedCaller(userId);
     const { account: card, paymentBucket } = await api.account.createCreditCard({
       name: "Visa",
       currency: "ARS",
     });
     const cat = await api.bucket.create({ name: "Salidas", currency: "ARS" });
+    await api.bucket.fund({ bucketId: cat.id, amount: "5000" });
     const bank = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
 
     await api.movement.create({
@@ -110,6 +252,7 @@ describe("credit_payment", () => {
       currency: "ARS",
     });
     const cat = await api.bucket.create({ name: "Salidas", currency: "ARS" });
+    await api.bucket.fund({ bucketId: cat.id, amount: "5000" });
     const bank = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
     await api.movement.create({
       type: "credit_expense",
@@ -137,6 +280,7 @@ describe("guards de tarjeta", () => {
       currency: "ARS",
     });
     const cat = await api.bucket.create({ name: "Salidas", currency: "ARS" });
+    await api.bucket.fund({ bucketId: cat.id, amount: "5000" });
     const bank = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
     await api.movement.create({
       type: "credit_expense",

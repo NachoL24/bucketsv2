@@ -217,6 +217,11 @@ model Movement {
   bucketFromId    String?   @map("bucket_from_id") @db.Uuid
   bucketToId      String?   @map("bucket_to_id") @db.Uuid
   bucketDelta     Decimal?  @map("bucket_delta") @db.Decimal(18, 4)
+  // Cobertura real pre-fondeada del slice firme en credit_expense (positivo entra/respalda,
+  // en moneda del bucket primario). Permite que la reserva de pago reciba únicamente
+  // fondos pre-existentes y no el descubierto/déficit no fondeado de la categoría.
+  // Null = movimientos históricos (compatibilidad previa).
+  bucketCoveredDelta Decimal? @map("bucket_covered_delta") @db.Decimal(18, 4)
   // Fase 2 multi-moneda: delta al slice de RESERVA del bucket primario (bucketId)
   // en reserveCurrency (positivo entra, negativo sale). bucketDelta pasa a ser
   // siempre la parte FIRME (moneda del sobre). Null = movimiento sin marca

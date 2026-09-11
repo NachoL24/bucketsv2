@@ -12,8 +12,10 @@ export class RateRequiredError extends Error {
 // como cualquier gasto grande. Solo falla si necesita cotización y no la tiene.
 
 export interface ConsumptionPlan {
-  /** Parte firme, en moneda del sobre, ≥ 0 (se escribe como bucketDelta negativo). */
+  /** Parte firme total, en moneda del sobre, ≥ 0 (se escribe como bucketDelta negativo). */
   firmPart: string;
+  /** Parte firme efectivamente cubierta por fondos pre-existentes, en moneda del sobre, ≥ 0. */
+  coveredFirmPart: string;
   /** Parte de reserva, en reserveCurrency, ≥ 0 (se escribe como reserveDelta negativo). */
   reservePart: string;
   reserveCurrency: string | null;
@@ -37,11 +39,21 @@ export function planSliceConsumption(args: {
     const reservePart = Decimal.min(amount, avail);
     const remainder = amount.minus(reservePart);
     if (remainder.isZero()) {
-      return { firmPart: "0", reservePart: reservePart.toString(), reserveCurrency: args.spendCurrency, fxArsPerUsd: null };
+      return {
+        firmPart: "0",
+        coveredFirmPart: "0",
+        reservePart: reservePart.toString(),
+        reserveCurrency: args.spendCurrency,
+        fxArsPerUsd: null,
+      };
     }
     if (rate == null) throw new RateRequiredError();
+    const neededFirm = roundMoney(fxConvert(remainder, args.spendCurrency, args.bucketCurrency, rate));
+    const firmAvail = Decimal.max(args.slices.firm, 0);
+    const coveredFirmPart = Decimal.min(neededFirm, firmAvail);
     return {
-      firmPart: roundMoney(fxConvert(remainder, args.spendCurrency, args.bucketCurrency, rate)).toString(),
+      firmPart: neededFirm.toString(),
+      coveredFirmPart: coveredFirmPart.toString(),
       reservePart: reservePart.toString(),
       reserveCurrency: reservePart.isZero() ? null : args.spendCurrency,
       fxArsPerUsd: rate.toString(),
@@ -52,8 +64,8 @@ export function planSliceConsumption(args: {
   // otra moneda + cotización de referencia, consume reserva; el resto queda en
   // descubierto sobre el firme.
   const firmAvail = Decimal.max(args.slices.firm, 0);
-  let firmPart = Decimal.min(amount, firmAvail);
-  let remainder = amount.minus(firmPart);
+  const coveredFirmPart = Decimal.min(amount, firmAvail);
+  let remainder = amount.minus(coveredFirmPart);
   let reservePart = new Decimal(0);
   let reserveCurrency: string | null = null;
   let fxUsed: string | null = null;
@@ -70,9 +82,10 @@ export function planSliceConsumption(args: {
       remainder = remainder.minus(covered);
     }
   }
-  firmPart = firmPart.plus(remainder); // descubierto → firme negativo
+  const firmPart = coveredFirmPart.plus(remainder); // descubierto → firme negativo
   return {
     firmPart: firmPart.toString(),
+    coveredFirmPart: coveredFirmPart.toString(),
     reservePart: reservePart.toString(),
     reserveCurrency,
     fxArsPerUsd: fxUsed,
