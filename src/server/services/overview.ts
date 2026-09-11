@@ -111,15 +111,18 @@ export async function getOverview(db: PrismaClient, userId: string) {
     allocated: p.allocated.toString(),
   }));
 
-  // Efecto neto de los movimientos sobre los sobres, agrupado por moneda del SLICE.
-  // Se expone en la reconciliación auditable por separado.
-  const effByCcy = bucketEffectsByCurrency(legs, buckets.map((b) => ({ id: b.id, currency: b.currency })), sliceEffectsByBucket);
+  // Solo los efectos ya liquidados en cuentas reales impactan Para asignar.
+  // credit_expense queda afuera: es deuda/faltante, no consumo de efectivo.
+  const settledEffByCcy = bucketEffectsByCurrency(
+    legs.filter((leg) => leg.type !== "credit_expense"),
+    buckets.map((b) => ({ id: b.id, currency: b.currency })),
+  );
   const bucketEffects = (["ARS", "USD"] as const).map((cur) => ({
     currency: cur,
-    effect: (effByCcy[cur] ?? new Decimal(0)).toString(),
+    effect: (settledEffByCcy[cur] ?? new Decimal(0)).toString(),
   }));
 
-  const toAssignDtos = toAssignByCurrency(realByCurrency, sourcedAllocations);
+  const toAssignDtos = toAssignByCurrency(realByCurrency, sourcedAllocations, bucketEffects);
   const reconciliation = reconcileByCurrency(
     realByCurrency,
     sourcedAllocations,

@@ -23,7 +23,7 @@ beforeEach(async () => {
 });
 
 describe("overview.get", () => {
-  it("devuelve disponible por bucket y Para asignar por moneda como liquidez real no asignada", async () => {
+  it("devuelve disponible por bucket y Para asignar tras efectos ya liquidados", async () => {
     const api = await authedCaller(userId);
     const bank = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
     await api.movement.create({ type: "income", accountToId: bank.id, amountTo: "10000" });
@@ -40,15 +40,15 @@ describe("overview.get", () => {
     const bucketRow = ov.buckets.find((x) => x.id === b.id)!;
     expect(bucketRow.available).toBe("2500"); // 3000 fondeado − 500 gastado
     expect(bucketRow.monthlyTarget).toBe("100000");
-    // Para asignar ARS = saldo real líquido no asignado: 9500 banco − 3000 asignado = 6500.
-    expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("6500");
+    // Para asignar ARS = 9500 banco − 3000 asignado − (-500 ya gastados) = 7000.
+    expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("7000");
     expect(ov.reconciliation).toEqual([
       {
         currency: "ARS",
         realBalance: "9500",
         allocations: "3000",
         effects: "-500",
-        toAssign: "6500",
+        toAssign: "7000",
         unexplainedDifference: "0",
         isReconciled: true,
       },
@@ -56,7 +56,7 @@ describe("overview.get", () => {
     expect(ov.fxRateUsdArs).toBeNull();
   });
 
-  it("gasto en efectivo sin fondear reduce saldo real y no infla Para asignar", async () => {
+  it("gasto en efectivo sin fondear deja disponible su monto para categorizar", async () => {
     const api = await authedCaller(userId);
     const bank = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
     await api.movement.create({ type: "income", accountToId: bank.id, amountTo: "10000" });
@@ -72,14 +72,14 @@ describe("overview.get", () => {
     const ov = await api.overview.get();
     expect(ov.accounts.find((a) => a.id === bank.id)!.balance).toBe("9000");
     expect(ov.buckets.find((x) => x.id === b.id)!.available).toBe("-1000");
-    // ToAssign es el efectivo líquido real (9000), NUNCA inflado a 10000
-    expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("9000");
+    // El déficit recupera el monto ya gastado para poder asignarlo al rubro.
+    expect(ov.toAssign.find((t) => t.currency === "ARS")!.amount).toBe("10000");
     expect(ov.reconciliation.find((r) => r.currency === "ARS")).toEqual({
       currency: "ARS",
       realBalance: "9000",
       allocations: "0",
       effects: "-1000",
-      toAssign: "9000",
+      toAssign: "10000",
       unexplainedDifference: "0",
       isReconciled: true,
     });
@@ -115,7 +115,7 @@ describe("overview.get", () => {
       currency: "ARS",
       realBalance: "10000",
       allocations: "0",
-      effects: "-2000",
+      effects: "0",
       toAssign: "10000",
       unexplainedDifference: "0",
       isReconciled: true,

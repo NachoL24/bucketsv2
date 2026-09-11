@@ -64,17 +64,22 @@ export interface PeriodRow {
   indicativeRate: { toString(): string } | string | number | null;
 }
 
-// "Para asignar" por moneda = saldo real no tarjeta(moneda) − Σ allocated cuyo source = esa moneda.
-// El allocated ya viene en su moneda de origen. Representa la liquidez real no asignada.
+// "Para asignar" por moneda = saldo real no tarjeta − asignaciones en moneda de
+// origen − efectos de presupuesto ya liquidados en efectivo. Una compra con
+// tarjeta queda excluida: genera deuda/faltante pero jamás consume liquidez libre.
 export function toAssignByCurrency(
   realByCurrency: Array<{ currency: string; balance: { toString(): string } | string | number }>,
   sourcedAllocations: Array<{ sourceCurrency: string; allocated: { toString(): string } | string | number }>,
+  settledEffects: Array<{ currency: string; effect: { toString(): string } | string | number }> = [],
 ): Array<{ currency: string; amount: string }> {
   return realByCurrency.map(({ currency, balance }) => {
     const assigned = sourcedAllocations
       .filter((a) => a.sourceCurrency === currency)
       .reduce((acc, a) => acc.plus(money(String(a.allocated))), new Decimal(0));
-    return { currency, amount: money(String(balance)).minus(assigned).toString() };
+    const settled = settledEffects
+      .filter((e) => e.currency === currency)
+      .reduce((acc, e) => acc.plus(money(String(e.effect))), new Decimal(0));
+    return { currency, amount: money(String(balance)).minus(assigned).minus(settled).toString() };
   });
 }
 
@@ -108,7 +113,7 @@ export function reconcileByCurrency(
       .filter((effect) => effect.currency === currency)
       .reduce((acc, effect) => acc.plus(money(String(effect.effect))), new Decimal(0));
     const realBalance = money(String(balance));
-    const toAssign = realBalance.minus(allocations);
+    const toAssign = realBalance.minus(allocations).minus(effects);
     const reported = reportedToAssign.find((row) => row.currency === currency);
     const unexplainedDifference = roundMoney(toAssign.minus(reported ? money(String(reported.amount)) : new Decimal(0)));
 
