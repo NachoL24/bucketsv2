@@ -258,6 +258,7 @@ export async function createMovement(
             amount: myShare.toString(),
             slices,
             arsPerUsd,
+            allowForeignReserveForSameCurrency: false,
           });
         } catch (e) {
           if (e instanceof RateRequiredError) {

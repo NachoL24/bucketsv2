@@ -223,7 +223,7 @@ describe("createMovement: expense (cross-moneda + split)", () => {
     expect(m.reserveCurrency).toBeNull();
   });
 
-  it("expense directo ARS usa fxRateUsdArs del user como fallback (simetría con credit_expense)", async () => {
+  it("expense directo ARS no consume la reserva USD del sobre", async () => {
     // Usuario con cotización de referencia 1300 ARS/USD.
     await db.user.update({ where: { id: userId }, data: { fxRateUsdArs: "1300" } });
 
@@ -239,8 +239,7 @@ describe("createMovement: expense (cross-moneda + split)", () => {
       },
     });
 
-    // Gasto DIRECTO (efectivo/débito) de $200.000 ARS en el sobre, SIN pasar rate.
-    // Debe consumir la reserva USD: 200000 / 1300 ≈ 153.8462 USD.
+    // El débito ARS deja el gasto como déficit firme; la reserva USD queda intacta.
     const m = await createMovement(db, userId, {
       type: "expense",
       accountFromId: arsAccount.id,
@@ -248,9 +247,9 @@ describe("createMovement: expense (cross-moneda + split)", () => {
       bucketId: bucket.id,
     });
 
-    expect(m.reserveCurrency).toBe("USD");
-    expect(m.reserveDelta?.toString()).toBe("-153.8462");
-    expect(m.bucketDelta).toBeNull();
+    expect(m.reserveCurrency).toBeNull();
+    expect(m.reserveDelta).toBeNull();
+    expect(m.bucketDelta?.toString()).toBe("-200000");
   });
 });
 

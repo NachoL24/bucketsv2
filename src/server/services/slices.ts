@@ -29,6 +29,8 @@ export function planSliceConsumption(args: {
   amount: string;
   slices: { firm: Decimal; reserves: Record<string, Decimal> };
   arsPerUsd: string | null;
+  /** Tarjeta puede consumir cobertura extranjera; débito/efectivo no. */
+  allowForeignReserveForSameCurrency?: boolean;
 }): ConsumptionPlan {
   const amount = money(args.amount);
   const rate = args.arsPerUsd == null ? null : money(args.arsPerUsd);
@@ -60,9 +62,21 @@ export function planSliceConsumption(args: {
     };
   }
 
-  // Gasto en la moneda del sobre: firme primero; si no alcanza y hay reserva en
-  // otra moneda + cotización de referencia, consume reserva; el resto queda en
-  // descubierto sobre el firme.
+  // Débito/efectivo en la moneda del sobre: nunca gasta una reserva extranjera.
+  if (args.allowForeignReserveForSameCurrency === false) {
+    const firmAvail = Decimal.max(args.slices.firm, 0);
+    const coveredFirmPart = Decimal.min(amount, firmAvail);
+    return {
+      firmPart: amount.toString(),
+      coveredFirmPart: coveredFirmPart.toString(),
+      reservePart: "0",
+      reserveCurrency: null,
+      fxArsPerUsd: null,
+    };
+  }
+
+  // Tarjeta en la moneda del sobre: firme primero; si no alcanza puede consumir
+  // reserva extranjera a cotización de referencia; el resto queda en descubierto.
   const firmAvail = Decimal.max(args.slices.firm, 0);
   const coveredFirmPart = Decimal.min(amount, firmAvail);
   let remainder = amount.minus(coveredFirmPart);
@@ -71,7 +85,7 @@ export function planSliceConsumption(args: {
   let fxUsed: string | null = null;
 
   if (remainder.gt(0) && rate != null) {
-    const otherCcy = args.bucketCurrency === "ARS" ? "USD" : "ARS"; // Solo ARS ↔ USD; fxConvert lanza si llegara un par no soportado.
+    const otherCcy = args.bucketCurrency === "ARS" ? "USD" : "ARS";
     const resAvail = Decimal.max(args.slices.reserves[otherCcy] ?? new Decimal(0), 0);
     const resValueInBucket = fxConvert(resAvail, otherCcy, args.bucketCurrency, rate);
     const covered = Decimal.min(remainder, resValueInBucket);
@@ -82,7 +96,7 @@ export function planSliceConsumption(args: {
       remainder = remainder.minus(covered);
     }
   }
-  const firmPart = coveredFirmPart.plus(remainder); // descubierto → firme negativo
+  const firmPart = coveredFirmPart.plus(remainder);
   return {
     firmPart: firmPart.toString(),
     coveredFirmPart: coveredFirmPart.toString(),
