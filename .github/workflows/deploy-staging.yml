@@ -35,7 +35,8 @@ jobs:
     env:
       DATABASE_URL: postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public
       DATABASE_DIRECT_URL: postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public
-      AUTH_SECRET: staging-quality-gates-e2e-secret
+      # Valor efímero por corrida; nunca es una credencial de staging/producción.
+      AUTH_SECRET: ci-validation-${{ github.run_id }}-${{ github.run_attempt }}
       NEXTAUTH_URL: http://localhost:3000
 
     steps:
