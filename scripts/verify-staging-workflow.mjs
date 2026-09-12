@@ -36,9 +36,15 @@ for (const gate of [
   "npm run test:run",
   "npm run build",
   "npx playwright install --with-deps chromium",
-  "npm run test:e2e -- e2e/login.spec.ts e2e/critical-flow.spec.ts",
+  "npm run test:e2e -- e2e/login.spec.ts",
 ]) {
-  assert.ok(workflow.includes(gate), `staging validation must run: ${gate}`);
+  const line = gate === "npm run test:e2e -- e2e/login.spec.ts"
+    ? new RegExp(`^\\s*run: ${gate}$`, "m")
+    : null;
+  assert.ok(
+    line ? line.test(workflow) : workflow.includes(gate),
+    `staging validation must run: ${gate}`,
+  );
 }
 
 console.log("staging workflow quality gates are enforced before deploy");

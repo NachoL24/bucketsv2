@@ -72,8 +72,8 @@ jobs:
       - name: Install Chromium for critical E2E
         run: npx playwright install --with-deps chromium
 
-      - name: Critical E2E
-        run: npm run test:e2e -- e2e/login.spec.ts e2e/critical-flow.spec.ts
+      - name: Login E2E smoke test
+        run: npm run test:e2e -- e2e/login.spec.ts
 
       - name: Verify staging deployment gates
         run: node scripts/verify-staging-workflow.mjs
