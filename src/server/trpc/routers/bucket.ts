@@ -193,6 +193,7 @@ export const bucketRouter = router({
             bucketFromId: true,
             bucketToId: true,
             bucketDelta: true,
+            bucketCoveredDelta: true,
             reserveDelta: true,
             reserveCurrency: true,
             fxRate: true,
