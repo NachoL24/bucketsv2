@@ -16,10 +16,11 @@ export async function syncOutbox(
   let failed = 0;
 
   for (const entry of entries) {
-    await outbox.markSyncing(entry.clientMutationId);
+    const claimed = await outbox.claimForSync(entry.clientMutationId);
+    if (!claimed) continue;
     try {
-      await send(entry);
-      await outbox.markSynced(entry.clientMutationId);
+      await send(claimed);
+      await outbox.markSynced(claimed.clientMutationId);
       synced += 1;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Error de sincronización";
