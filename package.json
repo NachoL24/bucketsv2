@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:mobile-shell": "vite build --config src/mobile-shell/vite.config.ts",
     "start": "next start",
     "cap:sync": "cap sync android",
     "cap:open": "cap open android",

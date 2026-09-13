@@ -3,12 +3,21 @@ import { NextResponse } from "next/server";
 import { db } from "@/server/db";
 import { issueMobileSession } from "@/server/auth/mobile-sessions";
 import { verifyPassword } from "@/server/auth/password";
+import { handleMobileAuthOptions, withMobileAuthCors } from "../cors";
 import { readMobileAuthJsonBody } from "../json-body";
 import { loginRateLimiter } from "../rate-limit";
 
 export const dynamic = "force-dynamic";
 
+export async function OPTIONS(request: Request) {
+  return handleMobileAuthOptions(request);
+}
+
 export async function POST(request: Request) {
+  return withMobileAuthCors(request, await handlePost(request));
+}
+
+async function handlePost(request: Request) {
   const parsedBody = await readMobileAuthJsonBody(request);
   if (!parsedBody.ok) {
     return NextResponse.json(
