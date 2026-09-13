@@ -18,6 +18,13 @@ export type OutboxEntry = OfflineMovementCommand & {
   updatedAt: string;
 };
 
+export const STALE_SYNCING_LEASE_MS = 30_000;
+
+function isRetryable(entry: OutboxEntry, now = Date.now()): boolean {
+  if (entry.status === "pending" || entry.status === "failed") return true;
+  return entry.status === "syncing" && Date.parse(entry.updatedAt) + STALE_SYNCING_LEASE_MS <= now;
+}
+
 export interface OutboxRepository {
   enqueue(command: OfflineMovementCommand): Promise<OutboxEntry>;
   pending(): Promise<OutboxEntry[]>;
@@ -48,8 +55,9 @@ export class MemoryOutboxRepository implements OutboxRepository {
   }
 
   async pending(): Promise<OutboxEntry[]> {
+    const now = Date.now();
     return [...this.entries.values()]
-      .filter((entry) => entry.status === "pending" || entry.status === "failed")
+      .filter((entry) => isRetryable(entry, now))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
@@ -110,8 +118,9 @@ export class IndexedDbOutboxRepository implements OutboxRepository {
     return new Promise((resolve, reject) => {
       const request = db.transaction(STORE_NAME).objectStore(STORE_NAME).getAll();
       request.onsuccess = () => {
+        const now = Date.now();
         const entries = (request.result as OutboxEntry[])
-          .filter((entry) => entry.status === "pending" || entry.status === "failed")
+          .filter((entry) => isRetryable(entry, now))
           .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
         resolve(entries);
       };

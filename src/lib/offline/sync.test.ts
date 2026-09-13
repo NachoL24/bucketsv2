@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { MemoryOutboxRepository, type OfflineMovementCommand } from "@/lib/offline/outbox";
+import {
+  MemoryOutboxRepository,
+  STALE_SYNCING_LEASE_MS,
+  type OfflineMovementCommand,
+} from "@/lib/offline/outbox";
 import { syncOutbox } from "@/lib/offline/sync";
 
 const command: OfflineMovementCommand = {
@@ -36,5 +40,39 @@ describe("offline sync", () => {
     await expect(outbox.pending()).resolves.toEqual([
       expect.objectContaining({ status: "failed", attempts: 1 }),
     ]);
+  });
+
+  it("retries a command left syncing after its lease expires", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-02T00:00:00.000Z"));
+    try {
+      const outbox = new MemoryOutboxRepository();
+      await outbox.enqueue(command);
+      await outbox.markSyncing(command.clientMutationId);
+      vi.advanceTimersByTime(STALE_SYNCING_LEASE_MS);
+      const sent: string[] = [];
+
+      const result = await syncOutbox(outbox, async (entry) => {
+        sent.push(entry.clientMutationId);
+      });
+
+      expect(sent).toEqual([command.clientMutationId]);
+      expect(result).toEqual({ synced: 1, failed: 0 });
+      await expect(outbox.pending()).resolves.toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not retry a command with a current syncing lease", async () => {
+    const outbox = new MemoryOutboxRepository();
+    await outbox.enqueue(command);
+    await outbox.markSyncing(command.clientMutationId);
+
+    const result = await syncOutbox(outbox, async () => {
+      throw new Error("a current lease must not be sent twice");
+    });
+
+    expect(result).toEqual({ synced: 0, failed: 0 });
   });
 });
