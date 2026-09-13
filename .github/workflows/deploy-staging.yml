@@ -5,18 +5,88 @@ name: Deploy to Staging
 on:
   push:
     branches: [staging]
+  pull_request:
+    branches: [staging]
   workflow_dispatch:
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
+  validate:
+    name: Validate Staging Build
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: buckets
+          POSTGRES_PASSWORD: buckets
+          POSTGRES_DB: buckets_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U buckets -d buckets_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public
+      DATABASE_DIRECT_URL: postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public
+      # Valor efímero por corrida; nunca es una credencial de staging/producción.
+      AUTH_SECRET: ci-validation-${{ github.run_id }}-${{ github.run_attempt }}
+      NEXTAUTH_URL: http://localhost:3000
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prisma generate
+        run: npx prisma generate
+
+      - name: Migrate test DB
+        run: npx prisma migrate deploy
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm run test:run
+
+      - name: Build
+        run: npm run build
+
+      - name: Install Chromium for critical E2E
+        run: npx playwright install --with-deps chromium
+
+      - name: Login E2E smoke test
+        run: npm run test:e2e -- e2e/login.spec.ts
+
+      - name: Verify staging deployment gates
+        run: node scripts/verify-staging-workflow.mjs
+
   deploy:
     name: Build & Deploy to Staging (Self-Hosted)
     runs-on: [self-hosted, staging]
+    needs: validate
+    if: github.event_name != 'pull_request'
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Run DB migrations
         run: |

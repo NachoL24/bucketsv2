@@ -22,7 +22,8 @@ test("flujo crítico: signup → cuenta → tarjeta → gasto con tarjeta → da
   await page.getByPlaceholder("Email").fill(email);
   await page.getByPlaceholder("Password").fill(password);
   await page.getByRole("button", { name: "Entrar" }).click();
-  await expect(page.getByRole("heading", { name: "Resumen" })).toBeVisible();
+  await page.waitForURL("**/", { timeout: 15_000 });
+  await expect(page.getByText("Resumen financiero", { exact: true })).toBeVisible();
 
   // cuenta banco ARS
   await page.goto("/cuentas");
