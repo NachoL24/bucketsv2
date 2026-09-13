@@ -21,6 +21,10 @@ public class SecureSessionPlugin extends Plugin {
     private static final String USER_EMAIL = "userEmail";
     private static final String USER_NAME = "userName";
 
+    private static boolean isNonBlank(String value) {
+        return value != null && !value.trim().isEmpty();
+    }
+
     private SharedPreferences encryptedPreferences() throws Exception {
         MasterKey masterKey = new MasterKey.Builder(getContext())
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
@@ -40,13 +44,21 @@ public class SecureSessionPlugin extends Plugin {
         String accessToken = call.getString(ACCESS_TOKEN);
         String refreshToken = call.getString(REFRESH_TOKEN);
         JSObject user = call.getObject("user");
-        String userId = user == null ? null : user.optString("id", null);
-        String userEmail = user == null ? null : user.optString("email", null);
+        Object userIdValue = user == null ? null : user.opt("id");
+        Object userEmailValue = user == null ? null : user.opt("email");
+        Object userNameValue = user == null ? null : user.opt("name");
 
-        if (accessToken == null || refreshToken == null || userId == null || userEmail == null) {
-            call.reject("accessToken, refreshToken, and user.id/email are required");
+        if (!isNonBlank(accessToken) || !isNonBlank(refreshToken)
+            || !(userIdValue instanceof String) || !isNonBlank((String) userIdValue)
+            || !(userEmailValue instanceof String) || !isNonBlank((String) userEmailValue)
+            || (userNameValue != null && userNameValue != JSONObject.NULL && !(userNameValue instanceof String))) {
+            call.reject("A complete mobile session with string credentials and user identity is required");
             return;
         }
+
+        String userId = (String) userIdValue;
+        String userEmail = (String) userEmailValue;
+        String userName = userNameValue instanceof String ? (String) userNameValue : null;
 
         try {
             SharedPreferences.Editor editor = encryptedPreferences().edit()
@@ -55,12 +67,15 @@ public class SecureSessionPlugin extends Plugin {
                 .putString(USER_ID, userId)
                 .putString(USER_EMAIL, userEmail);
 
-            if (user.isNull("name")) {
+            if (userName == null) {
                 editor.remove(USER_NAME);
             } else {
-                editor.putString(USER_NAME, user.optString("name", null));
+                editor.putString(USER_NAME, userName);
             }
-            editor.apply();
+            if (!editor.commit()) {
+                call.reject("Could not durably save mobile session");
+                return;
+            }
             call.resolve();
         } catch (Exception error) {
             call.reject("Could not securely save mobile session", error);
@@ -78,6 +93,9 @@ public class SecureSessionPlugin extends Plugin {
 
             JSObject result = new JSObject();
             if (accessToken == null || refreshToken == null || userId == null || userEmail == null) {
+                if (accessToken != null || refreshToken != null || userId != null || userEmail != null) {
+                    preferences.edit().clear().commit();
+                }
                 result.put("session", JSONObject.NULL);
                 call.resolve(result);
                 return;
@@ -103,7 +121,10 @@ public class SecureSessionPlugin extends Plugin {
     @com.getcapacitor.PluginMethod
     public void clearSession(PluginCall call) {
         try {
-            encryptedPreferences().edit().clear().apply();
+            if (!encryptedPreferences().edit().clear().commit()) {
+                call.reject("Could not durably clear mobile session");
+                return;
+            }
             call.resolve();
         } catch (Exception error) {
             call.reject("Could not clear mobile session", error);
