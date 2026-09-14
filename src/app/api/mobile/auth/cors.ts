@@ -25,7 +25,7 @@ export function handleMobileAuthOptions(request: Request): NextResponse {
       headers: {
         "Access-Control-Allow-Origin": MOBILE_AUTH_ALLOWED_ORIGIN,
         "Access-Control-Allow-Methods": "POST, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization",
         Vary: "Origin",
       },
     });

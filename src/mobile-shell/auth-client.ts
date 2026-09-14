@@ -15,22 +15,39 @@ export interface MobileAuthLoginResponse {
 }
 
 /**
- * Resolves the explicit absolute remote base URL configured at build time.
+ * Resolves and validates the explicit absolute remote base URL.
+ * Enforces absolute HTTPS URL without embedded credentials.
  */
 export function getMobileApiBaseUrl(explicitUrl?: string): string {
-  const envUrl =
+  const rawUrl =
     (typeof explicitUrl === "string" && explicitUrl.trim().length > 0)
       ? explicitUrl
       : (typeof import.meta !== "undefined" && import.meta.env?.VITE_MOBILE_API_BASE_URL) ||
         (typeof process !== "undefined" && process.env?.VITE_MOBILE_API_BASE_URL);
 
-  if (typeof envUrl === "string" && envUrl.trim().length > 0) {
-    return envUrl.trim().replace(/\/+$/, "");
+  if (!rawUrl || typeof rawUrl !== "string" || !rawUrl.trim()) {
+    throw new Error(
+      "Missing required environment variable VITE_MOBILE_API_BASE_URL. Mobile API base URL must be configured."
+    );
   }
 
-  throw new Error(
-    "Missing required environment variable VITE_MOBILE_API_BASE_URL. Mobile API base URL must be configured."
-  );
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new Error("Mobile API base URL must be an absolute HTTPS URL.");
+  }
+
+  if (
+    parsed.protocol !== "https:" ||
+    !parsed.hostname ||
+    parsed.username ||
+    parsed.password
+  ) {
+    throw new Error("Mobile API base URL must be an absolute HTTPS URL without credentials.");
+  }
+
+  return parsed.toString().replace(/\/+$/, "");
 }
 
 /**

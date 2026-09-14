@@ -2,12 +2,21 @@ import { NextResponse } from "next/server";
 
 import { rotateMobileRefreshToken } from "@/server/auth/mobile-sessions";
 import { db } from "@/server/db";
+import { handleMobileAuthOptions, withMobileAuthCors } from "../cors";
 import { readMobileAuthJsonBody } from "../json-body";
 import { isWellFormedRefreshToken, refreshRateLimitKey, refreshRateLimiter } from "../rate-limit";
 
 export const dynamic = "force-dynamic";
 
+export async function OPTIONS(request: Request) {
+  return handleMobileAuthOptions(request);
+}
+
 export async function POST(request: Request) {
+  return withMobileAuthCors(request, await handlePost(request));
+}
+
+async function handlePost(request: Request) {
   const parsedBody = await readMobileAuthJsonBody(request);
   if (!parsedBody.ok) {
     return NextResponse.json(

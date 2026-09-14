@@ -1,6 +1,7 @@
 import React, { useEffect, useState, type ReactNode } from "react";
 import { SecureSession } from "@/lib/mobile/secure-session";
 import { mobileAuthClient } from "./auth-client";
+import { logoutSession, refreshSession } from "./session-lifecycle";
 
 export type MobileShellRoute =
   | "summary"
@@ -35,13 +36,14 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   useEffect(() => {
     let mounted = true;
-    SecureSession.getSession()
-      .then((res) => {
+    refreshSession()
+      .then((session) => {
         if (mounted) {
-          setIsAuthenticated(Boolean(res?.session));
+          setIsAuthenticated(Boolean(session));
         }
       })
       .catch(() => {
@@ -80,6 +82,19 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
     } finally {
       setIsSubmitting(false);
       setPassword("");
+    }
+  };
+
+  const handleLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      await logoutSession();
+    } catch {
+      // Local logout must complete even if lifecycle logout encounters a remote error
+    } finally {
+      setIsAuthenticated(false);
+      setCurrentRoute(initialRoute);
+      setIsLoggingOut(false);
     }
   };
 
@@ -141,6 +156,17 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
 
   return (
     <div data-testid="mobile-dashboard-shell">
+      <header>
+        <button
+          type="button"
+          data-testid="logout-button"
+          aria-label="Cerrar sesión"
+          onClick={handleLogout}
+          disabled={isLoggingOut}
+        >
+          {isLoggingOut ? "Cerrando sesión..." : "Cerrar sesión"}
+        </button>
+      </header>
       <main>
         {currentRoute === "summary" && <div data-testid="route-summary">Summary</div>}
         {currentRoute === "accounts" && <div data-testid="route-accounts">Accounts</div>}
