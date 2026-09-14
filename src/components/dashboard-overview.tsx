@@ -35,17 +35,14 @@ function BucketDistributionChart({ buckets }: { buckets: Array<{ id: string; nam
   );
 }
 
-// Aggregates aRecuperar by currency from the movement list (already queried in the
-// dashboard). Returns entries only when at least one shared-expense exists.
-function aRecuperarByCurrency(
-  movements: Array<{ aRecuperar: string | null; currencyFrom: string | null; currencyTo: string | null }>,
+// Aggregates only open recovery records by currency. Historical movement.aRecuperar
+// stays on the original movement after settlement, so it must not drive this UI.
+function openRecoveriesByCurrency(
+  recoveries: Array<{ amount: { toString(): string }; currency: string }>,
 ): Array<{ currency: string; total: string }> {
   const acc: Record<string, string> = {};
-  for (const m of movements) {
-    if (!m.aRecuperar) continue;
-    const currency = m.currencyFrom ?? m.currencyTo;
-    if (!currency) continue;
-    acc[currency] = sum([acc[currency] ?? "0", m.aRecuperar]).toString();
+  for (const recovery of recoveries) {
+    acc[recovery.currency] = sum([acc[recovery.currency] ?? "0", recovery.amount.toString()]).toString();
   }
   return Object.entries(acc)
     .filter(([, total]) => !sum([total]).isZero())
@@ -122,6 +119,7 @@ export function DashboardOverview({ greeting, userId }: { greeting: string; user
   const overview = api.overview.get.useQuery(undefined, { enabled: cacheBootstrap.queryEnabled });
   const dashboardOverview = useDashboardOverviewSnapshot(overview, isAndroid, userId, cacheBootstrap.snapshot, cacheBootstrap.settled);
   const movements = api.movement.list.useQuery();
+  const recoveries = api.recovery.list.useQuery();
 
   if (dashboardOverview.isLoading) {
     return <div className="grid gap-4 sm:grid-cols-2"><div className="h-32 animate-pulse rounded-xl bg-muted" /><div className="h-32 animate-pulse rounded-xl bg-muted" /></div>;
@@ -239,7 +237,7 @@ export function DashboardOverview({ greeting, userId }: { greeting: string; user
       <TrustSummary
         reconciliationIssues={reconciliation.filter((row) => !row.isReconciled)}
         overspentCount={overspent.length}
-        aRecuperar={aRecuperarByCurrency(movements.data ?? [])}
+        aRecuperar={openRecoveriesByCurrency(recoveries.data ?? [])}
       />
 
       {overspent.length > 0 && (
