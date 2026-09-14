@@ -21,9 +21,57 @@ describe("Mobile Auth Client Module", () => {
       expect(() => getMobileApiBaseUrl()).toThrow(/VITE_MOBILE_API_BASE_URL/i);
     });
 
+    it("rejects when explicit runtime mobile API base URL is empty or whitespace", () => {
+      delete process.env.VITE_MOBILE_API_BASE_URL;
+      delete import.meta.env.VITE_MOBILE_API_BASE_URL;
+      expect(() => getMobileApiBaseUrl("   ")).toThrow(/VITE_MOBILE_API_BASE_URL/i);
+    });
+
+    it("rejects malformed URLs from both env and explicit argument", () => {
+      const malformedUrls = ["not-a-valid-url", "://missing-scheme", "/relative/path", "https://"];
+      for (const url of malformedUrls) {
+        expect(() => getMobileApiBaseUrl(url)).toThrow(/HTTPS|url/i);
+
+        vi.stubEnv("VITE_MOBILE_API_BASE_URL", url);
+        expect(() => getMobileApiBaseUrl()).toThrow(/HTTPS|url/i);
+      }
+    });
+
+    it("rejects non-HTTPS URLs from both env and explicit argument", () => {
+      const nonHttpsUrls = ["http://api.mobile.example.com", "ftp://api.mobile.example.com", "ws://api.mobile.example.com"];
+      for (const url of nonHttpsUrls) {
+        expect(() => getMobileApiBaseUrl(url)).toThrow(/HTTPS/i);
+
+        vi.stubEnv("VITE_MOBILE_API_BASE_URL", url);
+        expect(() => getMobileApiBaseUrl()).toThrow(/HTTPS/i);
+      }
+    });
+
+    it("rejects URLs containing embedded credentials from both env and explicit argument", () => {
+      const urlsWithCredentials = [
+        "https://user:password@api.mobile.example.com",
+        "https://user@api.mobile.example.com",
+      ];
+      for (const url of urlsWithCredentials) {
+        expect(() => getMobileApiBaseUrl(url)).toThrow(/credentials/i);
+
+        vi.stubEnv("VITE_MOBILE_API_BASE_URL", url);
+        expect(() => getMobileApiBaseUrl()).toThrow(/credentials/i);
+      }
+    });
+
     it("normalizes explicit supplied build-time mobile API base URL", () => {
       vi.stubEnv("VITE_MOBILE_API_BASE_URL", "https://api.mobile.example.com///");
       expect(getMobileApiBaseUrl()).toBe("https://api.mobile.example.com");
+    });
+
+    it("normalizes explicit supplied runtime mobile API base URL", () => {
+      expect(getMobileApiBaseUrl("https://api.mobile.example.com///")).toBe(
+        "https://api.mobile.example.com"
+      );
+      expect(getMobileApiBaseUrl("https://api.mobile.example.com/v1///")).toBe(
+        "https://api.mobile.example.com/v1"
+      );
     });
   });
 

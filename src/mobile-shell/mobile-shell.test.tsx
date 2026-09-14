@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { SecureSession, type MobileSecureSession } from "@/lib/mobile/secure-session";
+import { logoutSession, refreshSession } from "./session-lifecycle";
 import { MobileShell } from "./shell";
 
 // Mock SecureSession native plugin
@@ -17,9 +18,21 @@ vi.mock("@/lib/mobile/secure-session", () => ({
   },
 }));
 
+// Mock session lifecycle module
+vi.mock("./session-lifecycle", () => ({
+  refreshSession: vi.fn(),
+  logoutSession: vi.fn(),
+  readSession: vi.fn(),
+  mobileSessionLifecycle: {
+    refreshSession: vi.fn(),
+    logout: vi.fn(),
+    readSession: vi.fn(),
+  },
+}));
+
 const mockSession: MobileSecureSession = {
-  accessToken: "test-access-token",
-  refreshToken: "test-refresh-token",
+  accessToken: "bkt_mobile_at_1234567890123456789012345678901234567890123",
+  refreshToken: "bkt_mobile_rt_1234567890123456789012345678901234567890123",
   user: {
     id: "user-123",
     email: "user@buckets.test",
@@ -32,22 +45,124 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
     vi.clearAllMocks();
   });
 
-  describe("Requirement (3): Native session guard", () => {
-    it("routes to login screen when native session is absent", async () => {
-      vi.mocked(SecureSession.getSession).mockResolvedValue({ session: null });
+  describe("Requirement (1) & (2): Boot session lifecycle refresh guard", () => {
+    it("calls lifecycle refreshSession on boot with stored session and only shows dashboard after successful refresh", async () => {
+      let resolveRefresh!: (session: MobileSecureSession | null) => void;
+      const deferredRefreshPromise = new Promise<MobileSecureSession | null>((resolve) => {
+        resolveRefresh = resolve;
+      });
+
+      vi.mocked(refreshSession).mockImplementation(() => deferredRefreshPromise);
+
+      render(<MobileShell />);
+
+      // Boot in flight: neither dashboard nor login screen should be visible yet
+      expect(screen.queryByTestId("mobile-dashboard-shell")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("mobile-login-screen")).not.toBeInTheDocument();
+
+      // Resolve refresh successfully with stored/rotated session
+      resolveRefresh(mockSession);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("mobile-dashboard-shell")).toBeInTheDocument();
+      });
+
+      expect(refreshSession).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("route-summary")).toBeInTheDocument();
+      expect(screen.queryByTestId("mobile-login-screen")).not.toBeInTheDocument();
+    });
+
+    it("routes to login screen when lifecycle refreshSession returns null (failed/expired session or no stored session)", async () => {
+      vi.mocked(refreshSession).mockResolvedValue(null);
 
       render(<MobileShell />);
 
       await waitFor(() => {
         expect(screen.getByTestId("mobile-login-screen")).toBeInTheDocument();
       });
+
+      expect(refreshSession).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId("mobile-dashboard-shell")).not.toBeInTheDocument();
+    });
+
+    it("routes to login screen when lifecycle refreshSession rejects with network or auth error", async () => {
+      vi.mocked(refreshSession).mockRejectedValue(new Error("Network connection error during boot refresh"));
+
+      render(<MobileShell />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("mobile-login-screen")).toBeInTheDocument();
+      });
+
+      expect(refreshSession).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId("mobile-dashboard-shell")).not.toBeInTheDocument();
     });
   });
 
-  describe("Requirement (1): Route selection for offline routes", () => {
+  describe("Requirement (3): Accessible logout control and session lifecycle revocation", () => {
     beforeEach(() => {
-      vi.mocked(SecureSession.getSession).mockResolvedValue({ session: mockSession });
+      vi.mocked(refreshSession).mockResolvedValue(mockSession);
+      vi.mocked(logoutSession).mockResolvedValue(undefined);
+    });
+
+    it("renders an accessible logout control on the dashboard and calls lifecycle logout returning to login screen", async () => {
+      render(<MobileShell />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("mobile-dashboard-shell")).toBeInTheDocument();
+      });
+
+      const logoutControl =
+        screen.queryByRole("button", { name: /cerrar sesión|logout|sign out|desconectar/i }) ||
+        screen.queryByTestId("logout-button");
+
+      expect(logoutControl).toBeInTheDocument();
+
+      fireEvent.click(logoutControl!);
+
+      await waitFor(() => {
+        expect(logoutSession).toHaveBeenCalledTimes(1);
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId("mobile-login-screen")).toBeInTheDocument();
+      });
+
+      expect(screen.queryByTestId("mobile-dashboard-shell")).not.toBeInTheDocument();
+    });
+
+    it("returns to login screen even if lifecycle logout encounters a network error", async () => {
+      vi.mocked(logoutSession).mockRejectedValue(new Error("Network offline during logout"));
+
+      render(<MobileShell />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("mobile-dashboard-shell")).toBeInTheDocument();
+      });
+
+      const logoutControl =
+        screen.queryByRole("button", { name: /cerrar sesión|logout|sign out|desconectar/i }) ||
+        screen.queryByTestId("logout-button");
+
+      expect(logoutControl).toBeInTheDocument();
+
+      fireEvent.click(logoutControl!);
+
+      await waitFor(() => {
+        expect(logoutSession).toHaveBeenCalledTimes(1);
+      });
+
+      await waitFor(() => {
+        expect(screen.getByTestId("mobile-login-screen")).toBeInTheDocument();
+      });
+
+      expect(screen.queryByTestId("mobile-dashboard-shell")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("Route selection for offline routes", () => {
+    beforeEach(() => {
+      vi.mocked(refreshSession).mockResolvedValue(mockSession);
     });
 
     it.each([
@@ -99,12 +214,12 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
     });
   });
 
-  describe("Requirement (2): Zero network / SSR dependency", () => {
+  describe("Zero network / SSR dependency during navigation", () => {
     it("boots and navigates across all offline routes without making network requests or requiring SSR", async () => {
-      vi.mocked(SecureSession.getSession).mockResolvedValue({ session: mockSession });
+      vi.mocked(refreshSession).mockResolvedValue(mockSession);
 
       const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
-        throw new Error("Network unavailable: mobile shell must be completely offline-capable");
+        throw new Error("Network unavailable: mobile shell navigation must be completely offline-capable");
       });
 
       render(<MobileShell initialRoute="summary" />);
@@ -129,7 +244,7 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
         });
       }
 
-      // Verify zero network requests were attempted
+      // Verify zero network requests were attempted during navigation
       expect(fetchSpy).not.toHaveBeenCalled();
 
       fetchSpy.mockRestore();
@@ -151,7 +266,7 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
 
     beforeEach(() => {
       vi.stubEnv("VITE_MOBILE_API_BASE_URL", "https://buckets-staging.zaosx.com");
-      vi.mocked(SecureSession.getSession).mockResolvedValue({ session: null });
+      vi.mocked(refreshSession).mockResolvedValue(null);
       vi.mocked(SecureSession.saveSession).mockResolvedValue(undefined);
     });
 
