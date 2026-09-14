@@ -233,10 +233,7 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
               accountToId: accountFromId,
               bucketId,
               amountTo: amount,
-              bucketAmount: shared.bucketAmount,
-              rate: shared.rate,
-              occurredAt,
-              description: desc,
+              ...shared,
             });
           } else {
             submit({
