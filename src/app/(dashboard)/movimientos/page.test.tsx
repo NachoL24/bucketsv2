@@ -1,0 +1,217 @@
+/**
+ * @vitest-environment jsdom
+ */
+import React from "react";
+Object.assign(globalThis, { React });
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+import { MovimientosPage } from "./page";
+
+const mutateAsyncMock = vi.fn();
+
+vi.mock("@/trpc/react", () => ({
+  api: {
+    useUtils: () => ({
+      overview: { get: { invalidate: vi.fn() } },
+      movement: { list: { invalidate: vi.fn() } },
+      recovery: { list: { invalidate: vi.fn() } },
+    }),
+    overview: {
+      get: {
+        useQuery: () => ({
+          data: {
+            accounts: [
+              { id: "acc-card-1", name: "Visa Santander", type: "credit_card", currency: "ARS" },
+              { id: "acc-bank-1", name: "Banco Galicia", type: "bank", currency: "ARS" },
+            ],
+            buckets: [
+              { id: "bkt-dinner", name: "Salidas", currency: "ARS", isPaymentBucket: false },
+              { id: "bkt-visa-payment", name: "Pago Tarjeta", currency: "ARS", isPaymentBucket: true },
+            ],
+            fxRateUsdArs: "1300",
+          },
+        }),
+      },
+    },
+    movement: {
+      list: {
+        useQuery: () => ({ data: [] }),
+      },
+      create: {
+        useMutation: () => ({
+          mutate: mutateAsyncMock,
+          mutateAsync: mutateAsyncMock,
+          isPending: false,
+        }),
+      },
+      delete: {
+        useMutation: () => ({
+          mutate: vi.fn(),
+          isPending: false,
+        }),
+      },
+    },
+    recovery: {
+      list: {
+        useQuery: () => ({ data: [] }),
+      },
+      settle: {
+        useMutation: () => ({
+          mutate: vi.fn(),
+          isPending: false,
+        }),
+      },
+    },
+    recurrentRule: {
+      list: {
+        useQuery: () => ({ data: [] }),
+      },
+      listReminders: {
+        useQuery: () => ({ data: [] }),
+      },
+    },
+  },
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+}));
+
+describe("MovimientosPage form submission (Issue #98)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mutateAsyncMock.mockResolvedValue({});
+  });
+
+  it("retains both bucketAmount and sharedWith in credit_expense payload when paying with credit card and shared expense is checked", async () => {
+    render(<MovimientosPage dedicated />);
+
+    // Enter amount
+    fireEvent.change(screen.getByLabelText(/monto/i), {
+      target: { value: "30000" },
+    });
+
+    // Select Credit Card account as the payment account
+    fireEvent.change(screen.getByRole("combobox", { name: "Cuenta" }), {
+      target: { value: "acc-card-1" },
+    });
+
+    // Select category bucket
+    fireEvent.change(screen.getByRole("combobox", { name: "Categoría" }), {
+      target: { value: "bkt-dinner" },
+    });
+
+    // Check shared expense checkbox
+    const sharedCheckbox = screen.getByRole("checkbox", {
+      name: /es un gasto compartido/i,
+    });
+    fireEvent.click(sharedCheckbox);
+
+    // Fill counterparty (sharedWith)
+    fireEvent.change(screen.getByLabelText(/a recuperar de/i), {
+      target: { value: "Diego" },
+    });
+
+    // Fill user's own share (bucketAmount)
+    fireEvent.change(screen.getByLabelText(/mi parte/i), {
+      target: { value: "12000" },
+    });
+
+    // Submit form
+    fireEvent.click(screen.getByRole("button", { name: /cargar movimiento/i }));
+
+    await waitFor(() => {
+      expect(mutateAsyncMock).toHaveBeenCalledTimes(1);
+    });
+
+    expect(mutateAsyncMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "credit_expense",
+        accountToId: "acc-card-1",
+        bucketId: "bkt-dinner",
+        amountTo: "30000",
+        bucketAmount: "12000",
+        sharedWith: "Diego",
+      }),
+    );
+  });
+
+  it("submits ordinary credit_expense without shared fields when shared expense is unchecked", async () => {
+    render(<MovimientosPage dedicated />);
+
+    fireEvent.change(screen.getByLabelText(/monto/i), {
+      target: { value: "15000" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Cuenta" }), {
+      target: { value: "acc-card-1" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Categoría" }), {
+      target: { value: "bkt-dinner" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /cargar movimiento/i }));
+
+    await waitFor(() => {
+      expect(mutateAsyncMock).toHaveBeenCalledTimes(1);
+    });
+
+    expect(mutateAsyncMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "credit_expense",
+        accountToId: "acc-card-1",
+        bucketId: "bkt-dinner",
+        amountTo: "15000",
+        bucketAmount: undefined,
+        sharedWith: undefined,
+      }),
+    );
+  });
+
+  it("submits regular bank expense with bucketAmount and sharedWith when paying with bank account", async () => {
+    render(<MovimientosPage dedicated />);
+
+    fireEvent.change(screen.getByLabelText(/monto/i), {
+      target: { value: "20000" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Cuenta" }), {
+      target: { value: "acc-bank-1" },
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Categoría (opcional)" }), {
+      target: { value: "bkt-dinner" },
+    });
+
+    const sharedCheckbox = screen.getByRole("checkbox", {
+      name: /es un gasto compartido/i,
+    });
+    fireEvent.click(sharedCheckbox);
+
+    fireEvent.change(screen.getByLabelText(/a recuperar de/i), {
+      target: { value: "Ana" },
+    });
+    fireEvent.change(screen.getByLabelText(/mi parte/i), {
+      target: { value: "8000" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /cargar movimiento/i }));
+
+    await waitFor(() => {
+      expect(mutateAsyncMock).toHaveBeenCalledTimes(1);
+    });
+
+    expect(mutateAsyncMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "expense",
+        accountFromId: "acc-bank-1",
+        bucketId: "bkt-dinner",
+        amountFrom: "20000",
+        bucketAmount: "8000",
+        sharedWith: "Ana",
+      }),
+    );
+  });
+});
+
