@@ -32,6 +32,9 @@ export default function NotificacionesPage() {
   const [accountToId, setAccountToId] = useState("");
   const [bucketId, setBucketId] = useState("");
   const [description, setDescription] = useState("");
+  const [sharedExpense, setSharedExpense] = useState(false);
+  const [sharedWith, setSharedWith] = useState("");
+  const [myShare, setMyShare] = useState("");
   const refresh = useCallback(async () => {
     if (!isCapacitorClient()) {
       setLoading(false);
@@ -53,6 +56,11 @@ export default function NotificacionesPage() {
   async function confirmReview() {
     if (!reviewing) return;
     try {
+      if (movementType === "expense" && sharedExpense) {
+        if (!bucketId) throw new Error("Elegí una categoría para el gasto compartido");
+        if (!sharedWith.trim()) throw new Error("A recuperar de es obligatorio");
+        if (!myShare.trim()) throw new Error("Mi parte es obligatoria");
+      }
       const selectedAccount = (overview.data?.accounts ?? []).find(
         (account) => account.id === accountFromId,
       );
@@ -67,6 +75,8 @@ export default function NotificacionesPage() {
         accountIsCreditCard: movementType === "expense" && selectedAccount?.type === "credit_card",
         bucketId: movementType === "expense" ? bucketId || undefined : undefined,
         description,
+        sharedWith: movementType === "expense" && sharedExpense ? sharedWith.trim() || undefined : undefined,
+        bucketAmount: movementType === "expense" && sharedExpense ? myShare.trim() || undefined : undefined,
       });
       const clientMutationId = crypto.randomUUID();
       const payload = { ...reviewed, clientMutationId };
@@ -83,6 +93,9 @@ export default function NotificacionesPage() {
       await inbox.updateStatus(reviewing.id, "confirmed");
       setReviewing(null);
       setDescription("");
+      setSharedExpense(false);
+      setSharedWith("");
+      setMyShare("");
       await refresh();
       toast.success(online ? "Movimiento confirmado" : "Guardado para sincronizar");
     } catch (error) {
@@ -97,6 +110,9 @@ export default function NotificacionesPage() {
     setAccountToId("");
     setBucketId("");
     setDescription(candidate.merchant ?? "");
+    setSharedExpense(false);
+    setSharedWith("");
+    setMyShare("");
   }
 
   const accounts = overview.data?.accounts ?? [];
@@ -194,13 +210,37 @@ export default function NotificacionesPage() {
                       </div>
                     ) : null}
                     {movementType === "expense" && (
-                      <div className="flex flex-col gap-2">
-                        <Label htmlFor={`notification-bucket-${candidate.id}`}>Bucket / categoría</Label>
-                        <select id={`notification-bucket-${candidate.id}`} className="h-11 rounded-xl border border-input bg-background/40 px-3 text-sm" value={bucketId} onChange={(event) => setBucketId(event.target.value)}>
-                          <option value="">Sin bucket</option>
-                          {compatibleBuckets.map((bucket) => <option key={bucket.id} value={bucket.id}>{bucket.name}</option>)}
-                        </select>
-                      </div>
+                      <>
+                        <div className="flex flex-col gap-2">
+                          <Label htmlFor={`notification-bucket-${candidate.id}`}>Bucket / categoría</Label>
+                          <select id={`notification-bucket-${candidate.id}`} className="h-11 rounded-xl border border-input bg-background/40 px-3 text-sm" value={bucketId} onChange={(event) => setBucketId(event.target.value)}>
+                            <option value="">Sin bucket</option>
+                            {compatibleBuckets.map((bucket) => <option key={bucket.id} value={bucket.id}>{bucket.name}</option>)}
+                          </select>
+                        </div>
+                        <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl border border-input bg-background/30 px-3 text-sm">
+                          <input type="checkbox" checked={sharedExpense} onChange={(event) => {
+                            setSharedExpense(event.target.checked);
+                            if (!event.target.checked) {
+                              setSharedWith("");
+                              setMyShare("");
+                            }
+                          }} className="size-4 accent-primary" />
+                          <span>Es un gasto compartido</span>
+                        </label>
+                        {sharedExpense && (
+                          <div className="grid gap-3 sm:grid-cols-2">
+                            <div className="flex flex-col gap-2">
+                              <Label htmlFor={`notification-shared-with-${candidate.id}`}>A recuperar de</Label>
+                              <Input id={`notification-shared-with-${candidate.id}`} value={sharedWith} onChange={(event) => setSharedWith(event.target.value)} required />
+                            </div>
+                            <div className="flex flex-col gap-2">
+                              <Label htmlFor={`notification-my-share-${candidate.id}`}>Mi parte</Label>
+                              <Input id={`notification-my-share-${candidate.id}`} inputMode="decimal" value={myShare} onChange={(event) => setMyShare(event.target.value)} required />
+                            </div>
+                          </div>
+                        )}
+                      </>
                     )}
                     <div className="flex flex-col gap-2">
                       <Label htmlFor={`notification-description-${candidate.id}`}>Descripción</Label>
