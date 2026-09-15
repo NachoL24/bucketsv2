@@ -41,6 +41,8 @@ describe("recoveries", () => {
     expect(result.remaining).toBe("11000");
     expect((await api.recovery.list())[0].amount.toString()).toBe("11000");
     expect((await api.account.detail({ id: other.id })).balance).toBe("7000");
+    const ledger = await db.contactLedgerEntry.findMany({ orderBy: { createdAt: "asc" } });
+    expect(ledger.map((entry) => entry.amount.toString())).toEqual(["18000", "-7000"]);
   });
 
   it("registra recuperación total y no permite superar el pendiente", async () => {

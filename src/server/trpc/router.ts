@@ -1,4 +1,5 @@
 import { accountRouter } from "./routers/account";
+import { contactRouter } from "./routers/contact";
 import { bucketRouter } from "./routers/bucket";
 import { movementRouter } from "./routers/movement";
 import { overviewRouter } from "./routers/overview";
@@ -11,6 +12,7 @@ import { router } from "./trpc";
 export const appRouter = router({
   user: userRouter,
   account: accountRouter,
+  contact: contactRouter,
   bucket: bucketRouter,
   movement: movementRouter,
   overview: overviewRouter,

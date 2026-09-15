@@ -82,9 +82,13 @@ describe("createMovement: shared expense (expense tipo)", () => {
     // A recuperar = total - userShare
     expect(m.aRecuperar?.toString()).toBe("20000");
     expect(m.sharedWith).toBe("Diego");
+    const contact = await db.contact.findFirstOrThrow({ where: { userId, normalizedName: "diego" }, include: { ledgerEntries: true } });
+    expect(contact.ledgerEntries).toHaveLength(1);
+    expect(contact.ledgerEntries[0]).toMatchObject({ currency: "ARS", amount: expect.anything(), sourceMovementId: m.id });
+    expect(contact.ledgerEntries[0].amount.toString()).toBe("20000");
   });
 
-  it("borrar el gasto compartido revierte todo", async () => {
+  it("preserva el historial compartido y no permite borrar un movimiento ya vinculado a cuenta corriente", async () => {
     const acc = await realAccount("ARS");
     const bucket = await arsBucketFunded("200000");
 
@@ -100,14 +104,9 @@ describe("createMovement: shared expense (expense tipo)", () => {
     // Balances afectados
     expect((await accountBalanceFor(db, acc.id)).toString()).toBe("-50000");
 
-    // Borrar
-    await db.movement.delete({ where: { id: m.id } });
-
-    // Revierten a 0
-    expect((await accountBalanceFor(db, acc.id)).toString()).toBe("0");
-    const slices = await bucketSlicesFor(db, bucket.id);
-    // El bucket vuelve a su fondeo original (200000 firme, sin efectos)
-    expect(slices.firm.toString()).toBe("200000");
+    // El asiento inmutable preserva trazabilidad; una corrección futura deberá
+    // ser un movimiento y asiento compensatorio, no un delete destructivo.
+    await expect(db.movement.delete({ where: { id: m.id } })).rejects.toMatchObject({ code: "P2003" });
   });
 
   it("funciona con cuenta USD", async () => {
@@ -241,15 +240,12 @@ describe("createMovement: shared credit_expense", () => {
     expect(pago.firm.toString()).toBe("40000");
   });
 
-  it("borrar credit_expense compartido restaura slices de ambos buckets", async () => {
-    const { account: visa, paymentBucket } = await createCreditCard(db, userId, {
+  it("preserva el historial de un credit_expense compartido", async () => {
+    const { account: visa } = await createCreditCard(db, userId, {
       name: "Visa ARS",
       currency: "ARS",
     });
     const bucket = await arsBucketFunded("200000");
-
-    const catAntes = await bucketSlicesFor(db, bucket.id);
-    const pagoAntes = await bucketSlicesFor(db, paymentBucket.id);
 
     const m = await createMovement(db, userId, {
       type: "credit_expense",
@@ -260,14 +256,7 @@ describe("createMovement: shared credit_expense", () => {
       sharedWith: "Laura",
     });
 
-    // Borrar
-    await db.movement.delete({ where: { id: m.id } });
-
-    const catDespues = await bucketSlicesFor(db, bucket.id);
-    const pagoDespues = await bucketSlicesFor(db, paymentBucket.id);
-
-    expect(catDespues.firm.toString()).toBe(catAntes.firm.toString());
-    expect(pagoDespues.firm.toString()).toBe(pagoAntes.firm.toString());
+    await expect(db.movement.delete({ where: { id: m.id } })).rejects.toMatchObject({ code: "P2003" });
   });
 
   it("rechaza sharedWith sin bucketAmount en credit_expense", async () => {
