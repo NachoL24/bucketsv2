@@ -85,6 +85,7 @@ model User {
   apiKeys        ApiKey[]
   mobileRefreshSessions MobileRefreshSession[]
   recoveries     Recovery[]
+  contacts       Contact[]
 
   @@map("users")
 }
@@ -255,11 +256,13 @@ model Movement {
   reminder           Reminder?      @relation(fields: [reminderId], references: [id], onDelete: SetNull)
   recoveries         Recovery[]     @relation("OriginalMovementRecoveries")
   settledRecoveries  Recovery[]     @relation("SettlementMovementRecoveries")
+  contactLedgerEntries ContactLedgerEntry[] @relation("ContactLedgerEntrySourceMovement")
 
   @@index([userId, occurredAt(sort: Desc)], map: "movements_user_occurred_idx")
   @@index([accountFromId], map: "movements_account_from_idx")
   @@index([accountToId], map: "movements_account_to_idx")
   @@index([bucketId], map: "movements_bucket_idx")
+  @@unique([id, userId], map: "movements_id_user_key")
   @@unique([userId, clientMutationId], map: "movements_user_client_mutation_key")
   @@map("movements")
 }
@@ -359,6 +362,46 @@ model MobileRefreshSession {
   @@index([parentSessionId], map: "mobile_refresh_sessions_parent_session_id_idx")
   @@index([expiresAt], map: "mobile_refresh_sessions_expires_at_idx")
   @@map("mobile_refresh_sessions")
+}
+
+// A contact is a counterparty in shared expenses. normalizedName is the per-user
+// canonical identity key; name remains the label shown in the UI.
+model Contact {
+  id             String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String               @map("user_id") @db.Uuid
+  name           String
+  normalizedName String               @map("normalized_name")
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+  archivedAt     DateTime?            @map("archived_at") @db.Timestamptz
+
+  user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ledgerEntries ContactLedgerEntry[]
+
+  @@unique([id, userId], map: "contacts_id_user_key")
+  @@unique([userId, normalizedName], map: "contacts_user_normalized_name_key")
+  @@index([userId], map: "contacts_user_idx")
+  @@map("contacts")
+}
+
+// Immutable signed current-account event. Positive means the contact owes the
+// user; negative means the user owes the contact. Currencies are never netted.
+model ContactLedgerEntry {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  contactId        String    @map("contact_id") @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  currency         Currency
+  amount           Decimal   @db.Decimal(18, 4)
+  description      String?
+  sourceMovementId String?   @map("source_movement_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  contact        Contact   @relation(fields: [contactId, userId], references: [id, userId], onDelete: Restrict)
+  sourceMovement Movement? @relation("ContactLedgerEntrySourceMovement", fields: [sourceMovementId, userId], references: [id, userId], onDelete: Restrict)
+
+  @@index([contactId, currency], map: "contact_ledger_entries_contact_currency_idx")
+  @@index([sourceMovementId], map: "contact_ledger_entries_source_movement_idx")
+  @@map("contact_ledger_entries")
 }
 
 // Registro persistente de montos a recuperar por gastos compartidos.
