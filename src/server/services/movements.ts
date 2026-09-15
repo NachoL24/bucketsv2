@@ -6,6 +6,7 @@ import type { PrismaClient, Currency } from "@prisma/client";
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
 import { money } from "@/lib/money";
+import { normalizeContactName } from "./contact-ledger";
 import { bucketSlicesFor } from "./bucket-queries";
 import { planSliceConsumption, RateRequiredError } from "./slices";
 import type { ConsumptionPlan } from "./slices";
@@ -98,6 +99,29 @@ export type CreateMovementInput =
       description?: string;
       clientMutationId?: string;
     };
+
+async function recordSharedExpenseContactEntry(
+  db: DbClient,
+  userId: string,
+  input: { name: string; currency: Currency; amount: string; description?: string; sourceMovementId: string },
+) {
+  const name = input.name.trim().replace(/\s+/g, " ");
+  const contact = await db.contact.upsert({
+    where: { userId_normalizedName: { userId, normalizedName: normalizeContactName(name) } },
+    create: { userId, name, normalizedName: normalizeContactName(name) },
+    update: {},
+  });
+  await db.contactLedgerEntry.create({
+    data: {
+      userId,
+      contactId: contact.id,
+      currency: input.currency,
+      amount: input.amount,
+      description: input.description,
+      sourceMovementId: input.sourceMovementId,
+    },
+  });
+}
 
 function badRequest(message: string): never {
   throw new TRPCError({ code: "BAD_REQUEST", message });
@@ -286,7 +310,7 @@ export async function createMovement(
           };
         }
       }
-      return db.movement.create({
+      const movement = await db.movement.create({
         data: {
           ...base,
           type: "expense",
@@ -297,6 +321,16 @@ export async function createMovement(
           ...sharedFields,
         },
       });
+      if (input.sharedWith !== undefined) {
+        await recordSharedExpenseContactEntry(db, userId, {
+          name: input.sharedWith,
+          currency: acc.currency,
+          amount: total.minus(money(input.bucketAmount!)).toString(),
+          description: input.description,
+          sourceMovementId: movement.id,
+        });
+      }
+      return movement;
     }
 
     case "transfer": {
@@ -421,7 +455,7 @@ export async function createMovement(
         throw e;
       }
 
-      return db.movement.create({
+      const movement = await db.movement.create({
         data: {
           ...base,
           type: "credit_expense",
@@ -447,6 +481,16 @@ export async function createMovement(
             : {}),
         },
       });
+      if (input.sharedWith !== undefined) {
+        await recordSharedExpenseContactEntry(db, userId, {
+          name: input.sharedWith,
+          currency: card.currency,
+          amount: money(input.amountTo).minus(myShare).toString(),
+          description: input.description,
+          sourceMovementId: movement.id,
+        });
+      }
+      return movement;
     }
 
     case "credit_payment": {

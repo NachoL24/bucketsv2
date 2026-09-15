@@ -50,6 +50,23 @@ export async function settleRecovery(
       description: input.description?.trim() || `Recuperación de ${recovery.movement.sharedWith}`,
     });
 
+    const originalLedgerEntry = await tx.contactLedgerEntry.findFirst({
+      where: { userId, sourceMovementId: recovery.movementId },
+      select: { contactId: true, currency: true },
+    });
+    if (originalLedgerEntry) {
+      await tx.contactLedgerEntry.create({
+        data: {
+          userId,
+          contactId: originalLedgerEntry.contactId,
+          currency: originalLedgerEntry.currency,
+          amount: requested.negated().toString(),
+          description: input.description?.trim() || `Cobro de ${recovery.movement.sharedWith}`,
+          sourceMovementId: movement.id,
+        },
+      });
+    }
+
     const remaining = recovery.amount.minus(requested);
     if (remaining.isZero()) {
       await tx.recovery.update({
