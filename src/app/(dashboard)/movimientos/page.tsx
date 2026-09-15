@@ -344,7 +344,7 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
           <p className="text-sm font-medium text-primary">{createMode ? "Nueva carga" : "Registro financiero"}</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">{createMode ? SELECTABLE_TYPE_LABELS[type] : "Movimientos"}</h1>
         </div>
-        {createMode ? <Link href={dedicated ? "/" : "/movimientos"} className="rounded-xl border border-input px-3 py-2 text-sm text-muted-foreground">Volver</Link> : null}
+        {createMode ? <Link href={dedicated ? "/" : "/movimientos"} className="rounded-xl border border-input px-3 py-2 text-sm text-muted-foreground">Volver</Link> : <Link href="/contactos" className="rounded-xl border border-input px-3 py-2 text-sm text-muted-foreground md:hidden">Contactos</Link>}
       </div>
 
       {!createMode && (
