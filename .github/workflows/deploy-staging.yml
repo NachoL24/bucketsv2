@@ -90,7 +90,10 @@ jobs:
 
       - name: Run DB migrations
         run: |
+          # La DB local vive en una red externa persistente, fuera del lifecycle
+          # del compose de staging. La migración debe entrar a esa misma red.
           docker run --rm \
+            --network bucketsv2-accounting-ui_default \
             --env-file /opt/buckets/staging.env \
             -v "$PWD/prisma:/prisma" \
             node:20-slim \
