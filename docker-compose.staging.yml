@@ -6,6 +6,10 @@ services:
     image: buckets-staging:latest
     env_file:
       - /opt/buckets/staging.env
+    environment:
+      # Next standalone otherwise inherits Docker's per-container hostname and
+      # binds only to that interface; the host port and smoke test need all interfaces.
+      HOSTNAME: 0.0.0.0
     ports:
       - "3000:3000" # único puerto expuesto; Cloudflare Tunnel apunta acá.
     networks:
