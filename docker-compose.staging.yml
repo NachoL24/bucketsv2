@@ -8,4 +8,13 @@ services:
       - /opt/buckets/staging.env
     ports:
       - "3000:3000" # único puerto expuesto; Cloudflare Tunnel apunta acá.
+    networks:
+      - default
+      # PostgreSQL local persistente; external evita que deploys borren sus datos.
+      - local_postgres
     restart: unless-stopped
+
+networks:
+  local_postgres:
+    external: true
+    name: bucketsv2-accounting-ui_default
