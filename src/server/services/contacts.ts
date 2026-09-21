@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import type { Currency, PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 
@@ -49,6 +50,31 @@ export async function appendContactLedgerEntry(db: PrismaClient, userId: string,
       sourceMovementId: input.sourceMovementId,
     },
   });
+}
+
+export async function getContactDetail(db: PrismaClient, userId: string, contactId: string) {
+  const contact = await db.contact.findFirst({
+    where: { id: contactId, userId },
+    include: { ledgerEntries: { orderBy: { sequence: "asc" } } },
+  });
+  if (!contact) throw new TRPCError({ code: "NOT_FOUND", message: "Contacto no encontrado." });
+
+  const runningBalances: Partial<Record<Currency, Decimal>> = {};
+  const entries = contact.ledgerEntries.map((entry) => {
+    const balanceAfter = (runningBalances[entry.currency] ?? new Decimal(0)).plus(entry.amount.toString());
+    runningBalances[entry.currency] = balanceAfter;
+    return {
+      id: entry.id,
+      currency: entry.currency,
+      amount: entry.amount.toString(),
+      description: entry.description,
+      sourceMovementId: entry.sourceMovementId,
+      createdAt: entry.createdAt,
+      balanceAfter: balanceAfter.toString(),
+    };
+  });
+
+  return { id: contact.id, name: contact.name, entries };
 }
 
 export async function listContactsWithBalances(db: PrismaClient, userId: string) {

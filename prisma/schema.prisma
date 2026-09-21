@@ -394,6 +394,8 @@ model ContactLedgerEntry {
   amount           Decimal   @db.Decimal(18, 4)
   description      String?
   sourceMovementId String?   @map("source_movement_id") @db.Uuid
+  // Monotonic append order for audit timelines. Timestamps can collide inside one DB transaction.
+  sequence         BigInt    @default(autoincrement()) @unique
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   contact        Contact   @relation(fields: [contactId, userId], references: [id, userId], onDelete: Restrict)

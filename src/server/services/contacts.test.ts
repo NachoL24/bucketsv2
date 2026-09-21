@@ -4,6 +4,7 @@ import { resetDb } from "@/test/reset-db";
 import {
   appendContactLedgerEntry,
   createContact,
+  getContactDetail,
   listContactsWithBalances,
 } from "./contacts";
 
@@ -49,5 +50,38 @@ describe("contacts current account", () => {
     await expect(appendContactLedgerEntry(db, otherUserId, { contactId: cami.id, currency: "ARS", amount: "1" })).rejects.toThrow(/contacto/i);
     await db.contact.update({ where: { id: cami.id }, data: { archivedAt: new Date() } });
     await expect(appendContactLedgerEntry(db, userId, { contactId: cami.id, currency: "ARS", amount: "1" })).rejects.toThrow(/archivado/i);
+  });
+
+  it("returns an immutable timeline with a per-currency running balance", async () => {
+    const cami = await createContact(db, userId, "Cami");
+    await appendContactLedgerEntry(db, userId, { contactId: cami.id, currency: "ARS", amount: "100", description: "Cena" });
+    await appendContactLedgerEntry(db, userId, { contactId: cami.id, currency: "USD", amount: "10", description: "Suscripción" });
+    await appendContactLedgerEntry(db, userId, { contactId: cami.id, currency: "ARS", amount: "-40", description: "Transferencia" });
+
+    await expect(getContactDetail(db, userId, cami.id)).resolves.toMatchObject({
+      id: cami.id,
+      name: "Cami",
+      entries: [
+        { currency: "ARS", amount: "100", description: "Cena", balanceAfter: "100" },
+        { currency: "USD", amount: "10", description: "Suscripción", balanceAfter: "10" },
+        { currency: "ARS", amount: "-40", description: "Transferencia", balanceAfter: "60" },
+      ],
+    });
+  });
+
+  it("uses the monotonic ledger sequence when entries share the same timestamp", async () => {
+    const cami = await createContact(db, userId, "Cami");
+    const createdAt = new Date("2026-09-21T12:00:00.000Z");
+    await db.contactLedgerEntry.create({ data: { contactId: cami.id, userId, currency: "ARS", amount: "100", createdAt } });
+    await db.contactLedgerEntry.create({ data: { contactId: cami.id, userId, currency: "ARS", amount: "-40", createdAt } });
+
+    const detail = await getContactDetail(db, userId, cami.id);
+    expect(detail.entries.map((entry) => entry.amount)).toEqual(["100", "-40"]);
+    expect(detail.entries.map((entry) => entry.balanceAfter)).toEqual(["100", "60"]);
+  });
+
+  it("does not reveal another user's contact timeline", async () => {
+    const cami = await createContact(db, userId, "Cami");
+    await expect(getContactDetail(db, otherUserId, cami.id)).rejects.toThrow(/contacto/i);
   });
 });
