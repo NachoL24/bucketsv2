@@ -292,18 +292,19 @@ export const toolDefinitions = [
   },
   {
     name: "create_movement",
-    description: "Record a financial movement: income, expense, transfer, currency exchange, bucket transfer, credit card expense, or credit card payment.",
+    description: "Record a financial movement, including a contact-paid shared expense that affects only your bucket share and contact balance.",
     inputSchema: {
       type: "object",
       properties: {
         type: {
           type: "string",
-          enum: ["income", "expense", "transfer", "exchange", "bucket_transfer", "credit_expense", "credit_payment"],
+          enum: ["income", "expense", "contact_expense", "transfer", "exchange", "bucket_transfer", "credit_expense", "credit_payment"],
           description: "Type of movement",
         },
         accountFromId: { type: "string", description: "Source account ID (for expense, transfer, exchange, credit_payment)" },
         accountToId: { type: "string", description: "Destination account or credit card ID (for income, transfer, exchange, credit_expense, credit_payment)" },
-        bucketId: { type: "string", description: "Category bucket ID (for expense or credit_expense)" },
+        bucketId: { type: "string", description: "Category bucket ID (for expense, credit_expense, or contact_expense)" },
+        contactId: { type: "string", description: "Canonical contact ID required for contact_expense" },
         bucketFromId: { type: "string", description: "Source bucket ID (for bucket_transfer)" },
         bucketToId: { type: "string", description: "Destination bucket ID (for bucket_transfer)" },
         amount: { type: "string", description: "Amount (for transfer, bucket_transfer, credit_payment)" },

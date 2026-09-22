@@ -19,8 +19,9 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
 import { createMovement } from "@/server/services/movements";
-import { accountBalanceFor, bucketSlicesFor } from "@/server/services/bucket-queries";
+import { accountBalanceFor, bucketAvailableFor, bucketSlicesFor } from "@/server/services/bucket-queries";
 import { createCreditCard } from "@/server/services/credit-cards";
+import { createContact, getContactDetail } from "@/server/services/contacts";
 
 let userId: string;
 
@@ -200,6 +201,51 @@ describe("createMovement: shared expense (expense tipo)", () => {
         // sin bucketId ni bucketAmount: no tiene sentido compartido sin categoría
       }),
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+});
+
+describe("createMovement: contact_expense", () => {
+  it("consumes only my ARS share, does not create a real-account effect, and records a negative contact balance", async () => {
+    const bucket = await arsBucketFunded("100000");
+    const cami = await createContact(db, userId, "Cami");
+
+    const movement = await createMovement(db, userId, {
+      type: "contact_expense",
+      contactId: cami.id,
+      bucketId: bucket.id,
+      amount: "50000",
+      bucketAmount: "30000",
+      description: "Cena pagada por Cami",
+    });
+
+    expect(movement.type).toBe("contact_expense");
+    expect(movement.accountFromId).toBeNull();
+    expect(movement.accountToId).toBeNull();
+    expect(movement.bucketDelta?.toString()).toBe("-30000");
+    expect((await bucketAvailableFor(db, bucket.id)).toString()).toBe("70000");
+    expect(await db.recovery.count({ where: { userId } })).toBe(0);
+    await expect(getContactDetail(db, userId, cami.id)).resolves.toMatchObject({
+      entries: [{ currency: "ARS", amount: "-30000", sourceMovementId: movement.id, balanceAfter: "-30000" }],
+    });
+  });
+
+  it("keeps USD independent and rejects a contact owned by another user", async () => {
+    const bucket = await db.bucket.create({ data: { userId, name: "Viaje", currency: "USD" } });
+    await db.bucketPeriod.create({ data: { bucketId: bucket.id, periodStart: new Date("2026-07-01"), allocated: "100", sourceCurrency: "USD" } });
+    const other = await db.user.create({ data: { email: "other-contact-expense@buckets.app", passwordHash: "x" } });
+    const foreignContact = await createContact(db, other.id, "Cami");
+
+    await expect(createMovement(db, userId, {
+      type: "contact_expense", contactId: foreignContact.id, bucketId: bucket.id, amount: "20", bucketAmount: "10",
+    })).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+    const cami = await createContact(db, userId, "Cami");
+    await createMovement(db, userId, {
+      type: "contact_expense", contactId: cami.id, bucketId: bucket.id, amount: "20", bucketAmount: "10",
+    });
+    await expect(getContactDetail(db, userId, cami.id)).resolves.toMatchObject({
+      entries: [{ currency: "USD", amount: "-10", balanceAfter: "-10" }],
+    });
   });
 });
 

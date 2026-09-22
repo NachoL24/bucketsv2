@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import Decimal from "decimal.js";
 import { Prisma } from "@prisma/client";
-import type { PrismaClient, Currency } from "@prisma/client";
+import type { PrismaClient, Currency, Movement } from "@prisma/client";
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
@@ -35,6 +35,18 @@ export type CreateMovementInput =
       rate?: string;
       /** Etiqueta libre para un gasto compartido. */
       sharedWith?: string;
+      occurredAt?: string;
+      description?: string;
+      clientMutationId?: string;
+    }
+  | {
+      // El contacto pagó el total. No hay cuenta real del usuario involucrada:
+      // el movimiento sólo audita el consumo de mi parte del bucket y la deuda.
+      type: "contact_expense";
+      contactId: string;
+      bucketId: string;
+      amount: string;
+      bucketAmount: string;
       occurredAt?: string;
       description?: string;
       clientMutationId?: string;
@@ -214,7 +226,13 @@ export async function createMovement(
   userId: string,
   input: CreateMovementInput,
   metadata?: { source: string; recurrentRuleId: string; reminderId: string },
-) {
+): Promise<Movement> {
+  if (input.type === "contact_expense" && typeof (db as PrismaClient).$transaction === "function") {
+    // The audit movement and its compensating contact entry are one accounting event.
+    // Re-enter with the transaction client so the normal idempotency path runs atomically.
+    return (db as PrismaClient).$transaction((tx) => createMovement(tx, userId, input, metadata));
+  }
+
   if (input.clientMutationId) {
     const existing = await db.movement.findFirst({
       where: { userId, clientMutationId: input.clientMutationId },
@@ -330,6 +348,44 @@ export async function createMovement(
           sourceMovementId: movement.id,
         });
       }
+      return movement;
+    }
+
+    case "contact_expense": {
+      const contact = await db.contact.findFirst({ where: { id: input.contactId, userId, archivedAt: null } });
+      if (!contact) throw new TRPCError({ code: "NOT_FOUND", message: "Contacto no encontrado." });
+      const bucket = await loadBucket(db, userId, input.bucketId);
+      await assertNotPaymentBucket(db, userId, bucket.id);
+      const total = money(input.amount);
+      const myShare = money(input.bucketAmount);
+      if (myShare.gt(total)) badRequest("Mi parte no puede superar el total del gasto.");
+
+      const plan = planSliceConsumption({
+        bucketCurrency: bucket.currency,
+        spendCurrency: bucket.currency,
+        amount: myShare.toString(),
+        slices: await bucketSlicesFor(db, bucket.id),
+        arsPerUsd: null,
+        allowForeignReserveForSameCurrency: false,
+      });
+      const movement = await db.movement.create({
+        data: {
+          ...base,
+          type: "contact_expense",
+          bucketId: bucket.id,
+          ...planToSliceFields(plan),
+        },
+      });
+      await db.contactLedgerEntry.create({
+        data: {
+          userId,
+          contactId: contact.id,
+          currency: bucket.currency,
+          amount: myShare.neg().toString(),
+          description: input.description,
+          sourceMovementId: movement.id,
+        },
+      });
       return movement;
     }
 

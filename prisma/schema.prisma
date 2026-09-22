@@ -37,6 +37,8 @@ enum MovementType {
   bucket_transfer
   credit_expense
   credit_payment
+  // Gasto pagado por un contacto: afecta sólo mi parte del bucket y la cuenta corriente.
+  contact_expense
   adjustment
 }
 

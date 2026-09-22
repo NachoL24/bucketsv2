@@ -33,6 +33,16 @@ const createInput = z.discriminatedUnion("type", [
     clientMutationId,
   }),
   z.object({
+    type: z.literal("contact_expense"),
+    contactId: z.string().uuid(),
+    bucketId: z.string().uuid(),
+    amount: positiveMoneyString,
+    bucketAmount: positiveMoneyString,
+    occurredAt,
+    description,
+    clientMutationId,
+  }),
+  z.object({
     type: z.literal("transfer"),
     accountFromId: z.string().uuid(),
     accountToId: z.string().uuid(),

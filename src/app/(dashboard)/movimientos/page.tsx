@@ -20,7 +20,8 @@ type MovementType =
   | "transfer"
   | "exchange"
   | "credit_expense"
-  | "credit_payment";
+  | "credit_payment"
+  | "contact_expense";
 
 // Tipos que el usuario PUEDE cargar a mano (alimentan el dropdown). `adjustment`
 // NO está acá: se crea solo desde flujos de cuenta (saldo inicial / ajustar saldo).
@@ -29,6 +30,7 @@ type MovementType =
 const SELECTABLE_TYPES: MovementType[] = [
   "income",
   "expense",
+  "contact_expense",
   "transfer",
   "credit_payment",
 ];
@@ -40,6 +42,7 @@ const SELECTABLE_TYPE_LABELS: Record<MovementType, string> = {
   exchange: "Cambio de moneda",
   credit_expense: "Gasto con tarjeta",
   credit_payment: "Pago de tarjeta",
+  contact_expense: "Pagó un contacto",
 };
 
 // Labels para MOSTRAR en el historial. Incluye los que no son cargables pero sí
@@ -61,6 +64,7 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
   const overview = api.overview.get.useQuery();
   const recent = api.movement.list.useQuery();
   const recoveries = api.recovery.list.useQuery();
+  const contacts = api.contact.list.useQuery();
   const recurringRules = api.recurrentRule.list.useQuery();
   const recurringReminders = api.recurrentRule.listReminders.useQuery({ status: "pending" });
 
@@ -76,6 +80,7 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
   const [myShare, setMyShare] = useState("");
   const [sharedExpense, setSharedExpense] = useState(false);
   const [sharedWith, setSharedWith] = useState("");
+  const [contactId, setContactId] = useState("");
   const [recoveryAmounts, setRecoveryAmounts] = useState<Record<string, string>>({});
   const [recoveryAccounts, setRecoveryAccounts] = useState<Record<string, string>>({});
   const [rate, setRate] = useState("");
@@ -114,6 +119,7 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
       setMyShare("");
       setSharedExpense(false);
       setSharedWith("");
+      setContactId("");
       setRate("");
       setDescription("");
       toast.success("Movimiento cargado");
@@ -246,6 +252,9 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
           }
           break;
         }
+        case "contact_expense":
+          submit({ type, contactId, bucketId, amount, bucketAmount: myShare, occurredAt, description: desc });
+          break;
         case "transfer": {
           const from = accounts.find((a) => a.id === accountFromId);
           const to = accounts.find((a) => a.id === accountToId);
@@ -414,6 +423,15 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
                   spendAccount?.type === "credit_card" ? "Categoría" : "Categoría (opcional)",
                   spendAccount?.type !== "credit_card",
                 )}
+
+              {type === "contact_expense" && (
+                <>
+                  <div className="flex flex-col gap-2"><Label htmlFor="contact">Pagó</Label><select id="contact" aria-label="Contacto que pagó" className={selectClass} value={contactId} onChange={(e) => setContactId(e.target.value)} required><option value="">Elegí un contacto</option>{(contacts.data ?? []).map((contact) => <option key={contact.id} value={contact.id}>{contact.name}</option>)}</select></div>
+                  {bucketSelect(bucketId, setBucketId, assignableBuckets, "Categoría")}
+                  <div className="flex flex-col gap-2"><Label htmlFor="myshare">Mi parte</Label><Input id="myshare" inputMode="decimal" value={myShare} onChange={(e) => setMyShare(e.target.value)} placeholder={amount || "0"} required /></div>
+                  <p className="text-sm text-muted-foreground sm:col-span-2">No mueve tus cuentas reales: descuenta sólo tu parte del bucket y registra que le debés al contacto.</p>
+                </>
+              )}
 
               {type === "expense" && (
                 <div className="flex flex-col gap-3 sm:col-span-2">
