@@ -52,6 +52,9 @@ vi.mock("@/trpc/react", () => ({
         }),
       },
     },
+    contact: {
+      list: { useQuery: () => ({ data: [{ id: "contact-cami", name: "Cami", balances: [] }] }) },
+    },
     recovery: {
       list: {
         useQuery: () => ({ data: [] }),
@@ -169,6 +172,21 @@ describe("MovimientosPage form submission (Issue #98)", () => {
         sharedWith: undefined,
       }),
     );
+  });
+
+  it("submits a contact-paid expense with a canonical contact ID and no account", async () => {
+    render(<MovimientosPage dedicated />);
+    fireEvent.click(screen.getByRole("button", { name: /pagó un contacto/i }));
+    fireEvent.change(screen.getByLabelText(/monto/i), { target: { value: "50000" } });
+    fireEvent.change(screen.getByLabelText(/contacto que pagó/i), { target: { value: "contact-cami" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Categoría" }), { target: { value: "bkt-dinner" } });
+    fireEvent.change(screen.getByLabelText(/mi parte/i), { target: { value: "30000" } });
+    fireEvent.click(screen.getByRole("button", { name: /cargar movimiento/i }));
+
+    await waitFor(() => expect(mutateAsyncMock).toHaveBeenCalledTimes(1));
+    expect(mutateAsyncMock).toHaveBeenCalledWith(expect.objectContaining({
+      type: "contact_expense", contactId: "contact-cami", bucketId: "bkt-dinner", amount: "50000", bucketAmount: "30000",
+    }));
   });
 
   it("submits regular bank expense with bucketAmount and sharedWith when paying with bank account", async () => {
