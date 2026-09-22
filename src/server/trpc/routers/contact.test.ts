@@ -34,4 +34,26 @@ describe("contact router", () => {
       }),
     ]);
   });
+
+  it("returns only the caller's contact timeline", async () => {
+    const api = await caller(userId);
+    const cami = await api.contact.create({ name: "Cami" });
+    await api.contact.appendEntry({ contactId: cami.id, currency: "ARS", amount: "100", description: "Cena" });
+    await api.contact.appendEntry({ contactId: cami.id, currency: "ARS", amount: "-25", description: "Cobro" });
+
+    await expect(api.contact.detail({ contactId: cami.id })).resolves.toMatchObject({
+      id: cami.id,
+      entries: [
+        { amount: "100", balanceAfter: "100" },
+        { amount: "-25", balanceAfter: "75" },
+      ],
+    });
+  });
+
+  it("does not expose a contact timeline to a different user", async () => {
+    const api = await caller(userId);
+    const cami = await api.contact.create({ name: "Cami" });
+    const other = await caller((await db.user.create({ data: { email: "other-router@buckets.app", passwordHash: "x" } })).id);
+    await expect(other.contact.detail({ contactId: cami.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
 });

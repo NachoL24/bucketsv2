@@ -1,11 +1,14 @@
 import { z } from "zod";
 
 import { moneyString } from "@/lib/validators";
-import { appendContactLedgerEntry, createContact, listContactsWithBalances } from "@/server/services/contacts";
+import { appendContactLedgerEntry, createContact, getContactDetail, listContactsWithBalances } from "@/server/services/contacts";
 import { protectedProcedure, router } from "../trpc";
 
 export const contactRouter = router({
   list: protectedProcedure.query(({ ctx }) => listContactsWithBalances(ctx.db, ctx.session.user.id)),
+  detail: protectedProcedure
+    .input(z.object({ contactId: z.string().uuid() }))
+    .query(({ ctx, input }) => getContactDetail(ctx.db, ctx.session.user.id, input.contactId)),
   create: protectedProcedure
     .input(z.object({ name: z.string().trim().min(1).max(120) }))
     .mutation(({ ctx, input }) => createContact(ctx.db, ctx.session.user.id, input.name)),
