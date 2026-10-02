@@ -57,6 +57,12 @@ const createInput = z.discriminatedUnion("type", [
     accountToId: z.string().uuid(),
     amountFrom: positiveMoneyString,
     amountTo: positiveMoneyString,
+    bucketConversions: z.array(z.object({
+      bucketFromId: z.string().uuid(),
+      bucketToId: z.string().uuid(),
+      amountFrom: positiveMoneyString,
+      amountTo: positiveMoneyString,
+    })).max(50).optional(),
     occurredAt,
     description,
     clientMutationId,

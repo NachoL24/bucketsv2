@@ -269,6 +269,7 @@ CREATE TYPE movement_type AS ENUM (
   'expense',
   'transfer',
   'exchange',
+  'bucket_exchange',
   'bucket_transfer',
   'credit_expense',   -- gasto pagado con tarjeta de crédito (ver §2.5.1)
   'credit_payment'    -- pago del resumen de la tarjeta (ver §2.5.2)
@@ -328,6 +329,7 @@ Invariantes (validadas en capa de servicio + CHECK constraints donde se pueda):
 - `income`: `account_to_id IS NOT NULL`, `amount_to > 0`, `account_from_id IS NULL`. Si tiene `bucket_id`, `bucket_delta = +amount_to`.
 - `transfer`: ambas cuentas, misma moneda, `amount_from = amount_to`, sin bucket.
 - `exchange`: ambas cuentas, distinta moneda, `amount_from`, `amount_to`, `fx_rate`, sin bucket.
+- `bucket_exchange`: sin cuentas; `bucket_from_id`, `bucket_to_id`, montos y monedas de ambas patas, `fx_rate`; solo para la conversión de sobres emparejados por nombre, asociado al exchange original mediante `parent_movement_id` (el borrado del exchange revierte sus patas de sobres por cascada).
 - `bucket_transfer`: sin cuentas, `bucket_from_id` y `bucket_to_id` no nulos, ambos de **misma moneda** (V1).
 
 #### §2.5.1 Invariantes de `credit_expense`

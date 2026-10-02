@@ -1,4 +1,4 @@
-import { MovimientosPage } from "@/app/(dashboard)/movimientos/page";
+import { MovimientosPage } from "@/components/movimientos-page";
 
 export default function NuevoMovimientoPage() {
   return <MovimientosPage dedicated />;

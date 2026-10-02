@@ -34,6 +34,7 @@ enum MovementType {
   expense
   transfer
   exchange
+  bucket_exchange
   bucket_transfer
   credit_expense
   credit_payment
@@ -78,16 +79,16 @@ model User {
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
-  accounts       Account[]
-  buckets        Bucket[]
-  movements      Movement[]
-  recurrentRules RecurrentRule[]
-  reminders      Reminder[]
+  accounts                Account[]
+  buckets                 Bucket[]
+  movements               Movement[]
+  recurrentRules          RecurrentRule[]
+  reminders               Reminder[]
   reconciliationSnapshots AccountReconciliation[]
-  apiKeys        ApiKey[]
-  mobileRefreshSessions MobileRefreshSession[]
-  recoveries     Recovery[]
-  contacts       Contact[]
+  apiKeys                 ApiKey[]
+  mobileRefreshSessions   MobileRefreshSession[]
+  recoveries              Recovery[]
+  contacts                Contact[]
 
   @@map("users")
 }
@@ -110,11 +111,11 @@ model Account {
   createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz
 
-  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  paymentBucket  Bucket?         @relation("AccountPaymentBucket", fields: [paymentBucketId], references: [id], onDelete: Restrict)
-  movementsFrom  Movement[]      @relation("MovementAccountFrom")
-  movementsTo    Movement[]      @relation("MovementAccountTo")
-  recurrentRules RecurrentRule[]
+  user                    User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  paymentBucket           Bucket?                 @relation("AccountPaymentBucket", fields: [paymentBucketId], references: [id], onDelete: Restrict)
+  movementsFrom           Movement[]              @relation("MovementAccountFrom")
+  movementsTo             Movement[]              @relation("MovementAccountTo")
+  recurrentRules          RecurrentRule[]
   reconciliationSnapshots AccountReconciliation[]
 
   @@index([userId], map: "accounts_user_idx")
@@ -134,9 +135,9 @@ model AccountReconciliation {
   status               ReconciliationStatus @default(open)
   resolutionMovementId String?              @map("resolution_movement_id") @db.Uuid
   notes                String?
-  observedAt           DateTime              @map("observed_at") @db.Timestamptz
-  resolvedAt           DateTime?             @map("resolved_at") @db.Timestamptz
-  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  observedAt           DateTime             @map("observed_at") @db.Timestamptz
+  resolvedAt           DateTime?            @map("resolved_at") @db.Timestamptz
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz
 
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   account Account @relation(fields: [accountId], references: [id], onDelete: Restrict)
@@ -200,13 +201,13 @@ model BucketPeriod {
 // servicio (services/movements.ts). FKs RESTRICT: no se borra cuenta/bucket con
 // movimientos.
 model Movement {
-  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId      String       @map("user_id") @db.Uuid
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String       @map("user_id") @db.Uuid
   // Clave generada por el cliente para reintentos offline idempotentes.
-  clientMutationId String? @map("client_mutation_id")
-  type        MovementType
-  occurredAt  DateTime     @map("occurred_at") @db.Timestamptz
-  description String?
+  clientMutationId String?      @map("client_mutation_id")
+  type             MovementType
+  occurredAt       DateTime     @map("occurred_at") @db.Timestamptz
+  description      String?
 
   accountFromId String?   @map("account_from_id") @db.Uuid
   accountToId   String?   @map("account_to_id") @db.Uuid
@@ -216,21 +217,22 @@ model Movement {
   currencyTo    Currency? @map("currency_to")
   fxRate        Decimal?  @map("fx_rate") @db.Decimal(18, 8)
 
-  bucketId        String?   @map("bucket_id") @db.Uuid
-  bucketFromId    String?   @map("bucket_from_id") @db.Uuid
-  bucketToId      String?   @map("bucket_to_id") @db.Uuid
-  bucketDelta     Decimal?  @map("bucket_delta") @db.Decimal(18, 4)
+  bucketId           String?   @map("bucket_id") @db.Uuid
+  bucketFromId       String?   @map("bucket_from_id") @db.Uuid
+  bucketToId         String?   @map("bucket_to_id") @db.Uuid
+  parentMovementId   String?   @map("parent_movement_id") @db.Uuid
+  bucketDelta        Decimal?  @map("bucket_delta") @db.Decimal(18, 4)
   // Cobertura real pre-fondeada del slice firme en credit_expense (positivo entra/respalda,
   // en moneda del bucket primario). Permite que la reserva de pago reciba únicamente
   // fondos pre-existentes y no el descubierto/déficit no fondeado de la categoría.
   // Null = movimientos históricos (compatibilidad previa).
-  bucketCoveredDelta Decimal? @map("bucket_covered_delta") @db.Decimal(18, 4)
+  bucketCoveredDelta Decimal?  @map("bucket_covered_delta") @db.Decimal(18, 4)
   // Fase 2 multi-moneda: delta al slice de RESERVA del bucket primario (bucketId)
   // en reserveCurrency (positivo entra, negativo sale). bucketDelta pasa a ser
   // siempre la parte FIRME (moneda del sobre). Null = movimiento sin marca
   // (comportamiento pre-Fase 2). Ver spec 2026-07-04 §3.
-  reserveDelta    Decimal?  @map("reserve_delta") @db.Decimal(18, 4)
-  reserveCurrency Currency? @map("reserve_currency")
+  reserveDelta       Decimal?  @map("reserve_delta") @db.Decimal(18, 4)
+  reserveCurrency    Currency? @map("reserve_currency")
 
   recurrentRuleId String? @map("recurrent_rule_id") @db.Uuid
   reminderId      String? @unique @map("reminder_id") @db.Uuid
@@ -240,32 +242,34 @@ model Movement {
   // aRecuperar: total − userShare, en la moneda de la cuenta (amountFrom/amountTo).
   //   → bucketDelta solo carga la parte del usuario (bucketAmount); aRecuperar
   //     expone el remanente de forma auditable sin alterar el balance real.
-  sharedWith  String?  @map("shared_with")
-  aRecuperar  Decimal? @map("a_recuperar") @db.Decimal(18, 4)
+  sharedWith String?  @map("shared_with")
+  aRecuperar Decimal? @map("a_recuperar") @db.Decimal(18, 4)
 
   source    String   @default("web")
   notes     String?
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
-  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  accountFrom        Account?       @relation("MovementAccountFrom", fields: [accountFromId], references: [id], onDelete: Restrict)
-  accountTo          Account?       @relation("MovementAccountTo", fields: [accountToId], references: [id], onDelete: Restrict)
-  bucket             Bucket?        @relation("MovementBucket", fields: [bucketId], references: [id], onDelete: Restrict)
-  bucketFrom         Bucket?        @relation("MovementBucketFrom", fields: [bucketFromId], references: [id], onDelete: Restrict)
-  bucketTo           Bucket?        @relation("MovementBucketTo", fields: [bucketToId], references: [id], onDelete: Restrict)
-  recurrentRule      RecurrentRule? @relation(fields: [recurrentRuleId], references: [id], onDelete: SetNull)
-  reminder           Reminder?      @relation(fields: [reminderId], references: [id], onDelete: SetNull)
-  recoveries         Recovery[]     @relation("OriginalMovementRecoveries")
-  settledRecoveries  Recovery[]     @relation("SettlementMovementRecoveries")
+  user                 User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountFrom          Account?             @relation("MovementAccountFrom", fields: [accountFromId], references: [id], onDelete: Restrict)
+  accountTo            Account?             @relation("MovementAccountTo", fields: [accountToId], references: [id], onDelete: Restrict)
+  bucket               Bucket?              @relation("MovementBucket", fields: [bucketId], references: [id], onDelete: Restrict)
+  bucketFrom           Bucket?              @relation("MovementBucketFrom", fields: [bucketFromId], references: [id], onDelete: Restrict)
+  bucketTo             Bucket?              @relation("MovementBucketTo", fields: [bucketToId], references: [id], onDelete: Restrict)
+  recurrentRule        RecurrentRule?       @relation(fields: [recurrentRuleId], references: [id], onDelete: SetNull)
+  reminder             Reminder?            @relation(fields: [reminderId], references: [id], onDelete: SetNull)
+  recoveries           Recovery[]           @relation("OriginalMovementRecoveries")
+  settledRecoveries    Recovery[]           @relation("SettlementMovementRecoveries")
+  parentMovement       Movement?            @relation("ExchangeBucketAllocations", fields: [parentMovementId], references: [id], onDelete: Cascade)
+  bucketAllocations    Movement[]           @relation("ExchangeBucketAllocations")
   contactLedgerEntries ContactLedgerEntry[] @relation("ContactLedgerEntrySourceMovement")
 
+  @@unique([id, userId], map: "movements_id_user_key")
+  @@unique([userId, clientMutationId], map: "movements_user_client_mutation_key")
   @@index([userId, occurredAt(sort: Desc)], map: "movements_user_occurred_idx")
   @@index([accountFromId], map: "movements_account_from_idx")
   @@index([accountToId], map: "movements_account_to_idx")
   @@index([bucketId], map: "movements_bucket_idx")
-  @@unique([id, userId], map: "movements_id_user_key")
-  @@unique([userId, clientMutationId], map: "movements_user_client_mutation_key")
   @@map("movements")
 }
 
@@ -355,8 +359,8 @@ model MobileRefreshSession {
   rotatedAt       DateTime? @map("rotated_at") @db.Timestamptz
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
-  user        User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  parent      MobileRefreshSession? @relation("MobileRefreshSessionLineage", fields: [parentSessionId], references: [id], onDelete: SetNull)
+  user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent      MobileRefreshSession?  @relation("MobileRefreshSessionLineage", fields: [parentSessionId], references: [id], onDelete: SetNull)
   descendants MobileRefreshSession[] @relation("MobileRefreshSessionLineage")
 
   @@index([userId], map: "mobile_refresh_sessions_user_id_idx")
@@ -369,13 +373,13 @@ model MobileRefreshSession {
 // A contact is a counterparty in shared expenses. normalizedName is the per-user
 // canonical identity key; name remains the label shown in the UI.
 model Contact {
-  id             String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId         String               @map("user_id") @db.Uuid
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
   name           String
-  normalizedName String               @map("normalized_name")
-  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz
-  archivedAt     DateTime?            @map("archived_at") @db.Timestamptz
+  normalizedName String    @map("normalized_name")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  archivedAt     DateTime? @map("archived_at") @db.Timestamptz
 
   user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   ledgerEntries ContactLedgerEntry[]
@@ -389,16 +393,16 @@ model Contact {
 // Immutable signed current-account event. Positive means the contact owes the
 // user; negative means the user owes the contact. Currencies are never netted.
 model ContactLedgerEntry {
-  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  contactId        String    @map("contact_id") @db.Uuid
-  userId           String    @map("user_id") @db.Uuid
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  contactId        String   @map("contact_id") @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
   currency         Currency
-  amount           Decimal   @db.Decimal(18, 4)
+  amount           Decimal  @db.Decimal(18, 4)
   description      String?
-  sourceMovementId String?   @map("source_movement_id") @db.Uuid
+  sourceMovementId String?  @map("source_movement_id") @db.Uuid
   // Monotonic append order for audit timelines. Timestamps can collide inside one DB transaction.
-  sequence         BigInt    @default(autoincrement()) @unique
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  sequence         BigInt   @unique @default(autoincrement())
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   contact        Contact   @relation(fields: [contactId, userId], references: [id, userId], onDelete: Restrict)
   sourceMovement Movement? @relation("ContactLedgerEntrySourceMovement", fields: [sourceMovementId, userId], references: [id, userId], onDelete: Restrict)

@@ -731,6 +731,7 @@ export function BucketDetail({ id }: { id: string }) {
                 <tr>
                   <th className="px-3 py-2 font-medium">Mes</th>
                   <th className="px-3 py-2 text-right font-medium">Asignado</th>
+                  <th className="px-3 py-2 text-right font-medium">Movido</th>
                   <th className="px-3 py-2 text-right font-medium">Gastado</th>
                   <th className="px-3 py-2 text-right font-medium">Disponible</th>
                 </tr>
@@ -741,6 +742,9 @@ export function BucketDetail({ id }: { id: string }) {
                     <td className="px-3 py-2">{row.month.slice(0, 7)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">
                       {formatCurrency(row.allocated, d.currency)}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {formatCurrency(row.transferred, d.currency)}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">
                       {formatCurrency(row.spent, d.currency)}

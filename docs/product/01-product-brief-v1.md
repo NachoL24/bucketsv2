@@ -141,7 +141,8 @@ Un movimiento es **un evento real** que cambia balances.
   - `income` (ingreso): sale de "afuera", entra a una cuenta, se asigna a un bucket o queda sin asignar.
   - `expense` (gasto): sale de una cuenta, descuenta de un bucket.
   - `transfer` (transferencia entre cuentas propias misma moneda): no toca buckets, solo mueve plata.
-  - `exchange` (conversión de moneda entre cuentas propias de distinta moneda): el usuario ingresa monto origen, monto destino y cotización efectiva. **No usamos cotización automática.**
+  - `exchange` (conversión de moneda entre cuentas propias de distinta moneda): el usuario ingresa monto origen, monto destino y cotización efectiva. **No usamos cotización automática.** En la UI se proponen además conversiones de asignaciones entre buckets de igual nombre y monedas origen/destino; el usuario puede revisarlas o desactivarlas antes de guardar.
+  - `bucket_exchange` (conversión auditable de asignación entre dos buckets de monedas distintas): registra el monto que sale del sobre origen y entra al sobre destino usando la cotización del exchange asociado.
   - `bucket_transfer` (mover plata entre buckets sin tocar cuentas): para reasignar presupuesto.
   - `credit_expense` (gasto pagado con tarjeta de crédito): caso compuesto. Descuenta del bucket de la categoría, **incrementa la deuda del `Account credit_card`**, y **mueve la plata al bucket `reserve` de pago de esa tarjeta**. Ver Sección 6.6.
   - `credit_payment` (pago del resumen de la tarjeta): sale plata de una cuenta real (caja/banco), baja la deuda del `Account credit_card`, y vacía (total o parcialmente) el bucket `reserve` de pago. Ver Sección 6.6.
