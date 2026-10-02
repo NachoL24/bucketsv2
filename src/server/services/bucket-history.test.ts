@@ -28,8 +28,8 @@ describe("bucketHistory", () => {
   it("arma la grilla con asignado, gastado y disponible cumulativo, más nuevo primero", () => {
     const rows = bucketHistory(periods, movements, B);
     expect(rows).toEqual([
-      { month: "2026-02-01", allocated: "500", spent: "100", available: "1100" },
-      { month: "2026-01-01", allocated: "1000", spent: "300", available: "700" },
+      { month: "2026-02-01", allocated: "500", spent: "100", transferred: "0", available: "1100" },
+      { month: "2026-01-01", allocated: "1000", spent: "300", transferred: "0", available: "700" },
     ]);
   });
 
@@ -108,7 +108,26 @@ describe("bucketHistory", () => {
       B,
     );
     expect(rows).toEqual([
-      { month: "2026-01-01", allocated: "1000", spent: "0", available: "1000" },
+      { month: "2026-01-01", allocated: "1000", spent: "0", transferred: "0", available: "1000" },
+    ]);
+  });
+
+  it("incluye conversiones de sobres en el disponible y las muestra como transferencias", () => {
+    const rows = bucketHistory(
+      [{ periodStart: "2026-01-01", allocated: "100" }],
+      [{
+        type: "bucket_exchange",
+        bucketId: null,
+        bucketFromId: B,
+        bucketToId: null,
+        amountFrom: "20",
+        amountTo: "0",
+        occurredAt: "2026-01-15T12:00:00.000Z",
+      }],
+      B,
+    );
+    expect(rows).toEqual([
+      { month: "2026-01-01", allocated: "100", spent: "0", transferred: "-20", available: "80" },
     ]);
   });
 });

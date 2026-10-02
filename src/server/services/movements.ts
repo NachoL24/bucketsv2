@@ -5,7 +5,7 @@ import type { PrismaClient, Currency, Movement } from "@prisma/client";
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
-import { money } from "@/lib/money";
+import { money, roundMoney } from "@/lib/money";
 import { normalizeContactName } from "./contact-ledger";
 import { bucketSlicesFor } from "./bucket-queries";
 import { planSliceConsumption, RateRequiredError } from "./slices";
@@ -66,6 +66,12 @@ export type CreateMovementInput =
       accountToId: string;
       amountFrom: string;
       amountTo: string;
+      bucketConversions?: Array<{
+        bucketFromId: string;
+        bucketToId: string;
+        amountFrom: string;
+        amountTo: string;
+      }>;
       occurredAt?: string;
       description?: string;
       clientMutationId?: string;
@@ -227,9 +233,12 @@ export async function createMovement(
   input: CreateMovementInput,
   metadata?: { source: string; recurrentRuleId: string; reminderId: string },
 ): Promise<Movement> {
-  if (input.type === "contact_expense" && typeof (db as PrismaClient).$transaction === "function") {
-    // The audit movement and its compensating contact entry are one accounting event.
-    // Re-enter with the transaction client so the normal idempotency path runs atomically.
+  if (
+    (input.type === "contact_expense" ||
+      (input.type === "exchange" && (input.bucketConversions?.length ?? 0) > 0)) &&
+    typeof (db as PrismaClient).$transaction === "function"
+  ) {
+    // These operations write multiple audit rows and must commit or roll back atomically.
     return (db as PrismaClient).$transaction((tx) => createMovement(tx, userId, input, metadata));
   }
 
@@ -425,19 +434,104 @@ export async function createMovement(
         .div(money(input.amountFrom))
         .toDecimalPlaces(8, Decimal.ROUND_HALF_EVEN)
         .toString();
-      return db.movement.create({
-        data: {
-          ...base,
-          type: "exchange",
-          accountFromId: from.id,
-          accountToId: to.id,
-          amountFrom: input.amountFrom,
-          amountTo: input.amountTo,
-          currencyFrom: from.currency,
-          currencyTo: to.currency,
-          fxRate,
-        },
-      });
+      const conversions = input.bucketConversions ?? [];
+      const seenFrom = new Set<string>();
+      const seenTo = new Set<string>();
+      let totalFrom = money("0");
+      let totalTo = money("0");
+      const verifiedConversions: Array<{
+        bucketFromId: string;
+        bucketToId: string;
+        amountFrom: string;
+        amountTo: string;
+      }> = [];
+      for (const conversion of conversions) {
+        if (conversion.bucketFromId === conversion.bucketToId ||
+            seenFrom.has(conversion.bucketFromId) || seenTo.has(conversion.bucketToId)) {
+          badRequest("Cada sobre puede participar una sola vez en el cambio.");
+        }
+        seenFrom.add(conversion.bucketFromId);
+        seenTo.add(conversion.bucketToId);
+        const bucketFrom = await loadBucket(db, userId, conversion.bucketFromId);
+        const bucketTo = await loadBucket(db, userId, conversion.bucketToId);
+        if (bucketFrom.currency !== from.currency || bucketTo.currency !== to.currency) {
+          badRequest("Los sobres deben coincidir con las monedas de origen y destino.");
+        }
+        if (bucketFrom.name.trim().normalize("NFKC").toLocaleLowerCase("es-AR") !==
+            bucketTo.name.trim().normalize("NFKC").toLocaleLowerCase("es-AR")) {
+          badRequest("Solo se pueden convertir sobres con el mismo nombre.");
+        }
+        await assertNotPaymentBucket(db, userId, bucketFrom.id);
+        await assertNotPaymentBucket(db, userId, bucketTo.id);
+        const slices = await bucketSlicesFor(db, bucketFrom.id);
+        const amountFrom = money(conversion.amountFrom);
+        const amountTo = money(conversion.amountTo);
+        if (amountFrom.gt(slices.firm)) {
+          badRequest(`El sobre ${bucketFrom.name} no tiene saldo firme suficiente para convertir.`);
+        }
+        if (!amountTo.eq(roundMoney(amountFrom.times(input.amountTo).div(input.amountFrom)))) {
+          badRequest(`El monto convertido del sobre ${bucketFrom.name} no coincide con la cotización.`);
+        }
+        totalFrom = totalFrom.plus(amountFrom);
+        totalTo = totalTo.plus(amountTo);
+        verifiedConversions.push({ bucketFromId: bucketFrom.id, bucketToId: bucketTo.id,
+          amountFrom: amountFrom.toString(), amountTo: amountTo.toString() });
+      }
+      if (totalFrom.gt(money(input.amountFrom)) || totalTo.gt(money(input.amountTo))) {
+        badRequest("La asignación a sobres no puede superar los montos del cambio.");
+      }
+      if (verifiedConversions.length === 0) {
+        return db.movement.create({
+          data: {
+            ...base,
+            type: "exchange",
+            accountFromId: from.id,
+            accountToId: to.id,
+            amountFrom: input.amountFrom,
+            amountTo: input.amountTo,
+            currencyFrom: from.currency,
+            currencyTo: to.currency,
+            fxRate,
+          },
+        });
+      }
+      const writeExchangeAndConversions = async (tx: DbClient) => {
+        const exchange = await tx.movement.create({
+          data: {
+            ...base,
+            type: "exchange",
+            accountFromId: from.id,
+            accountToId: to.id,
+            amountFrom: input.amountFrom,
+            amountTo: input.amountTo,
+            currencyFrom: from.currency,
+            currencyTo: to.currency,
+            fxRate,
+          },
+        });
+        for (const conversion of verifiedConversions) {
+          await tx.movement.create({
+            data: {
+              ...base,
+              parentMovementId: exchange.id,
+              clientMutationId: undefined,
+              type: "bucket_exchange",
+              bucketFromId: conversion.bucketFromId,
+              bucketToId: conversion.bucketToId,
+              amountFrom: conversion.amountFrom,
+              amountTo: conversion.amountTo,
+              currencyFrom: from.currency,
+              currencyTo: to.currency,
+              fxRate,
+            },
+          });
+        }
+        return exchange;
+      };
+      if (typeof (db as PrismaClient).$transaction === "function") {
+        return (db as PrismaClient).$transaction((tx) => writeExchangeAndConversions(tx));
+      }
+      return writeExchangeAndConversions(db);
     }
 
     case "bucket_transfer": {

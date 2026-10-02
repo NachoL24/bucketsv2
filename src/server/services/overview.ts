@@ -6,6 +6,7 @@ import {
   accountBalance,
   bucketSliceEffects,
   bucketAvailableFromSlices,
+  combineSlices,
   bucketEffectsByCurrency,
   calculateNetWorth,
   reconcileByCurrency,
@@ -77,6 +78,11 @@ export async function getOverview(db: PrismaClient, userId: string) {
       sliceEffectsByBucket.get(b.id)!,
       fxRef,
     ).toString(),
+    firm: combineSlices(
+      b.currency,
+      rowsByBucket.get(b.id) ?? [],
+      sliceEffectsByBucket.get(b.id)!,
+    ).firm.toString(),
     isPaymentBucket: paymentBucketIds.has(b.id),
   }));
 

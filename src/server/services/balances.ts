@@ -225,6 +225,12 @@ export function bucketSliceEffects(
       continue;
     }
 
+    if (m.type === "bucket_exchange") {
+      if (m.bucketFromId === bucketId) s.firm = s.firm.minus(dec(m.amountFrom));
+      if (m.bucketToId === bucketId) s.firm = s.firm.plus(dec(m.amountTo));
+      continue;
+    }
+
     // expense / exchange marcado / bucket_transfer / futuro: patas genéricas.
     if (m.bucketId === bucketId) {
       s.firm = s.firm.plus(dec(m.bucketDelta));

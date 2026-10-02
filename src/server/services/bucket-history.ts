@@ -15,6 +15,8 @@ interface PeriodRow {
 interface MovementRow {
   type: string;
   bucketId: string | null;
+  bucketFromId?: string | null;
+  bucketToId?: string | null;
   amountFrom: { toString(): string } | string | number | null;
   amountTo: { toString(): string } | string | number | null;
   occurredAt: string | Date;
@@ -27,6 +29,7 @@ export interface HistoryRow {
   month: string;
   allocated: string;
   spent: string;
+  transferred: string;
   available: string;
 }
 
@@ -84,27 +87,37 @@ export function bucketHistory(
   }
 
   const spentByMonth = new Map<string, Decimal>();
+  const transferredByMonth = new Map<string, Decimal>();
   for (const m of movements) {
+    const key = monthKey(m.occurredAt);
+    if (m.type === "bucket_exchange") {
+      let transfer = new Decimal(0);
+      if (m.bucketFromId === bucketId) transfer = transfer.minus(money(String(m.amountFrom ?? "0")));
+      if (m.bucketToId === bucketId) transfer = transfer.plus(money(String(m.amountTo ?? "0")));
+      if (!transfer.isZero()) transferredByMonth.set(key, (transferredByMonth.get(key) ?? new Decimal(0)).plus(transfer));
+      continue;
+    }
     if (m.bucketId !== bucketId) continue;
     const amt = spentAmount(m, bucketCurrency);
     if (amt.isZero()) continue;
-    const k = monthKey(m.occurredAt);
-    spentByMonth.set(k, (spentByMonth.get(k) ?? new Decimal(0)).plus(amt));
+    spentByMonth.set(key, (spentByMonth.get(key) ?? new Decimal(0)).plus(amt));
   }
 
   const months = Array.from(
-    new Set([...allocByMonth.keys(), ...spentByMonth.keys()]),
+    new Set([...allocByMonth.keys(), ...spentByMonth.keys(), ...transferredByMonth.keys()]),
   ).sort();
 
   let running = new Decimal(0);
   const asc: HistoryRow[] = months.map((month) => {
     const allocated = allocByMonth.get(month) ?? new Decimal(0);
     const spent = spentByMonth.get(month) ?? new Decimal(0);
-    running = running.plus(allocated).minus(spent);
+    const transferred = transferredByMonth.get(month) ?? new Decimal(0);
+    running = running.plus(allocated).minus(spent).plus(transferred);
     return {
       month,
       allocated: allocated.toString(),
       spent: spent.toString(),
+      transferred: transferred.toString(),
       available: running.toString(),
     };
   });

@@ -223,6 +223,8 @@ export const bucketRouter = router({
         movements.map((m) => ({
           type: m.type,
           bucketId: m.bucketId,
+          bucketFromId: m.bucketFromId,
+          bucketToId: m.bucketToId,
           amountFrom: m.amountFrom?.toString() ?? null,
           amountTo: m.amountTo?.toString() ?? null,
           occurredAt: m.occurredAt.toISOString(),
@@ -266,7 +268,11 @@ export const bucketRouter = router({
           // bucket_transfer almacena bucketDelta como positivo; la dirección está en bucketFromId/bucketToId.
           // expense/credit_expense: bucketDelta ya es negativo (planToSliceFields lo niega).
           let firmDelta: string | null = null;
-          if (m.bucketDelta !== null) {
+          if (m.type === "bucket_exchange") {
+            firmDelta = (m.bucketFromId === bucket.id
+              ? money(m.amountFrom?.toString() ?? "0").neg()
+              : money(m.amountTo?.toString() ?? "0")).toString();
+          } else if (m.bucketDelta !== null) {
             const raw = money(m.bucketDelta.toString());
             if (m.type === "bucket_transfer") {
               firmDelta = (m.bucketToId === bucket.id ? raw : raw.neg()).toString();
