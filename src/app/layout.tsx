@@ -1,8 +1,10 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
 import { TRPCProvider } from "@/trpc/react";
+import { OfflineRuntime } from "@/components/offline-runtime";
+import { OfflineSyncRuntime } from "@/components/offline-sync-runtime";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -13,6 +15,13 @@ const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
 });
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#11101A",
+};
 
 export const metadata: Metadata = {
   title: "Buckets",
@@ -31,7 +40,11 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <TRPCProvider>{children}</TRPCProvider>
+        <OfflineRuntime />
+        <TRPCProvider>
+          <OfflineSyncRuntime />
+          {children}
+        </TRPCProvider>
       </body>
     </html>
   );

@@ -95,9 +95,9 @@ Con **Docker Compose** tenés:
 |---|---|---|
 | App Node | Imagen Docker desde GHCR | Fly machine (misma imagen) |
 | Postgres | **Neon — branch `staging`** | **Neon — branch `main`/prod** |
-| Redis | Contenedor Docker local | Upstash (gestionado) |
+| Redis | No requerido para recurrentes web | Upstash cuando Telegram/BullMQ lo necesite |
 
-**Decisión sobre Redis en staging:** Redis corre como contenedor local en la notebook. Upstash para staging sería paridad total con prod, pero Redis local es liviano (~10–30 MB en idle), no maneja datos financieros que requieran backup, y funciona offline. La ventaja de Upstash (eliminar el contenedor) no justifica la dependencia extra para dogfooding personal. Si la queue se porta raro en staging pero no en prod, el primer lugar a buscar es el pool de conexiones Neon, no Redis.
+**Decisión sobre Redis en staging:** no se levanta durante el Hito 2 web. Si Telegram incorpora BullMQ, Redis local sigue siendo la opción de staging: es liviano (~10–30 MB idle), no guarda datos financieros y evita otra dependencia de red para dogfooding.
 
 ### Por qué Neon en staging (no Postgres local en Docker)
 
@@ -330,7 +330,7 @@ La paridad perfecta entre staging y prod es cara de mantener y no es el objetivo
 | Backups DB | **Neon snapshots automáticos diarios** | Neon snapshots automáticos diarios | **Sin divergencia** |
 | Latencia DB | ~150–200 ms/query (notebook→Neon cloud) | ~20–50 ms (Fly gru → Neon) | Real, pero tolerable para dogfooding 2-3 usuarios |
 | Cold start | No aplica (siempre arriba) | Aplica en beta | Bajo: en staging no medís cold start; está bien |
-| BullMQ workers | Embedded en el mismo proceso | Idem | Sin divergencia |
+| Scheduler web | Cron de la notebook hace POST autenticado a `/api/internal/materialize-reminders` | Scheduler externo cada minuto hace el mismo POST | Sin Redis en este hito |
 | `DATABASE_URL` | Neon branch staging (pooled URL) | Neon branch prod (pooled URL) | Esperado, gestionado via env |
 
 La tabla anterior refleja una mejora significativa respecto al diseño original: antes había cuatro fuentes de divergencia entre staging y prod (versión de Postgres, backups, connection pooling de Neon, imagen del build). Con este diseño quedan dos menores (Redis local vs Upstash, latencia de DB).
@@ -338,6 +338,24 @@ La tabla anterior refleja una mejora significativa respecto al diseño original:
 ---
 
 ## 5. Promoción de staging a prod: estrategia de branches
+
+### Scheduler de recordatorios web (Hito 2)
+
+Mientras los recordatorios se confirman desde la web, no se levanta Redis ni
+BullMQ. La notebook de staging ejecuta cada minuto un cron que hace `POST` a
+`/api/internal/materialize-reminders` con `Authorization: Bearer $CRON_SECRET`.
+`CRON_SECRET` vive únicamente en `/opt/buckets/staging.env`; nunca se agrega al
+repo ni a comandos copiados en documentación. El endpoint materializa de forma
+idempotente en Postgres y responde solo el contador creado. Telegram/BullMQ
+entra después, cuando haga falta entregar mensajes proactivos.
+
+**Producción Fly:** `fly.toml` no programa cron. En cada alta de producción se
+provisiona un scheduler HTTP externo de un minuto contra
+`https://buckets.zaos.com/api/internal/materialize-reminders`, con el header
+`Authorization: Bearer …`. El operador configura `CRON_SECRET` como secreto de
+Fly y como secreto del scheduler; el valor nunca se escribe en el repo, logs ni
+documentación. El scheduler debe alertar ante respuestas no-2xx. Así el deploy
+no se considera completo hasta verificar una respuesta 200 del endpoint.
 
 ### El modelo de dos branches
 

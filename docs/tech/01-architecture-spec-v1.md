@@ -269,6 +269,7 @@ CREATE TYPE movement_type AS ENUM (
   'expense',
   'transfer',
   'exchange',
+  'bucket_exchange',
   'bucket_transfer',
   'credit_expense',   -- gasto pagado con tarjeta de crédito (ver §2.5.1)
   'credit_payment'    -- pago del resumen de la tarjeta (ver §2.5.2)
@@ -328,6 +329,7 @@ Invariantes (validadas en capa de servicio + CHECK constraints donde se pueda):
 - `income`: `account_to_id IS NOT NULL`, `amount_to > 0`, `account_from_id IS NULL`. Si tiene `bucket_id`, `bucket_delta = +amount_to`.
 - `transfer`: ambas cuentas, misma moneda, `amount_from = amount_to`, sin bucket.
 - `exchange`: ambas cuentas, distinta moneda, `amount_from`, `amount_to`, `fx_rate`, sin bucket.
+- `bucket_exchange`: sin cuentas; `bucket_from_id`, `bucket_to_id`, montos y monedas de ambas patas, `fx_rate`; solo para la conversión de sobres emparejados por nombre, asociado al exchange original mediante `parent_movement_id` (el borrado del exchange revierte sus patas de sobres por cascada).
 - `bucket_transfer`: sin cuentas, `bucket_from_id` y `bucket_to_id` no nulos, ambos de **misma moneda** (V1).
 
 #### §2.5.1 Invariantes de `credit_expense`
@@ -768,13 +770,13 @@ Asumo CEO solo, ~20 hs/sem, ritmo realista incluyendo polish y bugs.
 
 **Demo**: el CEO usa la web durante una semana cargando sus gastos a mano. Sin bot todavía.
 
-### Hito 2 — Recurrent rules + reminders + scheduler (semanas 5–6)
-- Schema: recurrent_rules, reminders.
-- UI: CRUD de reglas recurrentes.
-- BullMQ + scheduler de 1 min + materializer + idempotencia.
-- Aún sin Telegram: los reminders se ven en una pestaña de la web ("pendientes de confirmar") y se confirman desde ahí.
+### Hito 2 — Recurrent rules + reminders + scheduler web (semanas 5–6)
+- Schema: `recurrent_rules`, `reminders` (con snapshots inmutables de cuenta, bucket y monto esperado).
+- UI: CRUD de reglas recurrentes y confirmación de recordatorios pendientes en `/recurrentes` (con ajuste opcional de importe real y opción de omitir).
+- Scheduler: endpoint protegido `POST /api/internal/materialize-reminders` accionado por cron externo (usando `CRON_SECRET`) + materializador transaccional con idempotencia garantizada por `UNIQUE(recurrent_rule_id, scheduled_for)`.
+- Alcance web-only: BullMQ y Redis quedan diferidos a Hito 3 al integrarse el delivery proactivo de Telegram.
 
-**Demo**: las reglas generan reminders puntualmente, idempotencia probada (reinicios, doble disparo manual).
+**Demo**: las reglas generan reminders puntualmente vía cron, confirmación con ajuste de monto o skip desde la web, idempotencia probada ante ticks repetidos o concurrentes.
 
 ### Hito 3 — Telegram bot (semanas 7–9)
 - Bot con Telegraf, webhook en `/api/telegram/webhook`.

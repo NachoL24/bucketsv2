@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 
-import { money, add, sub, sum, roundMoney, formatMoney } from "./money";
+import { money, add, sub, sum, roundMoney, formatMoney, fxConvert } from "./money";
 
 describe("money()", () => {
   it("construye un Decimal desde string sin perder precisión", () => {
@@ -38,5 +38,23 @@ describe("formatMoney (display, 2 decimales)", () => {
     expect(formatMoney("1234.5")).toBe("1234.50");
     expect(formatMoney("1.015")).toBe("1.02"); // 2º decimal impar → sube
     expect(formatMoney("1.005")).toBe("1.00"); // 2º decimal par → queda
+  });
+});
+
+describe("fxConvert", () => {
+  it("misma moneda: identidad", () => {
+    expect(fxConvert(money("100"), "ARS", "ARS", money("1300")).toString()).toBe("100");
+  });
+  it("USD→ARS multiplica por arsPerUsd", () => {
+    expect(fxConvert(money("70"), "USD", "ARS", money("1300")).toString()).toBe("91000");
+  });
+  it("ARS→USD divide por arsPerUsd", () => {
+    expect(fxConvert(money("91000"), "ARS", "USD", money("1300")).toString()).toBe("70");
+  });
+  it("par no soportado lanza error", () => {
+    expect(() => fxConvert(money("1"), "USD", "EUR", money("1300"))).toThrow();
+  });
+  it("rate 0 lanza error", () => {
+    expect(() => fxConvert(money("1"), "USD", "ARS", money("0"))).toThrow();
   });
 });

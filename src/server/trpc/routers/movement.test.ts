@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
-import { accountBalanceFor, bucketAvailableFor } from "@/server/services/balances";
+import { accountBalanceFor, bucketAvailableFor } from "@/server/services/bucket-queries";
 import { resetDb } from "@/test/reset-db";
 
 async function authedCaller(userId: string) {
@@ -104,6 +104,71 @@ describe("movement: exchange", () => {
     expect(ex.fxRate?.toString()).toBe("1187.5");
     expect((await accountBalanceFor(db, usd.id)).toString()).toBe("0");
     expect((await accountBalanceFor(db, ars.id)).toString()).toBe("118750");
+  });
+
+  it("convierte las asignaciones de sobres emparejados junto con las cuentas", async () => {
+    const api = await authedCaller(userId);
+    const usd = await api.account.create({ name: "ARQ", type: "wallet", currency: "USD" });
+    const ars = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
+    const usdBucket = await api.bucket.create({ name: "Ahorro", currency: "USD" });
+    const arsBucket = await api.bucket.create({ name: " ahorro ", currency: "ARS" });
+    await api.movement.create({ type: "income", accountToId: usd.id, amountTo: "100" });
+    await api.bucket.fund({ bucketId: usdBucket.id, amount: "100" });
+
+    const exchange = await api.movement.create({
+      type: "exchange",
+      accountFromId: usd.id,
+      accountToId: ars.id,
+      amountFrom: "100",
+      amountTo: "118750",
+      bucketConversions: [{
+        bucketFromId: usdBucket.id,
+        bucketToId: arsBucket.id,
+        amountFrom: "100",
+        amountTo: "118750",
+      }],
+    });
+
+    expect((await bucketAvailableFor(db, usdBucket.id)).toString()).toBe("0");
+    expect((await bucketAvailableFor(db, arsBucket.id)).toString()).toBe("118750");
+    expect(await db.movement.count({ where: { userId, type: "bucket_exchange" } })).toBe(1);
+    const overview = await api.overview.get();
+    expect(overview.toAssign.find((item) => item.currency === "USD")?.amount).toBe("0");
+    expect(overview.toAssign.find((item) => item.currency === "ARS")?.amount).toBe("0");
+    const usdDetail = await api.bucket.detail({ id: usdBucket.id });
+    const arsDetail = await api.bucket.detail({ id: arsBucket.id });
+    expect(usdDetail.history[0]?.available).toBe("0");
+    expect(usdDetail.history[0]?.transferred).toBe("-100");
+    expect(arsDetail.history[0]?.available).toBe("118750");
+    expect(arsDetail.history[0]?.transferred).toBe("118750");
+
+    await api.movement.delete({ id: exchange.id });
+    expect(await db.movement.count({ where: { parentMovementId: exchange.id } })).toBe(0);
+    expect((await bucketAvailableFor(db, usdBucket.id)).toString()).toBe("100");
+    expect((await bucketAvailableFor(db, arsBucket.id)).toString()).toBe("0");
+  });
+
+  it("rechaza convertir más saldo del que tiene el sobre de origen", async () => {
+    const api = await authedCaller(userId);
+    const usd = await api.account.create({ name: "ARQ", type: "wallet", currency: "USD" });
+    const ars = await api.account.create({ name: "Galicia", type: "bank", currency: "ARS" });
+    const usdBucket = await api.bucket.create({ name: "Ahorro", currency: "USD" });
+    const arsBucket = await api.bucket.create({ name: "Ahorro", currency: "ARS" });
+    await api.bucket.fund({ bucketId: usdBucket.id, amount: "10" });
+    await expect(api.movement.create({
+      type: "exchange",
+      accountFromId: usd.id,
+      accountToId: ars.id,
+      amountFrom: "100",
+      amountTo: "118750",
+      bucketConversions: [{
+        bucketFromId: usdBucket.id,
+        bucketToId: arsBucket.id,
+        amountFrom: "11",
+        amountTo: "13062.5",
+      }],
+    })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(await db.movement.count({ where: { userId, type: "exchange" } })).toBe(0);
   });
 
   it("rechaza exchange entre misma moneda", async () => {

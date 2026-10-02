@@ -2,7 +2,8 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { hashPassword } from "@/server/auth/password";
-import { publicProcedure, router } from "../trpc";
+import { positiveMoneyString } from "@/lib/validators";
+import { protectedProcedure, publicProcedure, router } from "../trpc";
 
 export const signupInput = z.object({
   email: z.string().email(),
@@ -35,5 +36,16 @@ export const userRouter = router({
 
       // Nunca devolvemos el hash al cliente.
       return { id: user.id, email: user.email };
+    }),
+
+  // Cotización de referencia (pesos por dólar): valúa estimados y pre-carga forms.
+  setFxRate: protectedProcedure
+    .input(z.object({ rate: positiveMoneyString }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.db.user.update({
+        where: { id: ctx.session.user.id },
+        data: { fxRateUsdArs: input.rate },
+      });
+      return { ok: true };
     }),
 });

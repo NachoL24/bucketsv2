@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { auth } from "@/server/auth";
 import { DashboardNav } from "@/components/dashboard-nav";
 import { Toaster } from "@/components/ui/sonner";
+import { QuickAddMenu } from "@/components/quick-add-menu";
 
 // Guard de rutas autenticadas. Sin sesión -> /login.
 export default async function DashboardLayout({
@@ -11,14 +12,15 @@ export default async function DashboardLayout({
   children: React.ReactNode;
 }) {
   const session = await auth();
-  if (!session) {
-    redirect("/login");
-  }
+  if (!session) redirect("/login");
   return (
-    <div className="flex min-h-full flex-1 flex-col">
+    <div className="ambient-glow min-h-full bg-background">
       <DashboardNav />
-      <main className="mx-auto w-full max-w-3xl flex-1 p-4 sm:p-6">
-        {children}
+      <QuickAddMenu />
+      <main className="app-main min-h-full px-4 pt-6 sm:px-6 md:ml-64 md:px-8 md:py-8 lg:px-10">
+        <div className="mx-auto w-full max-w-7xl">
+          {children}
+        </div>
       </main>
       <Toaster />
     </div>

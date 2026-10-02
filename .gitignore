@@ -25,6 +25,7 @@
 
 # production
 /build
+/dist
 
 # misc
 .DS_Store
@@ -48,3 +49,5 @@ yarn-error.log*
 next-env.d.ts
 
 /src/generated/prisma
+/.worktrees/
+/.atl/

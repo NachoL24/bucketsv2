@@ -1,7 +1,6 @@
 import Decimal from "decimal.js";
-import type { PrismaClient } from "@prisma/client";
 
-import { money, sum } from "@/lib/money";
+import { money, fxConvert, roundMoney } from "@/lib/money";
 
 // Cálculo de balances DERIVADOS de los movimientos (§2.2). No se almacenan.
 // Para V1 (un solo usuario dogfooding) reducimos en TS; si se vuelve caro,
@@ -15,10 +14,18 @@ export interface MovementLeg {
   accountToId: string | null;
   amountFrom: { toString(): string } | string | number | null;
   amountTo: { toString(): string } | string | number | null;
+  currencyTo: string | null;
   bucketId: string | null;
   bucketFromId: string | null;
   bucketToId: string | null;
   bucketDelta: { toString(): string } | string | number | null;
+  /** Cobertura firme pre-fondeada de credit_expense; null en movimientos históricos. */
+  bucketCoveredDelta?: { toString(): string } | string | number | null;
+  reserveDelta: { toString(): string } | string | number | null;
+  reserveCurrency: string | null;
+  fxRate: { toString(): string } | string | number | null;
+  /** Moneda del bucket primario (bucketId). Prisma: `bucket: { select: { currency } }` aplanado por el caller. */
+  bucketCurrency: string | null;
 }
 
 function dec(v: MovementLeg["amountFrom"]): Decimal {
@@ -47,54 +54,79 @@ export function accountBalance(
   return bal;
 }
 
-// Balance de un bucket = delta del bucket primario (income +, expense -) más lo
-// que entra por bucket_transfer (bucketTo) menos lo que sale (bucketFrom).
-// Los tipos de crédito se suman en su slice.
-export function bucketBalance(
-  movements: MovementLeg[],
-  bucketId: string,
-): Decimal {
-  let bal = new Decimal(0);
-  for (const m of movements) {
-    // Los tipos de crédito tocan DOS buckets con signos opuestos y un solo monto;
-    // no se pueden expresar con la única columna bucket_delta, así que se calculan
-    // type-aware desde amountTo/amountFrom.
-    if (m.type === "credit_expense") {
-      if (m.bucketId === bucketId) bal = bal.minus(dec(m.amountTo)); // categoría baja
-      if (m.bucketToId === bucketId) bal = bal.plus(dec(m.amountTo)); // reserve sube
-      continue;
-    }
-    if (m.type === "credit_payment") {
-      if (m.bucketFromId === bucketId) bal = bal.minus(dec(m.amountFrom)); // reserve baja
-      continue;
-    }
-    if (m.bucketId === bucketId) bal = bal.plus(dec(m.bucketDelta));
-    if (m.bucketToId === bucketId) bal = bal.plus(dec(m.bucketDelta));
-    if (m.bucketFromId === bucketId) bal = bal.minus(dec(m.bucketDelta));
-  }
-  return bal;
+// Fila de un período de fondeo. El allocated viene en la moneda de origen
+// (sourceCurrency). El indicative_rate es la cotización a la moneda del sobre
+// (unidades del sobre por unidad de origen). Si source == moneda del sobre,
+// la fila es "firme" y se toma 1:1 sin importar el rate.
+export interface PeriodRow {
+  sourceCurrency: string;
+  allocated: { toString(): string } | string | number;
+  indicativeRate: { toString(): string } | string | number | null;
 }
 
-// Disponible de un sobre = lo asignado (Σ bucket_periods.allocated) + el efecto neto
-// de los movimientos sobre ese bucket (gasto −, transfer ±, crédito). El ingreso ya
-// no aporta a buckets (entra a "Para asignar").
-export function bucketAvailable(
-  movements: MovementLeg[],
-  bucketId: string,
-  allocatedTotal: { toString(): string } | string | number,
-): Decimal {
-  return money(String(allocatedTotal)).plus(bucketBalance(movements, bucketId));
+// "Para asignar" por moneda = saldo real no tarjeta − asignaciones en moneda de
+// origen − efectos de presupuesto ya liquidados en efectivo. Una compra con
+// tarjeta queda excluida: genera deuda/faltante pero jamás consume liquidez libre.
+export function toAssignByCurrency(
+  realByCurrency: Array<{ currency: string; balance: { toString(): string } | string | number }>,
+  sourcedAllocations: Array<{ sourceCurrency: string; allocated: { toString(): string } | string | number }>,
+  settledEffects: Array<{ currency: string; effect: { toString(): string } | string | number }> = [],
+): Array<{ currency: string; amount: string }> {
+  return realByCurrency.map(({ currency, balance }) => {
+    const assigned = sourcedAllocations
+      .filter((a) => a.sourceCurrency === currency)
+      .reduce((acc, a) => acc.plus(money(String(a.allocated))), new Decimal(0));
+    const settled = settledEffects
+      .filter((e) => e.currency === currency)
+      .reduce((acc, e) => acc.plus(money(String(e.effect))), new Decimal(0));
+    return { currency, amount: money(String(balance)).minus(assigned).minus(settled).toString() };
+  });
 }
 
-// "Para asignar" de UNA moneda = plata real (cuentas bank/wallet/cash) menos lo ya
-// repartido en sobres. Derivado; el caller agrupa por moneda.
-export function toAssign(
-  realAccountBalances: Array<{ toString(): string } | string | number>,
-  bucketAvailables: Array<{ toString(): string } | string | number>,
-): Decimal {
-  return sum(realAccountBalances.map(String)).minus(
-    sum(bucketAvailables.map(String)),
-  );
+/**
+ * Reconciliación auditable por moneda. Las asignaciones y los efectos se
+ * conservan en su moneda de origen; no convierte ni compensa entre monedas.
+ *
+ * `reportedToAssign` es el valor publicado por el overview. La diferencia
+ * resultante verifica que no se haya perdido dinero entre el reducer y el DTO.
+ * No hay epsilon: solo se admite el redondeo monetario centralizado.
+ */
+export function reconcileByCurrency(
+  realByCurrency: Array<{ currency: string; balance: { toString(): string } | string | number }>,
+  sourcedAllocations: Array<{ sourceCurrency: string; allocated: { toString(): string } | string | number }>,
+  bucketEffects: Array<{ currency: string; effect: { toString(): string } | string | number }>,
+  reportedToAssign: Array<{ currency: string; amount: { toString(): string } | string | number }>,
+): Array<{
+  currency: string;
+  realBalance: string;
+  allocations: string;
+  effects: string;
+  toAssign: string;
+  unexplainedDifference: string;
+  isReconciled: boolean;
+}> {
+  return realByCurrency.map(({ currency, balance }) => {
+    const allocations = sourcedAllocations
+      .filter((allocation) => allocation.sourceCurrency === currency)
+      .reduce((acc, allocation) => acc.plus(money(String(allocation.allocated))), new Decimal(0));
+    const effects = bucketEffects
+      .filter((effect) => effect.currency === currency)
+      .reduce((acc, effect) => acc.plus(money(String(effect.effect))), new Decimal(0));
+    const realBalance = money(String(balance));
+    const toAssign = realBalance.minus(allocations).minus(effects);
+    const reported = reportedToAssign.find((row) => row.currency === currency);
+    const unexplainedDifference = roundMoney(toAssign.minus(reported ? money(String(reported.amount)) : new Decimal(0)));
+
+    return {
+      currency,
+      realBalance: realBalance.toString(),
+      allocations: allocations.toString(),
+      effects: effects.toString(),
+      toAssign: toAssign.toString(),
+      unexplainedDifference: unexplainedDifference.toString(),
+      isReconciled: unexplainedDifference.isZero(),
+    };
+  });
 }
 
 export const LEG_SELECT = {
@@ -103,51 +135,285 @@ export const LEG_SELECT = {
   accountToId: true,
   amountFrom: true,
   amountTo: true,
+  currencyTo: true,
   bucketId: true,
   bucketFromId: true,
   bucketToId: true,
   bucketDelta: true,
+  bucketCoveredDelta: true,
+  reserveDelta: true,
+  reserveCurrency: true,
+  fxRate: true,
+  bucket: { select: { currency: true } },
 } as const;
 
-export async function accountBalanceFor(
-  db: PrismaClient,
-  accountId: string,
-): Promise<Decimal> {
-  const movements = await db.movement.findMany({
-    where: { OR: [{ accountFromId: accountId }, { accountToId: accountId }] },
-    select: LEG_SELECT,
-  });
-  return accountBalance(movements, accountId);
+/** Aplana el select de Prisma a MovementLeg (bucket.currency → bucketCurrency). */
+export function toLeg(m: {
+  bucket: { currency: string } | null;
+  [k: string]: unknown;
+}): MovementLeg {
+  const { bucket, ...rest } = m;
+  return { ...(rest as Omit<MovementLeg, "bucketCurrency">), bucketCurrency: bucket?.currency ?? null };
 }
 
-export async function bucketBalanceFor(
-  db: PrismaClient,
-  bucketId: string,
-): Promise<Decimal> {
-  const movements = await db.movement.findMany({
-    where: {
-      OR: [{ bucketId }, { bucketFromId: bucketId }, { bucketToId: bucketId }],
-    },
-    select: LEG_SELECT,
-  });
-  return bucketBalance(movements, bucketId);
+/** Efectos de los movimientos sobre un bucket, separados por slice de moneda. */
+export interface BucketSlices {
+  firm: Decimal;
+  reserves: Record<string, Decimal>;
 }
 
-// Disponible real de un bucket consultando la DB: Σ allocated (bucket_periods) +
-// efecto neto de los movimientos. Usado por fund/detail y tests.
-export async function bucketAvailableFor(
-  db: PrismaClient,
+function addReserve(s: BucketSlices, ccy: string, amt: Decimal) {
+  if (amt.isZero()) return;
+  s.reserves[ccy] = (s.reserves[ccy] ?? new Decimal(0)).plus(amt);
+}
+
+/** Suma amt al slice que corresponda: firme si ccy es la del bucket, reserva si no. */
+function addSlice(s: BucketSlices, bucketCurrency: string, ccy: string, amt: Decimal) {
+  if (ccy === bucketCurrency) s.firm = s.firm.plus(amt);
+  else addReserve(s, ccy, amt);
+}
+
+// Efectos por slice. Reglas (spec 2026-07-04 §3-§4):
+// - Marcado (reserveDelta/bucketDelta nuevos): bucketDelta = firme del bucket
+//   primario; reserveDelta = slice reserveCurrency del bucket primario.
+// - credit_expense: el bucket de pago (bucketToId) recibe únicamente los slices
+//   pre-fondeados que entregó la categoría; el descubierto queda como faltante.
+//   Legado (sin marca): amountTo a ambos, como siempre.
+// - credit_payment: firme del bucket de pago baja por amountFrom (sin cambios).
+// - bucket_transfer / expense legado: bucketDelta firme (sin cambios).
+// Precondición: bucketId ≠ bucketToId en credit_expense (la categoría nunca es el bucket de pago; lo garantiza assertNotPaymentBucket).
+export function bucketSliceEffects(
+  movements: MovementLeg[],
   bucketId: string,
-): Promise<Decimal> {
-  const [periods, movements] = await Promise.all([
-    db.bucketPeriod.findMany({ where: { bucketId }, select: { allocated: true } }),
-    db.movement.findMany({
-      where: {
-        OR: [{ bucketId }, { bucketFromId: bucketId }, { bucketToId: bucketId }],
-      },
-      select: LEG_SELECT,
-    }),
+  bucketCurrency: string,
+): BucketSlices {
+  const s: BucketSlices = { firm: new Decimal(0), reserves: {} };
+  for (const m of movements) {
+    if (m.type === "credit_expense") {
+      const marked = m.reserveDelta != null || m.bucketDelta != null;
+
+      if (m.bucketId === bucketId) {
+        if (marked) {
+          s.firm = s.firm.plus(dec(m.bucketDelta));
+          if (m.reserveCurrency) addReserve(s, m.reserveCurrency, dec(m.reserveDelta));
+        } else {
+          s.firm = s.firm.minus(dec(m.amountTo)); // legado
+        }
+      }
+      if (m.bucketToId === bucketId) {
+        if (marked) {
+          const cardCcy = m.currencyTo ?? bucketCurrency;
+          const catCcy = m.bucketCurrency ?? cardCcy;
+          const firmGiven = m.bucketCoveredDelta == null
+            ? dec(m.bucketDelta).abs() // legado: toda la parte firme era cobertura
+            : dec(m.bucketCoveredDelta).abs();
+          const resGiven = dec(m.reserveDelta).abs();
+          // Regla de oro: llegan los mismos slices que entregó la categoría.
+          addSlice(s, bucketCurrency, catCcy, firmGiven);
+          if (m.reserveCurrency) addSlice(s, bucketCurrency, m.reserveCurrency, resGiven);
+          // La parte no cubierta permanece como descubierto en la categoría: jamás
+          // se transforma en cobertura ficticia del pago de tarjeta.
+        } else {
+          s.firm = s.firm.plus(dec(m.amountTo)); // legado
+        }
+      }
+      continue;
+    }
+
+    if (m.type === "credit_payment") {
+      if (m.bucketFromId === bucketId) s.firm = s.firm.minus(dec(m.amountFrom));
+      continue;
+    }
+
+    if (m.type === "bucket_exchange") {
+      if (m.bucketFromId === bucketId) s.firm = s.firm.minus(dec(m.amountFrom));
+      if (m.bucketToId === bucketId) s.firm = s.firm.plus(dec(m.amountTo));
+      continue;
+    }
+
+    // expense / exchange marcado / bucket_transfer / futuro: patas genéricas.
+    if (m.bucketId === bucketId) {
+      s.firm = s.firm.plus(dec(m.bucketDelta));
+      if (m.reserveCurrency) addReserve(s, m.reserveCurrency, dec(m.reserveDelta));
+    }
+    if (m.bucketToId === bucketId) s.firm = s.firm.plus(dec(m.bucketDelta));
+    if (m.bucketFromId === bucketId) s.firm = s.firm.minus(dec(m.bucketDelta));
+  }
+  return s;
+}
+
+/**
+ * Combina los efectos de movimientos con las filas de fondeo para obtener firm/reserves.
+ * Puro (sin queries). Usado por bucketSlicesFor y bucket.detail.
+ */
+export function combineSlices(
+  bucketCurrency: string,
+  periodRows: Array<{ sourceCurrency: string; allocated: { toString(): string } | string | number }>,
+  effects: BucketSlices,
+): { firm: Decimal; reserves: Record<string, Decimal> } {
+  let firm = effects.firm;
+  const reserves = { ...effects.reserves };
+  for (const p of periodRows) {
+    const amt = money(String(p.allocated));
+    if (p.sourceCurrency === bucketCurrency) firm = firm.plus(amt);
+    else reserves[p.sourceCurrency] = (reserves[p.sourceCurrency] ?? new Decimal(0)).plus(amt);
+  }
+  return { firm, reserves };
+}
+
+// Disponible del sobre = firme (filas firmes + efecto firme) + cada slice de
+// reserva (filas de esa moneda + efectos marcados) valuado a la cotización de
+// REFERENCIA del usuario. Fallback sin referencia: promedio ponderado de los
+// indicativeRate de las filas de esa moneda (comportamiento Fase 1). Cuando
+// allocated=0 el avgRate es 0 y el slice se valúa en 0 — este caso es inalcanzable
+// en el flujo normal porque el fondeo siempre crea un bucketPeriod antes de generar
+// efectos de reserva. La referencia siempre es ARS por USD → fxConvert.
+/**
+ * @precondition `fxRateUsdArs`, si no es null, debe ser > 0 (garantizado por el
+ * CHECK `fx_rate_usd_ars_positive` en DB). `fxConvert` lanza si recibe 0.
+ */
+export function bucketAvailableFromSlices(
+  bucketCurrency: string,
+  rows: PeriodRow[],
+  effects: BucketSlices,
+  fxRateUsdArs: string | null,
+): Decimal {
+  let total = effects.firm;
+  const reserveCcys = new Set<string>([
+    ...rows.filter((r) => r.sourceCurrency !== bucketCurrency).map((r) => r.sourceCurrency),
+    ...Object.keys(effects.reserves),
   ]);
-  const allocatedTotal = sum(periods.map((p) => p.allocated.toString()));
-  return allocatedTotal.plus(bucketBalance(movements, bucketId));
+  for (const r of rows) {
+    if (r.sourceCurrency === bucketCurrency) total = total.plus(money(String(r.allocated)));
+  }
+  for (const ccy of reserveCcys) {
+    const ccyRows = rows.filter((r) => r.sourceCurrency === ccy);
+    const allocated = ccyRows.reduce((a, r) => a.plus(money(String(r.allocated))), new Decimal(0));
+    const slice = allocated.plus(effects.reserves[ccy] ?? new Decimal(0));
+    let value: Decimal;
+    if (fxRateUsdArs != null) {
+      value = fxConvert(slice, ccy, bucketCurrency, money(fxRateUsdArs));
+    } else {
+      const weighted = ccyRows.reduce(
+        (a, r) =>
+          a.plus(
+            money(String(r.allocated)).times(
+              r.indicativeRate == null ? new Decimal(0) : money(String(r.indicativeRate)),
+            ),
+          ),
+        new Decimal(0),
+      );
+      const avgRate = allocated.isZero() ? new Decimal(0) : weighted.div(allocated);
+      value = slice.times(avgRate); // rate por fila ya es "moneda del sobre por unidad de origen"
+    }
+    total = total.plus(value);
+  }
+  return total;
+}
+
+// Efecto neto de los movimientos sobre TODOS los sobres, agrupado por la moneda
+// del SLICE (firme → moneda del sobre; reserva → reserveCurrency). Alimenta
+// la reconciliación auditable por separado sin alterar "Para asignar".
+export function bucketEffectsByCurrency(
+  movements: MovementLeg[],
+  buckets: Array<{ id: string; currency: string }>,
+  sliceCache?: Map<string, BucketSlices>,
+): Record<string, Decimal> {
+  const out: Record<string, Decimal> = {};
+  const add = (ccy: string, amt: Decimal) => {
+    out[ccy] = (out[ccy] ?? new Decimal(0)).plus(amt);
+  };
+  for (const b of buckets) {
+    const fx = sliceCache?.get(b.id) ?? bucketSliceEffects(movements, b.id, b.currency);
+    add(b.currency, fx.firm);
+    for (const [ccy, amt] of Object.entries(fx.reserves)) add(ccy, amt);
+  }
+  return out;
+}
+
+export interface AccountForNetWorth {
+  type: string;
+  currency: string;
+  balance: { toString(): string } | string | number;
+}
+
+export interface NetWorthCurrencyRow {
+  currency: string;
+  amount: string;
+}
+
+export interface NetWorthResult {
+  assetsByCurrency: NetWorthCurrencyRow[];
+  cardDebtByCurrency: NetWorthCurrencyRow[];
+  netWorthByCurrency: NetWorthCurrencyRow[];
+  netWorthArs: string | null;
+  netWorthUsd: string | null;
+}
+
+const SUPPORTED_CURRENCIES = ["ARS", "USD"] as const;
+
+/**
+ * Calcula el patrimonio neto segregado por moneda (activos no tarjeta y deuda de tarjetas)
+ * y los equivalentes totales convertidos a ARS y USD con la cotización de referencia.
+ */
+export function calculateNetWorth(
+  accounts: AccountForNetWorth[],
+  fxRateUsdArs: { toString(): string } | string | number | null | undefined,
+): NetWorthResult {
+  const assetsByCurrency: NetWorthCurrencyRow[] = [];
+  const cardDebtByCurrency: NetWorthCurrencyRow[] = [];
+  const netWorthByCurrency: NetWorthCurrencyRow[] = [];
+
+  const netByCcy: Record<string, Decimal> = {};
+
+  for (const ccy of SUPPORTED_CURRENCIES) {
+    const assets = accounts
+      .filter((a) => a.type !== "credit_card" && a.currency === ccy)
+      .reduce((acc, a) => acc.plus(money(String(a.balance))), new Decimal(0));
+
+    const cardDebt = accounts
+      .filter((a) => a.type === "credit_card" && a.currency === ccy)
+      .reduce((acc, a) => acc.plus(money(String(a.balance))), new Decimal(0));
+
+    const net = assets.minus(cardDebt);
+    netByCcy[ccy] = net;
+
+    assetsByCurrency.push({
+      currency: ccy,
+      amount: roundMoney(assets).toString(),
+    });
+    cardDebtByCurrency.push({
+      currency: ccy,
+      amount: roundMoney(cardDebt).toString(),
+    });
+    netWorthByCurrency.push({
+      currency: ccy,
+      amount: roundMoney(net).toString(),
+    });
+  }
+
+  let netWorthArs: string | null = null;
+  let netWorthUsd: string | null = null;
+
+  if (fxRateUsdArs !== null && fxRateUsdArs !== undefined && String(fxRateUsdArs).trim() !== "") {
+    const rate = money(String(fxRateUsdArs));
+    if (!rate.isZero()) {
+      const arsNet = netByCcy.ARS ?? new Decimal(0);
+      const usdNet = netByCcy.USD ?? new Decimal(0);
+
+      const totalArs = arsNet.plus(fxConvert(usdNet, "USD", "ARS", rate));
+      const totalUsd = usdNet.plus(fxConvert(arsNet, "ARS", "USD", rate));
+
+      netWorthArs = roundMoney(totalArs).toString();
+      netWorthUsd = roundMoney(totalUsd).toString();
+    }
+  }
+
+  return {
+    assetsByCurrency,
+    cardDebtByCurrency,
+    netWorthByCurrency,
+    netWorthArs,
+    netWorthUsd,
+  };
 }

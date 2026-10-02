@@ -29,3 +29,15 @@ export const BUCKET_TYPE_LABELS: Record<string, string> = {
   goal: "Objetivo",
   reserve: "Reserva",
 };
+
+export const MOVEMENT_TYPE_LABELS: Record<string, string> = {
+  income: "Ingreso",
+  expense: "Gasto",
+  transfer: "Transferencia",
+  exchange: "Cambio",
+  bucket_exchange: "Conversión de sobre",
+  bucket_transfer: "Transferencia de sobre",
+  credit_expense: "Gasto con tarjeta",
+  credit_payment: "Pago de tarjeta",
+  adjustment: "Ajuste",
+};

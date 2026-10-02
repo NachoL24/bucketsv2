@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { positiveMoneyString } from "@/lib/validators";
@@ -6,6 +7,7 @@ import { protectedProcedure, router } from "../trpc";
 
 const occurredAt = z.string().datetime().optional();
 const description = z.string().optional();
+const clientMutationId = z.string().uuid().optional();
 
 // Input discriminado por tipo. Los 5 tipos simples de Hito 1; credit_expense /
 // credit_payment entran en el slice de tarjeta.
@@ -16,14 +18,29 @@ const createInput = z.discriminatedUnion("type", [
     amountTo: positiveMoneyString,
     occurredAt,
     description,
+    clientMutationId,
   }),
   z.object({
     type: z.literal("expense"),
     accountFromId: z.string().uuid(),
     amountFrom: positiveMoneyString,
     bucketId: z.string().uuid().optional(),
+    bucketAmount: positiveMoneyString.optional(),
+    rate: positiveMoneyString.optional(),
+    sharedWith: z.string().trim().min(1).optional(),
     occurredAt,
     description,
+    clientMutationId,
+  }),
+  z.object({
+    type: z.literal("contact_expense"),
+    contactId: z.string().uuid(),
+    bucketId: z.string().uuid(),
+    amount: positiveMoneyString,
+    bucketAmount: positiveMoneyString,
+    occurredAt,
+    description,
+    clientMutationId,
   }),
   z.object({
     type: z.literal("transfer"),
@@ -32,6 +49,7 @@ const createInput = z.discriminatedUnion("type", [
     amount: positiveMoneyString,
     occurredAt,
     description,
+    clientMutationId,
   }),
   z.object({
     type: z.literal("exchange"),
@@ -39,8 +57,15 @@ const createInput = z.discriminatedUnion("type", [
     accountToId: z.string().uuid(),
     amountFrom: positiveMoneyString,
     amountTo: positiveMoneyString,
+    bucketConversions: z.array(z.object({
+      bucketFromId: z.string().uuid(),
+      bucketToId: z.string().uuid(),
+      amountFrom: positiveMoneyString,
+      amountTo: positiveMoneyString,
+    })).max(50).optional(),
     occurredAt,
     description,
+    clientMutationId,
   }),
   z.object({
     type: z.literal("bucket_transfer"),
@@ -49,14 +74,19 @@ const createInput = z.discriminatedUnion("type", [
     amount: positiveMoneyString,
     occurredAt,
     description,
+    clientMutationId,
   }),
   z.object({
     type: z.literal("credit_expense"),
     accountToId: z.string().uuid(), // la tarjeta
     bucketId: z.string().uuid(), // categoría
     amountTo: positiveMoneyString,
+    bucketAmount: positiveMoneyString.optional(),
+    rate: positiveMoneyString.optional(),
+    sharedWith: z.string().trim().min(1).optional(),
     occurredAt,
     description,
+    clientMutationId,
   }),
   z.object({
     type: z.literal("credit_payment"),
@@ -65,6 +95,7 @@ const createInput = z.discriminatedUnion("type", [
     amount: positiveMoneyString,
     occurredAt,
     description,
+    clientMutationId,
   }),
 ]);
 
@@ -92,6 +123,21 @@ export const movementRouter = router({
       amountTo: m.amountTo?.toString() ?? null,
       currencyFrom: m.currencyFrom,
       currencyTo: m.currencyTo,
+      sharedWith: m.sharedWith,
+      aRecuperar: m.aRecuperar?.toString() ?? null,
     }));
   }),
+
+  delete: protectedProcedure
+    .input(z.object({ id: z.string().uuid() }))
+    .mutation(async ({ ctx, input }) => {
+      // Borrar revierte los balances solo (son derivados). Scopeado por usuario.
+      const res = await ctx.db.movement.deleteMany({
+        where: { id: input.id, userId: ctx.session.user.id },
+      });
+      if (res.count === 0) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Movimiento no encontrado." });
+      }
+      return { id: input.id };
+    }),
 });

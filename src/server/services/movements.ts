@@ -1,9 +1,15 @@
 import { TRPCError } from "@trpc/server";
 import Decimal from "decimal.js";
-import type { PrismaClient } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import type { PrismaClient, Currency, Movement } from "@prisma/client";
 
-import { money } from "@/lib/money";
-import { bucketBalanceFor } from "./balances";
+type DbClient = PrismaClient | Prisma.TransactionClient;
+
+import { money, roundMoney } from "@/lib/money";
+import { normalizeContactName } from "./contact-ledger";
+import { bucketSlicesFor } from "./bucket-queries";
+import { planSliceConsumption, RateRequiredError } from "./slices";
+import type { ConsumptionPlan } from "./slices";
 
 // Lógica de creación de movimientos con validación de invariantes (§2.5).
 // Los 5 tipos simples son un INSERT único cada uno: como los balances son
@@ -16,14 +22,34 @@ export type CreateMovementInput =
       amountTo: string;
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
     }
   | {
       type: "expense";
       accountFromId: string;
       amountFrom: string;
       bucketId?: string;
+      /** Mi parte (split), en la moneda del gasto. Default: el total. */
+      bucketAmount?: string;
+      /** Cotización ARS por USD si el gasto cruza moneda y la reserva no alcanza. */
+      rate?: string;
+      /** Etiqueta libre para un gasto compartido. */
+      sharedWith?: string;
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
+    }
+  | {
+      // El contacto pagó el total. No hay cuenta real del usuario involucrada:
+      // el movimiento sólo audita el consumo de mi parte del bucket y la deuda.
+      type: "contact_expense";
+      contactId: string;
+      bucketId: string;
+      amount: string;
+      bucketAmount: string;
+      occurredAt?: string;
+      description?: string;
+      clientMutationId?: string;
     }
   | {
       type: "transfer";
@@ -32,6 +58,7 @@ export type CreateMovementInput =
       amount: string;
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
     }
   | {
       type: "exchange";
@@ -39,8 +66,15 @@ export type CreateMovementInput =
       accountToId: string;
       amountFrom: string;
       amountTo: string;
+      bucketConversions?: Array<{
+        bucketFromId: string;
+        bucketToId: string;
+        amountFrom: string;
+        amountTo: string;
+      }>;
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
     }
   | {
       type: "bucket_transfer";
@@ -49,14 +83,22 @@ export type CreateMovementInput =
       amount: string;
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
     }
   | {
       type: "credit_expense";
       accountToId: string; // la tarjeta de crédito
       bucketId: string; // categoría del gasto (monthly|goal)
       amountTo: string;
+      /** Mi parte (split), en la moneda de la tarjeta. Default: el total. */
+      bucketAmount?: string;
+      /** Cotización ARS por USD (flujo cross-moneda o fallback si no hay en el user). */
+      rate?: string;
+      /** Etiqueta libre para un gasto compartido. */
+      sharedWith?: string;
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
     }
   | {
       type: "credit_payment";
@@ -65,13 +107,58 @@ export type CreateMovementInput =
       amount: string;
       occurredAt?: string;
       description?: string;
+      clientMutationId?: string;
+    }
+  | {
+      type: "adjustment";
+      accountId: string;
+      delta: string; // firmado: + sube el saldo, − lo baja
+      occurredAt?: string;
+      description?: string;
+      clientMutationId?: string;
     };
+
+async function recordSharedExpenseContactEntry(
+  db: DbClient,
+  userId: string,
+  input: { name: string; currency: Currency; amount: string; description?: string; sourceMovementId: string },
+) {
+  const name = input.name.trim().replace(/\s+/g, " ");
+  const contact = await db.contact.upsert({
+    where: { userId_normalizedName: { userId, normalizedName: normalizeContactName(name) } },
+    create: { userId, name, normalizedName: normalizeContactName(name) },
+    update: {},
+  });
+  await db.contactLedgerEntry.create({
+    data: {
+      userId,
+      contactId: contact.id,
+      currency: input.currency,
+      amount: input.amount,
+      description: input.description,
+      sourceMovementId: input.sourceMovementId,
+    },
+  });
+}
 
 function badRequest(message: string): never {
   throw new TRPCError({ code: "BAD_REQUEST", message });
 }
 
-async function loadAccount(db: PrismaClient, userId: string, id: string) {
+function planToSliceFields(
+  plan: ConsumptionPlan,
+  fxFallback: string | null = null,
+): Pick<Prisma.MovementUncheckedCreateInput, "bucketDelta" | "bucketCoveredDelta" | "reserveDelta" | "reserveCurrency" | "fxRate"> {
+  return {
+    bucketDelta: money(plan.firmPart).isZero() ? null : money(plan.firmPart).neg().toString(),
+    bucketCoveredDelta: money(plan.coveredFirmPart).isZero() ? "0" : money(plan.coveredFirmPart).neg().toString(),
+    reserveDelta: money(plan.reservePart).isZero() ? null : money(plan.reservePart).neg().toString(),
+    reserveCurrency: money(plan.reservePart).isZero() ? null : (plan.reserveCurrency as Currency | null),
+    fxRate: plan.fxArsPerUsd ?? fxFallback,
+  };
+}
+
+async function loadAccount(db: DbClient, userId: string, id: string) {
   const acc = await db.account.findFirst({
     where: { id, userId, archivedAt: null },
   });
@@ -81,7 +168,7 @@ async function loadAccount(db: PrismaClient, userId: string, id: string) {
   return acc;
 }
 
-async function loadBucket(db: PrismaClient, userId: string, id: string) {
+async function loadBucket(db: DbClient, userId: string, id: string) {
   const buc = await db.bucket.findFirst({
     where: { id, userId, archivedAt: null },
   });
@@ -95,7 +182,7 @@ async function loadBucket(db: PrismaClient, userId: string, id: string) {
 // credit_payment. Un movimiento manual (income/expense/bucket_transfer) sobre él
 // rompería el invariante reserve ≈ deuda (R6-C).
 async function assertNotPaymentBucket(
-  db: PrismaClient,
+  db: DbClient,
   userId: string,
   bucketId: string,
 ) {
@@ -109,13 +196,67 @@ async function assertNotPaymentBucket(
   }
 }
 
+// Arma el `data` de un movimiento de ajuste de saldo. ÚNICA fuente de verdad del
+// mapeo signo→pata: delta>0 entra por accountTo (+), delta<0 sale por accountFrom (−),
+// monto siempre positivo.
+//
+// Exportada a propósito: la usan DOS callers — el `case "adjustment"` de
+// createMovement (reconciliación) y la tx de fondeo inicial en account.create.
+// PRECONDICIONES que el caller DEBE garantizar (este helper NO valida):
+//   - `deltaSigned` ≠ 0 (un delta 0 caería en la pata negativa, que sería incorrecto).
+//   - `account` es una cuenta real (no credit_card): ajustar deuda rompería R6-C.
+// createMovement chequea ambas; account.create las cumple por construcción
+// (initialBalance > 0 y el input solo admite bank/wallet/cash).
+export function adjustmentMovementData(
+  account: { id: string; userId: string; currency: Currency },
+  deltaSigned: string,
+  occurredAt: Date,
+  description?: string,
+): Prisma.MovementUncheckedCreateInput {
+  const delta = money(deltaSigned);
+  const amount = delta.abs().toString();
+  const leg = delta.gt(0)
+    ? { accountToId: account.id, amountTo: amount, currencyTo: account.currency }
+    : { accountFromId: account.id, amountFrom: amount, currencyFrom: account.currency };
+  return {
+    userId: account.userId,
+    type: "adjustment",
+    occurredAt,
+    description,
+    ...leg,
+  };
+}
+
 export async function createMovement(
-  db: PrismaClient,
+  db: DbClient,
   userId: string,
   input: CreateMovementInput,
-) {
+  metadata?: { source: string; recurrentRuleId: string; reminderId: string },
+): Promise<Movement> {
+  if (
+    (input.type === "contact_expense" ||
+      (input.type === "exchange" && (input.bucketConversions?.length ?? 0) > 0)) &&
+    typeof (db as PrismaClient).$transaction === "function"
+  ) {
+    // These operations write multiple audit rows and must commit or roll back atomically.
+    return (db as PrismaClient).$transaction((tx) => createMovement(tx, userId, input, metadata));
+  }
+
+  if (input.clientMutationId) {
+    const existing = await db.movement.findFirst({
+      where: { userId, clientMutationId: input.clientMutationId },
+    });
+    if (existing) return existing;
+  }
+
   const occurredAt = input.occurredAt ? new Date(input.occurredAt) : new Date();
-  const base = { userId, occurredAt, description: input.description };
+  const base = {
+    userId,
+    occurredAt,
+    description: input.description,
+    clientMutationId: input.clientMutationId,
+    ...metadata,
+  };
 
   switch (input.type) {
     case "income": {
@@ -134,28 +275,127 @@ export async function createMovement(
 
     case "expense": {
       const acc = await loadAccount(db, userId, input.accountFromId);
-      let bucketId: string | undefined;
-      let bucketDelta: string | undefined;
+      const total = money(input.amountFrom);
+      if (input.sharedWith !== undefined && !input.bucketId) {
+        badRequest("Un gasto compartido necesita un bucket para registrar tu parte.");
+      }
+      if (input.sharedWith !== undefined && input.bucketAmount === undefined) {
+        badRequest("Un gasto compartido necesita indicar tu parte.");
+      }
+      let bucketFields: Partial<Prisma.MovementUncheckedCreateInput> = {};
+      let sharedFields: Partial<Prisma.MovementUncheckedCreateInput> = {};
       if (input.bucketId) {
         const bucket = await loadBucket(db, userId, input.bucketId);
-        if (bucket.currency !== acc.currency) {
-          badRequest("El bucket y la cuenta deben ser de la misma moneda.");
-        }
         await assertNotPaymentBucket(db, userId, bucket.id);
-        bucketId = bucket.id;
-        bucketDelta = money(input.amountFrom).neg().toString(); // -
+        const myShare = money(input.bucketAmount ?? input.amountFrom);
+        if (myShare.gt(total)) {
+          badRequest("Mi parte no puede superar el total del gasto.");
+        }
+        if (input.sharedWith !== undefined && myShare.gte(total)) {
+          badRequest("Un gasto compartido debe tener un importe a recuperar mayor a cero.");
+        }
+        // Cotización: la del input (gasto cross) o la de referencia del usuario (flujo directo).
+        // Solo carga el user si input.rate no vino (lazy load, igual que credit_expense).
+        const arsPerUsd =
+          input.rate ??
+          (await db.user.findUnique({ where: { id: userId }, select: { fxRateUsdArs: true } }))?.fxRateUsdArs?.toString() ??
+          null;
+        const slices = await bucketSlicesFor(db, bucket.id);
+        let plan;
+        try {
+          plan = planSliceConsumption({
+            bucketCurrency: bucket.currency,
+            spendCurrency: acc.currency,
+            amount: myShare.toString(),
+            slices,
+            arsPerUsd,
+            allowForeignReserveForSameCurrency: false,
+          });
+        } catch (e) {
+          if (e instanceof RateRequiredError) {
+            badRequest("Gasto en otra moneda: necesita una cotización (pesos por dólar).");
+          }
+          throw e;
+        }
+        bucketFields = {
+          bucketId: bucket.id,
+          ...planToSliceFields(plan),
+        };
+        if (input.sharedWith !== undefined) {
+          const toRecover = total.minus(myShare).toString();
+          sharedFields = {
+            sharedWith: input.sharedWith.trim(),
+            aRecuperar: toRecover,
+            recoveries: {
+              create: {
+                userId,
+                amount: toRecover,
+                currency: acc.currency,
+                status: "open",
+              },
+            },
+          };
+        }
       }
-      return db.movement.create({
+      const movement = await db.movement.create({
         data: {
           ...base,
           type: "expense",
           accountFromId: acc.id,
           amountFrom: input.amountFrom,
           currencyFrom: acc.currency,
-          bucketId,
-          bucketDelta,
+          ...bucketFields,
+          ...sharedFields,
         },
       });
+      if (input.sharedWith !== undefined) {
+        await recordSharedExpenseContactEntry(db, userId, {
+          name: input.sharedWith,
+          currency: acc.currency,
+          amount: total.minus(money(input.bucketAmount!)).toString(),
+          description: input.description,
+          sourceMovementId: movement.id,
+        });
+      }
+      return movement;
+    }
+
+    case "contact_expense": {
+      const contact = await db.contact.findFirst({ where: { id: input.contactId, userId, archivedAt: null } });
+      if (!contact) throw new TRPCError({ code: "NOT_FOUND", message: "Contacto no encontrado." });
+      const bucket = await loadBucket(db, userId, input.bucketId);
+      await assertNotPaymentBucket(db, userId, bucket.id);
+      const total = money(input.amount);
+      const myShare = money(input.bucketAmount);
+      if (myShare.gt(total)) badRequest("Mi parte no puede superar el total del gasto.");
+
+      const plan = planSliceConsumption({
+        bucketCurrency: bucket.currency,
+        spendCurrency: bucket.currency,
+        amount: myShare.toString(),
+        slices: await bucketSlicesFor(db, bucket.id),
+        arsPerUsd: null,
+        allowForeignReserveForSameCurrency: false,
+      });
+      const movement = await db.movement.create({
+        data: {
+          ...base,
+          type: "contact_expense",
+          bucketId: bucket.id,
+          ...planToSliceFields(plan),
+        },
+      });
+      await db.contactLedgerEntry.create({
+        data: {
+          userId,
+          contactId: contact.id,
+          currency: bucket.currency,
+          amount: myShare.neg().toString(),
+          description: input.description,
+          sourceMovementId: movement.id,
+        },
+      });
+      return movement;
     }
 
     case "transfer": {
@@ -194,19 +434,104 @@ export async function createMovement(
         .div(money(input.amountFrom))
         .toDecimalPlaces(8, Decimal.ROUND_HALF_EVEN)
         .toString();
-      return db.movement.create({
-        data: {
-          ...base,
-          type: "exchange",
-          accountFromId: from.id,
-          accountToId: to.id,
-          amountFrom: input.amountFrom,
-          amountTo: input.amountTo,
-          currencyFrom: from.currency,
-          currencyTo: to.currency,
-          fxRate,
-        },
-      });
+      const conversions = input.bucketConversions ?? [];
+      const seenFrom = new Set<string>();
+      const seenTo = new Set<string>();
+      let totalFrom = money("0");
+      let totalTo = money("0");
+      const verifiedConversions: Array<{
+        bucketFromId: string;
+        bucketToId: string;
+        amountFrom: string;
+        amountTo: string;
+      }> = [];
+      for (const conversion of conversions) {
+        if (conversion.bucketFromId === conversion.bucketToId ||
+            seenFrom.has(conversion.bucketFromId) || seenTo.has(conversion.bucketToId)) {
+          badRequest("Cada sobre puede participar una sola vez en el cambio.");
+        }
+        seenFrom.add(conversion.bucketFromId);
+        seenTo.add(conversion.bucketToId);
+        const bucketFrom = await loadBucket(db, userId, conversion.bucketFromId);
+        const bucketTo = await loadBucket(db, userId, conversion.bucketToId);
+        if (bucketFrom.currency !== from.currency || bucketTo.currency !== to.currency) {
+          badRequest("Los sobres deben coincidir con las monedas de origen y destino.");
+        }
+        if (bucketFrom.name.trim().normalize("NFKC").toLocaleLowerCase("es-AR") !==
+            bucketTo.name.trim().normalize("NFKC").toLocaleLowerCase("es-AR")) {
+          badRequest("Solo se pueden convertir sobres con el mismo nombre.");
+        }
+        await assertNotPaymentBucket(db, userId, bucketFrom.id);
+        await assertNotPaymentBucket(db, userId, bucketTo.id);
+        const slices = await bucketSlicesFor(db, bucketFrom.id);
+        const amountFrom = money(conversion.amountFrom);
+        const amountTo = money(conversion.amountTo);
+        if (amountFrom.gt(slices.firm)) {
+          badRequest(`El sobre ${bucketFrom.name} no tiene saldo firme suficiente para convertir.`);
+        }
+        if (!amountTo.eq(roundMoney(amountFrom.times(input.amountTo).div(input.amountFrom)))) {
+          badRequest(`El monto convertido del sobre ${bucketFrom.name} no coincide con la cotización.`);
+        }
+        totalFrom = totalFrom.plus(amountFrom);
+        totalTo = totalTo.plus(amountTo);
+        verifiedConversions.push({ bucketFromId: bucketFrom.id, bucketToId: bucketTo.id,
+          amountFrom: amountFrom.toString(), amountTo: amountTo.toString() });
+      }
+      if (totalFrom.gt(money(input.amountFrom)) || totalTo.gt(money(input.amountTo))) {
+        badRequest("La asignación a sobres no puede superar los montos del cambio.");
+      }
+      if (verifiedConversions.length === 0) {
+        return db.movement.create({
+          data: {
+            ...base,
+            type: "exchange",
+            accountFromId: from.id,
+            accountToId: to.id,
+            amountFrom: input.amountFrom,
+            amountTo: input.amountTo,
+            currencyFrom: from.currency,
+            currencyTo: to.currency,
+            fxRate,
+          },
+        });
+      }
+      const writeExchangeAndConversions = async (tx: DbClient) => {
+        const exchange = await tx.movement.create({
+          data: {
+            ...base,
+            type: "exchange",
+            accountFromId: from.id,
+            accountToId: to.id,
+            amountFrom: input.amountFrom,
+            amountTo: input.amountTo,
+            currencyFrom: from.currency,
+            currencyTo: to.currency,
+            fxRate,
+          },
+        });
+        for (const conversion of verifiedConversions) {
+          await tx.movement.create({
+            data: {
+              ...base,
+              parentMovementId: exchange.id,
+              clientMutationId: undefined,
+              type: "bucket_exchange",
+              bucketFromId: conversion.bucketFromId,
+              bucketToId: conversion.bucketToId,
+              amountFrom: conversion.amountFrom,
+              amountTo: conversion.amountTo,
+              currencyFrom: from.currency,
+              currencyTo: to.currency,
+              fxRate,
+            },
+          });
+        }
+        return exchange;
+      };
+      if (typeof (db as PrismaClient).$transaction === "function") {
+        return (db as PrismaClient).$transaction((tx) => writeExchangeAndConversions(tx));
+      }
+      return writeExchangeAndConversions(db);
     }
 
     case "bucket_transfer": {
@@ -232,8 +557,9 @@ export async function createMovement(
     }
 
     case "credit_expense": {
-      // Gasto con tarjeta: UN insert con tres patas (deuda +, categoría -, reserve +).
-      // El reserve (bucketToId) NO lo elige el usuario: es el de la tarjeta.
+      // Gasto con tarjeta: deuda +total (moneda tarjeta); la categoría entrega
+      // slices por MI PARTE (regla de consumo) y el bucket de pago recibe esos
+      // mismos slices + la diferencia del split como firme (regla de oro, spec §3).
       const card = await loadAccount(db, userId, input.accountToId);
       if (card.type !== "credit_card") {
         badRequest("La cuenta destino debe ser una tarjeta de crédito.");
@@ -242,12 +568,44 @@ export async function createMovement(
         badRequest("La tarjeta no tiene bucket de pago vinculado.");
       }
       const category = await loadBucket(db, userId, input.bucketId);
-      // La categoría no puede ser el bucket de pago de una tarjeta (lo mueve el flujo de crédito).
       await assertNotPaymentBucket(db, userId, category.id);
-      if (category.currency !== card.currency) {
-        badRequest("La categoría y la tarjeta deben ser de la misma moneda.");
+
+      const myShare = money(input.bucketAmount ?? input.amountTo);
+      if (input.sharedWith !== undefined && input.bucketAmount === undefined) {
+        badRequest("Un gasto compartido necesita indicar tu parte.");
       }
-      return db.movement.create({
+      if (myShare.gt(money(input.amountTo))) {
+        badRequest("Mi parte no puede superar el total del gasto.");
+      }
+      if (input.sharedWith !== undefined && myShare.gte(money(input.amountTo))) {
+        badRequest("Un gasto compartido debe tener un importe a recuperar mayor a cero.");
+      }
+
+      // Cotización: la del input (gasto cross) o la de referencia del usuario (flujo 2).
+      // Solo carga el user si input.rate no vino (lazy load).
+      const arsPerUsd =
+        input.rate ??
+        (await db.user.findUnique({ where: { id: userId }, select: { fxRateUsdArs: true } }))?.fxRateUsdArs?.toString() ??
+        null;
+
+      const slices = await bucketSlicesFor(db, category.id);
+      let plan;
+      try {
+        plan = planSliceConsumption({
+          bucketCurrency: category.currency,
+          spendCurrency: card.currency,
+          amount: myShare.toString(),
+          slices,
+          arsPerUsd,
+        });
+      } catch (e) {
+        if (e instanceof RateRequiredError) {
+          badRequest("Gasto en otra moneda: necesita una cotización (pesos por dólar).");
+        }
+        throw e;
+      }
+
+      const movement = await db.movement.create({
         data: {
           ...base,
           type: "credit_expense",
@@ -256,8 +614,33 @@ export async function createMovement(
           currencyTo: card.currency,
           bucketId: category.id,
           bucketToId: card.paymentBucketId,
+          ...planToSliceFields(plan, arsPerUsd),
+          ...(input.sharedWith !== undefined
+            ? {
+                sharedWith: input.sharedWith.trim(),
+                aRecuperar: money(input.amountTo).minus(myShare).toString(),
+                recoveries: {
+                  create: {
+                    userId,
+                    amount: money(input.amountTo).minus(myShare).toString(),
+                    currency: card.currency,
+                    status: "open",
+                  },
+                },
+              }
+            : {}),
         },
       });
+      if (input.sharedWith !== undefined) {
+        await recordSharedExpenseContactEntry(db, userId, {
+          name: input.sharedWith,
+          currency: card.currency,
+          amount: money(input.amountTo).minus(myShare).toString(),
+          description: input.description,
+          sourceMovementId: movement.id,
+        });
+      }
+      return movement;
     }
 
     case "credit_payment": {
@@ -280,9 +663,9 @@ export async function createMovement(
       if (real.currency !== card.currency) {
         badRequest("Pago en otra moneda: se modela como exchange + pago, no como credit_payment directo.");
       }
-      const reserveBalance = await bucketBalanceFor(db, card.paymentBucketId);
-      if (money(input.amount).gt(reserveBalance)) {
-        badRequest("No podés pagar más de lo reservado en el bucket de pago.");
+      const { firm } = await bucketSlicesFor(db, card.paymentBucketId);
+      if (money(input.amount).gt(firm)) {
+        badRequest("No podés pagar más que el firme del bucket de pago. Convertí los slices pendientes primero.");
       }
       return db.movement.create({
         data: {
@@ -296,6 +679,21 @@ export async function createMovement(
           currencyTo: card.currency,
           bucketFromId: card.paymentBucketId,
         },
+      });
+    }
+
+    case "adjustment": {
+      // Solo cuentas reales: una tarjeta no "tiene plata", tiene deuda espejada
+      // por su bucket reserve (R6-C). Reconciliar deuda es otro flujo.
+      const acc = await loadAccount(db, userId, input.accountId);
+      if (acc.type === "credit_card") {
+        badRequest("El ajuste de saldo es solo para cuentas reales (no tarjetas).");
+      }
+      if (money(input.delta).isZero()) {
+        badRequest("El ajuste no puede ser cero.");
+      }
+      return db.movement.create({
+        data: adjustmentMovementData(acc, input.delta, occurredAt, input.description),
       });
     }
   }

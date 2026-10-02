@@ -35,6 +35,8 @@ export default function BucketsPage() {
   const [monthlyTarget, setMonthlyTarget] = useState("");
   const [goalTarget, setGoalTarget] = useState("");
   const [goalDeadline, setGoalDeadline] = useState("");
+  const [editingFx, setEditingFx] = useState(false);
+  const [fxDraft, setFxDraft] = useState("");
 
   function resetForm() {
     setName("");
@@ -50,6 +52,14 @@ export default function BucketsPage() {
       setOpen(false);
       resetForm();
       toast.success("Bucket creado");
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const setFx = api.user.setFxRate.useMutation({
+    onSuccess: async () => {
+      await utils.overview.get.invalidate();
+      setEditingFx(false);
+      toast.success("Cotización actualizada");
     },
     onError: (e) => toast.error(e.message),
   });
@@ -69,6 +79,12 @@ export default function BucketsPage() {
 
   const buckets = overview.data?.buckets ?? [];
   const toAssign = overview.data?.toAssign ?? [];
+  const accounts = overview.data?.accounts ?? [];
+
+  // Multi-currency: el usuario tiene cuentas en más de una moneda
+  const isMultiCurrency = new Set(accounts.map((a) => a.currency)).size > 1;
+  const fxRef = overview.data?.fxRateUsdArs ?? null;
+  const currencies = new Set([...accounts.map((a) => a.currency), ...buckets.map((b) => b.currency)]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -174,6 +190,32 @@ export default function BucketsPage() {
         })}
       </div>
 
+      {currencies.size > 1 && (
+        <div className="flex items-center gap-2 text-sm">
+          {editingFx ? (
+            <>
+              <Input
+                className="w-28"
+                inputMode="decimal"
+                value={fxDraft}
+                onChange={(e) => setFxDraft(e.target.value)}
+                aria-label="Dólar de referencia"
+              />
+              <Button size="sm" onClick={() => { if (fxDraft.trim()) setFx.mutate({ rate: fxDraft }); }} disabled={setFx.isPending}>
+                Guardar
+              </Button>
+            </>
+          ) : (
+            <button
+              className="text-muted-foreground underline-offset-2 hover:underline"
+              onClick={() => { setFxDraft(fxRef ?? ""); setEditingFx(true); }}
+            >
+              Dólar ref: {fxRef ? `$${fxRef}` : "sin configurar"} ✏️
+            </button>
+          )}
+        </div>
+      )}
+
       {overview.isLoading && (
         <p className="text-sm text-muted-foreground">Cargando...</p>
       )}
@@ -205,9 +247,14 @@ export default function BucketsPage() {
                       : ""}
                   </p>
                 </div>
-                <p className="font-medium tabular-nums">
-                  {formatCurrency(b.available, b.currency)}
-                </p>
+                <div className="text-right">
+                  <p className="font-medium tabular-nums">
+                    {formatCurrency(b.available, b.currency)}
+                  </p>
+                  {isMultiCurrency && (
+                    <p className="text-xs text-muted-foreground">estimado</p>
+                  )}
+                </div>
               </CardContent>
             </Card>
           </Link>

@@ -5,8 +5,18 @@ import { db } from "@/server/db";
 // tests de integración, que comparten la misma buckets_test (ver fileParallelism
 // en vitest.config.ts). Mantener este orden si se agregan tablas con FK.
 export async function resetDb() {
+  // Ledger history is immutable through a DB trigger; TRUNCATE is the test-only
+  // reset primitive and does not model a product delete/correction.
+  await db.$executeRawUnsafe('TRUNCATE TABLE "contact_ledger_entries"');
+  await db.contact.deleteMany();
+  await db.mobileRefreshSession.deleteMany();
   await db.movement.deleteMany();
+  await db.reminder.deleteMany();
+  await db.recovery.deleteMany();
+  await db.recurrentRule.deleteMany();
+  await db.accountReconciliation.deleteMany();
   await db.account.deleteMany();
   await db.bucket.deleteMany();
+  await db.apiKey.deleteMany();
   await db.user.deleteMany();
 }
