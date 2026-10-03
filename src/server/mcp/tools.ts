@@ -12,7 +12,7 @@ import { bucketHistory } from "../services/bucket-history";
 import { bucketSliceEffects, bucketAvailableFromSlices, combineSlices, toLeg } from "../services/balances";
 import { accountBalanceFor, bucketSlicesFor } from "../services/bucket-queries";
 import { convertReservation } from "../services/reservations";
-import { convertPaymentSlice, paymentWithdrawExcess, paymentCover } from "../services/payment-bucket";
+import { convertPaymentSlice, paymentReleaseForeignSlice, paymentWithdrawExcess, paymentCover } from "../services/payment-bucket";
 import { confirmReminder, skipReminder } from "../services/recurrent-rules";
 import { listRecoveries, settleRecovery } from "../services/recoveries";
 
@@ -263,6 +263,19 @@ export const toolDefinitions = [
         toAccountId: { type: "string", description: "Destination account ID" },
       },
       required: ["bucketId", "sliceCurrency", "amount", "rate", "fromAccountId", "toAccountId"],
+    },
+  },
+  {
+    name: "release_payment_foreign_slice",
+    description: "Release an unneeded foreign-currency reserve slice from a card payment bucket back to 'Para asignar' in that source currency. Only allowed after the card debt is fully covered by firm funds.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bucketId: { type: "string", description: "Payment bucket ID" },
+        sourceCurrency: { type: "string", enum: ["ARS", "USD"], description: "Foreign reserve currency to release" },
+        amount: { type: "string", description: "Amount in the foreign reserve currency" },
+      },
+      required: ["bucketId", "sourceCurrency", "amount"],
     },
   },
   {
@@ -948,6 +961,14 @@ export async function handleToolCall(
         rate: args.rate,
         fromAccountId: args.fromAccountId,
         toAccountId: args.toAccountId,
+      });
+    }
+
+    case "release_payment_foreign_slice": {
+      return paymentReleaseForeignSlice(db, userId, {
+        bucketId: args.bucketId,
+        sourceCurrency: args.sourceCurrency,
+        amount: args.amount,
       });
     }
 
