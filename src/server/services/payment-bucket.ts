@@ -106,6 +106,42 @@ export async function paymentWithdrawExcess(
   });
 }
 
+// Libera una reserva extranjera que ya no hace falta para una deuda de tarjeta
+// cubierta en la moneda firme. No toca cuentas: la pata negativa del slice hace
+// que el importe vuelva a Para asignar en su moneda de origen por derivación.
+export async function paymentReleaseForeignSlice(
+  db: PrismaClient,
+  userId: string,
+  input: { bucketId: string; sourceCurrency: "ARS" | "USD"; amount: string },
+) {
+  if (money(input.amount).lte(0)) badRequest("El monto debe ser mayor a 0.");
+  const { firm, debt, currency } = await paymentBucketState(db, userId, input.bucketId);
+  if (input.sourceCurrency === currency) {
+    badRequest("Usá 'Sacar excedente' para liberar fondos en la moneda de la tarjeta.");
+  }
+  if (firm.lt(debt)) {
+    badRequest("Primero cubrí el faltante en la moneda de la tarjeta antes de liberar una reserva extranjera.");
+  }
+  const slices = await bucketSlicesFor(db, input.bucketId);
+  const available = slices.reserves[input.sourceCurrency] ?? new Decimal(0);
+  const amount = money(input.amount);
+  if (amount.gt(available)) {
+    badRequest(`No podés liberar más que la reserva disponible (${available.toString()} ${input.sourceCurrency}).`);
+  }
+  return db.movement.create({
+    data: {
+      userId,
+      type: "bucket_transfer",
+      occurredAt: new Date(),
+      bucketId: input.bucketId,
+      bucketDelta: "0",
+      reserveDelta: amount.neg().toString(),
+      reserveCurrency: input.sourceCurrency,
+      description: "Liberación de reserva extranjera de pago",
+    },
+  });
+}
+
 // Cubrir faltante (spec §4): bucket_transfer hacia el bucket de pago (excepción
 // sancionada al blindaje), desde otro sobre o desde Para asignar (sin origen).
 // Tope: deuda − firme. La moneda es la del bucket de pago (firme).

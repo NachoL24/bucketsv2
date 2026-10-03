@@ -60,6 +60,7 @@ describe("Buckets MCP Server & Tools", () => {
       expect(toolNames).toContain("list_recoveries");
       expect(toolNames).toContain("settle_recovery");
       expect(toolNames).toContain("confirm_reminder");
+      expect(toolNames).toContain("release_payment_foreign_slice");
     });
 
     it("creates account, creates bucket, funds bucket, and creates movement", async () => {

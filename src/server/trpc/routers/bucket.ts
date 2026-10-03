@@ -10,7 +10,7 @@ import { bucketHistory } from "@/server/services/bucket-history";
 import { bucketSliceEffects, bucketAvailableFromSlices, combineSlices, toLeg } from "@/server/services/balances";
 import { accountBalanceFor, bucketSlicesFor } from "@/server/services/bucket-queries";
 import { convertReservation } from "@/server/services/reservations";
-import { convertPaymentSlice, paymentWithdrawExcess, paymentCover } from "@/server/services/payment-bucket";
+import { convertPaymentSlice, paymentReleaseForeignSlice, paymentWithdrawExcess, paymentCover } from "@/server/services/payment-bucket";
 import { protectedProcedure, router } from "../trpc";
 
 const currency = z.enum(["ARS", "USD"]);
@@ -385,6 +385,12 @@ export const bucketRouter = router({
       toAccountId: z.string().uuid(),
     }))
     .mutation(({ ctx, input }) => convertPaymentSlice(ctx.db, ctx.session.user.id, input)),
+
+  // Libera una reserva extranjera solo si el firme ya cubre toda la deuda.
+  // Vuelve a Para asignar en la moneda de origen sin cambiar saldos de cuentas.
+  paymentReleaseForeignSlice: protectedProcedure
+    .input(z.object({ bucketId: z.string().uuid(), sourceCurrency: currency, amount: positiveMoneyString }))
+    .mutation(({ ctx, input }) => paymentReleaseForeignSlice(ctx.db, ctx.session.user.id, input)),
 
   // Sacar excedente del bucket de pago: baja el firme y "Para asignar" sube por derivación.
   // Solo lo que sobra sobre la deuda: tope firme − deuda.
