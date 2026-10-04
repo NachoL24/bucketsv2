@@ -32,7 +32,7 @@ Google project/consent setup, real credentials, live grants, deployed migrations
 
 ## Verification
 
-Local verification on this draft: all 64 test files / 489 tests passed, including five real PostgreSQL identity/data-continuity/replay/concurrency cases. All 26 migrations applied successfully to an isolated ephemeral PostgreSQL 16.14 test database only. Typecheck and full ESLint passed. Production build did not complete because the environment could not fetch the existing Geist font from fonts.googleapis.com; no application build success is claimed. The repository CI workflow currently targets main PRs only, so a staging draft does not automatically trigger it.
+Local verification on this draft: all 64 test files / 489 tests passed, including five real PostgreSQL identity/data-continuity/replay/concurrency cases. All 26 migrations applied successfully to an isolated ephemeral PostgreSQL 16.14 test database only. Typecheck and full ESLint passed. Production build did not complete because the environment could not fetch the existing Geist font from fonts.googleapis.com; no application build success is claimed. The staging workflow automatically runs validation (including build and login E2E) for this draft; the deployment job is excluded for pull_request events.
 
 
 Run `npm ci`, `npx prisma generate` with a non-production placeholder DATABASE_URL, `npm run typecheck`, `npm run lint`, and focused tests `npm run test:run -- src/server/auth/google.test.ts src/server/auth/password.test.ts`. Full integration tests require the isolated `buckets_test` Postgres from `vitest.config.ts` and all migrations. Never run them against staging or production.
