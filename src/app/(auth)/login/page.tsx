@@ -4,6 +4,9 @@ import LoginForm from "./login-form";
 import { googleEnabled } from "@/server/auth/google";
 import { startGoogleSignIn } from "../google-link/actions";
 
+// Google credentials are injected at container runtime, not during next build.
+export const dynamic = "force-dynamic";
+
 export default function LoginPage() {
   return <div className="flex flex-1 flex-col items-center justify-center">
     <LoginForm />
