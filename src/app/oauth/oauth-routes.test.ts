@@ -176,6 +176,47 @@ describe("OAuth login and consent", () => {
     expect(mocks.auth).not.toHaveBeenCalled();
   });
 
+  it.each(["http://127.0.0.1:3000", "https://container.internal:3000"])(
+    "resumes anonymous authorization through the public Host despite Next's internal URL %s", async (internalOrigin) => {
+      mocks.auth.mockResolvedValue(null);
+      const query = params();
+      const response = await authorize(new Request(`${internalOrigin}/oauth/authorize?${query}`, {
+        headers: { host: new URL(issuer).host, "x-forwarded-host": "untrusted.example", "x-forwarded-proto": "https" },
+      }));
+      const target = new URL(response.headers.get("location")!);
+      expect(response.status).toBe(303);
+      expect(target.origin + target.pathname).toBe(`${issuer}/login`);
+      expect(target.searchParams.get("callbackUrl")).toBe(`/oauth/authorize?${query}`);
+      expect(response.headers.has("set-cookie")).toBe(false);
+      expect(mocks.auth).toHaveBeenCalledOnce();
+      expect(mocks.createCode).not.toHaveBeenCalled();
+    },
+  );
+
+  it("opens consent for an authenticated public Host behind Next without issuing a grant", async () => {
+    const query = params();
+    const response = await authorize(new Request(`http://127.0.0.1:3000/oauth/authorize?${query}`, {
+      headers: { host: new URL(issuer).host, "x-forwarded-proto": "http" },
+    }));
+    expect(response.headers.get("location")).toBe(`${issuer}/oauth/consent`);
+    const cookie = response.cookies.get(cookieName)!;
+    expect(readConsentRequest(cookie.value, session.user.id)?.query).toBe(query.toString());
+    expect(response.headers.get("set-cookie")).toMatch(/Secure;.*SameSite=lax/i);
+    expect(mocks.createCode).not.toHaveBeenCalled();
+  });
+
+  it.each(["evil.example", "buckets.example.evil.example", "buckets.example:3000", "buckets.example,evil.example", ""])(
+    "does not trust a foreign or ambiguous Host %s even with spoofed forwarded headers", async (host) => {
+      const response = await authorize(new Request(`${issuer}/oauth/authorize?${params()}`, {
+        headers: { host, "x-forwarded-host": new URL(issuer).host, "x-forwarded-proto": "https", forwarded: `host=${new URL(issuer).host};proto=https` },
+      }));
+      expect(new URL(response.headers.get("location")!).origin).toBe(issuer);
+      expect(response.headers.has("set-cookie")).toBe(false);
+      expect(mocks.auth).not.toHaveBeenCalled();
+      expect(mocks.createCode).not.toHaveBeenCalled();
+    },
+  );
+
   it("sends issuer and state on a denial without issuing an authorization code", async () => {
     const { pending } = await begin();
     const response = await consent(post("/oauth/authorize", { csrf: pending.nonce, decision: "deny" }));
