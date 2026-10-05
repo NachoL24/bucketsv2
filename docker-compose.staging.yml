@@ -14,11 +14,11 @@ services:
       - "3000:3000" # único puerto expuesto; Cloudflare Tunnel apunta acá.
     networks:
       - default
-      # PostgreSQL local persistente; external evita que deploys borren sus datos.
-      - local_postgres
+      # Servidor PG17 compartido con Athlium; cada app tiene su propia base/rol.
+      - shared_postgres
     restart: unless-stopped
 
 networks:
-  local_postgres:
+  shared_postgres:
     external: true
-    name: bucketsv2-accounting-ui_default
+    name: athlium_default

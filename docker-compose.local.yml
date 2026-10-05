@@ -1,6 +1,7 @@
-# Postgres local para el entorno DEV (loop TDD rápido).
-# SOLO desarrollo: staging y prod usan Neon (ver docs/tech/01-architecture-spec-v1.md §7.0).
-# Credenciales y DB matchean la DATABASE_URL de .env.example / .env.local.
+# PostgreSQL aislado OPCIONAL para desarrollo local (loop TDD rápido).
+# Staging usa la base buckets_dev de PostgreSQL 17 compartido con Athlium;
+# no levantar este servicio en el homeserver salvo que se busque una DB dev efímera.
+# Credenciales y DB de este compose matchean el ejemplo de desarrollo local.
 services:
   db:
     image: postgres:16-alpine
