@@ -1,4 +1,6 @@
 import type { NextAuthConfig } from "next-auth";
+import Google from "next-auth/providers/google";
+import { googleEnabled, resolveGoogleUser } from "./google";
 import Credentials from "next-auth/providers/credentials";
 import { z } from "zod";
 
@@ -17,6 +19,12 @@ export const authConfig = {
   session: { strategy: "jwt" },
   pages: { signIn: "/login" },
   providers: [
+    ...(googleEnabled() ? [Google({
+      clientId: process.env.AUTH_GOOGLE_ID,
+      clientSecret: process.env.AUTH_GOOGLE_SECRET,
+      checks: ["pkce", "state", "nonce"],
+      authorization: { params: { scope: "openid email profile", prompt: "select_account" } },
+    })] : []),
     Credentials({
       credentials: {
         email: { label: "Email", type: "email" },
@@ -42,9 +50,20 @@ export const authConfig = {
     }),
   ],
   callbacks: {
+    async signIn({ user, account, profile }) {
+      if (account?.provider !== "google") return true;
+      const existing = await resolveGoogleUser(profile, account.providerAccountId);
+      if (!existing) return "/google-link?error=link_required";
+      // Auth.js passes this same object into its JWT callback (no adapter).
+      user.id = existing.id;
+      user.email = existing.email;
+      user.name = existing.displayName;
+      return true;
+    },
     jwt({ token, user }) {
       if (user) {
         token.id = user.id;
+        token.sub = user.id;
       }
       return token;
     },

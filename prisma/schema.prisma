@@ -79,6 +79,8 @@ model User {
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
+  googleIdentity          GoogleIdentity?
+  googleLinkIntents        GoogleLinkIntent[]
   accounts                Account[]
   buckets                 Bucket[]
   movements               Movement[]
@@ -432,4 +434,25 @@ model Recovery {
   @@index([movementId], map: "recoveries_movement_idx")
   @@index([settlementMovementId], map: "recoveries_settlement_movement_idx")
   @@map("recoveries")
+}
+
+
+// Authentication identity, distinct from financial Account.
+model GoogleIdentity {
+  subject String @id
+  userId String @unique @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@map("google_identities")
+}
+
+model GoogleLinkIntent {
+  tokenHash String @id @map("token_hash")
+  userId String @map("user_id") @db.Uuid
+  passwordFingerprint String @map("password_fingerprint")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("google_link_intents")
 }
