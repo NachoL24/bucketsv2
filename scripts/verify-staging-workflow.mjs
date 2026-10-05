@@ -9,6 +9,10 @@ const compose = readFileSync(
   new URL("../docker-compose.staging.yml", import.meta.url),
   "utf8",
 );
+const dockerfile = readFileSync(
+  new URL("../Dockerfile", import.meta.url),
+  "utf8",
+);
 
 assert.match(
   workflow,
@@ -20,11 +24,31 @@ assert.match(
   /name: athlium_default/,
   "staging app must join the same external PostgreSQL network",
 );
+assert.match(
+  dockerfile,
+  /--mount=type=cache,id=buckets-next-build-cache,target=\/app\/\.next\/cache/,
+  "Next build cache must persist in the local BuildKit builder",
+);
 
 assert.match(
   workflow,
   /^\s{2}pull_request:\n\s{4}branches: \[staging\]\s*$/m,
   "staging validation must run on pull requests targeting staging",
+);
+assert.match(
+  workflow,
+  /runs-on: \[self-hosted, staging\]/,
+  "staging image build must remain on the self-hosted runner",
+);
+assert.match(
+  workflow,
+  /measure-staging-deploy\.mjs db-migrations/,
+  "staging migrations must emit bounded host metrics",
+);
+assert.match(
+  workflow,
+  /measure-staging-deploy\.mjs docker-build-and-restart/,
+  "staging image build and restart must emit bounded host metrics",
 );
 assert.match(
   workflow,
@@ -49,6 +73,7 @@ for (const gate of [
   "npm run typecheck",
   "npm run lint",
   "npm run test:run",
+  "npm run test:deploy-metrics",
   "npm run build",
   "npx playwright install --with-deps chromium",
   "OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx",

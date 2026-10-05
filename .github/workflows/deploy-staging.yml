@@ -82,6 +82,9 @@ jobs:
       - name: Verify staging deployment gates
         run: node scripts/verify-staging-workflow.mjs
 
+      - name: Test staging deployment metrics
+        run: npm run test:deploy-metrics
+
   deploy:
     name: Build & Deploy to Staging (Self-Hosted)
     runs-on: [self-hosted, staging]
@@ -95,7 +98,7 @@ jobs:
         run: |
           # PostgreSQL compartido con Athlium en la red externa persistente.
           # El job usa la misma red que la app y no administra el volumen de DB.
-          docker run --rm \
+          node scripts/measure-staging-deploy.mjs db-migrations -- docker run --rm \
             --network athlium_default \
             --env-file /opt/buckets/staging.env \
             -v "$PWD/prisma:/prisma" \
@@ -104,7 +107,8 @@ jobs:
 
       - name: Build & Restart Staging Container
         run: |
-          docker compose -f docker-compose.staging.yml up -d --build
+          node scripts/measure-staging-deploy.mjs docker-build-and-restart -- \
+            docker compose -f docker-compose.staging.yml up -d --build
 
       - name: Smoke test
         run: |
