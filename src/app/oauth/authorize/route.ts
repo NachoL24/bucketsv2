@@ -26,7 +26,12 @@ export async function GET(request: Request) {
       if (callback) return oauthRedirect(callback);
       throw error;
     }
-    if (url.origin !== config.issuer) {
+    // Next's standalone server reconstructs request.url with its internal host
+    // and port, even behind HTTPS ingress. The ingress must preserve Host;
+    // compare that authority to the configured issuer, never forwarded headers.
+    // A missing Host falls back to the URL for direct Request callers.
+    const authority = request.headers.get("host") ?? url.host;
+    if (authority.toLowerCase() !== new URL(config.issuer).host) {
       return oauthRedirect(new URL(`/oauth/authorize?${params.toString()}`, config.issuer));
     }
     const session = await auth();
