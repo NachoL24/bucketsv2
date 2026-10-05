@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
+import React, { type ReactNode } from "react";
+Object.assign(globalThis, { React });
 
 const config = vi.hoisted(() => ({ enabled: false }));
 vi.mock("@/server/auth/google", () => ({ googleEnabled: () => config.enabled }));
