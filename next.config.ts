@@ -11,7 +11,9 @@ const nextConfig: NextConfig = {
         source: "/oauth/:path*",
         headers: [
           { key: "X-Frame-Options", value: "DENY" },
-          { key: "Referrer-Policy", value: "no-referrer" },
+          // Native POST forms need Origin; no-referrer would turn it into null.
+          // strict-origin keeps the origin while withholding paths and queries.
+          { key: "Referrer-Policy", value: "strict-origin" },
           { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
         ],
       },

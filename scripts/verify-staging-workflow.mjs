@@ -51,6 +51,7 @@ for (const gate of [
   "npm run test:run",
   "npm run build",
   "npx playwright install --with-deps chromium",
+  "OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx",
   "npm run test:e2e -- e2e/login.spec.ts",
 ]) {
   const line = gate === "npm run test:e2e -- e2e/login.spec.ts"

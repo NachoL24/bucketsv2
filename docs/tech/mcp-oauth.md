@@ -23,6 +23,8 @@ Configuración incompleta o inválida deshabilita OAuth. Sólo se permite HTTP p
 
 La frontera de confianza de `/oauth/authorize` es el `Host` HTTP conservado por el ingress: debe coincidir exactamente con el host y puerto del issuer configurado. Next standalone puede reconstruir `request.url` con un hostname/puerto interno; esa URL no determina el origen público. No se usan `Forwarded`, `X-Forwarded-Host` ni `X-Forwarded-Proto` para aprobar un host o construir destinos. Un host ajeno vuelve al issuer antes de consultar la sesión o emitir cookies. El ingress debe servir el issuer por HTTPS y conservar `Host`; este cambio no habilita confianza global en proxies ni modifica la red. Sin cabecera `Host`, los llamadores directos de `Request` se verifican por el host de su URL.
 
+Las páginas OAuth usan `Referrer-Policy: strict-origin`: conserva el `Origin` del formulario POST nativo sin enviar paths ni queries como referrer. `no-referrer` convierte ese `Origin` en `null` y rompe consentimiento y revocación. Las respuestas del protocolo mantienen `no-referrer`. El backend sigue rechazando `Origin` ausente, `null` o ajeno, y conserva la firma, expiración, vínculo al usuario y nonce CSRF. CI ejecuta formularios reales de Chromium contra páginas y handlers con sesión/almacenamiento simulados; no conecta cuentas financieras reales ni sustituye la prueba manual final en ChatGPT.
+
 ## Rutas
 
 - `/.well-known/oauth-protected-resource` y `/.well-known/oauth-protected-resource/api/mcp`
