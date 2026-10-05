@@ -3,8 +3,9 @@
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import { safeOAuthLoginReturn } from "@/app/oauth/login-return";
 
-export default function LoginForm() {
+export default function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -25,7 +26,7 @@ export default function LoginForm() {
       setError("Email o password incorrectos.");
       return;
     }
-    router.push("/");
+    router.push(safeOAuthLoginReturn(callbackUrl));
     router.refresh();
   }
 

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import Decimal from "decimal.js";
 import type { PrismaClient, Currency } from "@prisma/client";
+import { assertToolScope } from "./scopes";
 
 import { formatMoney, money } from "../../lib/money";
 import { computeNextRun } from "../../lib/dates";
@@ -476,7 +477,9 @@ export async function handleToolCall(
   userId: string,
   toolName: string,
   args: Record<string, any> = {},
+  scopes?: readonly string[],
 ): Promise<any> {
+  assertToolScope(toolName, scopes);
   switch (toolName) {
     case "get_overview": {
       return getOverview(db, userId);

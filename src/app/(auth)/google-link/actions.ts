@@ -3,12 +3,15 @@
 import { redirect } from "next/navigation";
 import { auth, signIn } from "@/server/auth";
 import { db } from "@/server/db";
+import { safeOAuthLoginReturn } from "@/app/oauth/login-return";
 import { createGoogleLinkIntent, clearGoogleLinkIntentCookie, googleEnabled, verifyLinkCredentials } from "@/server/auth/google";
 
-export async function startGoogleSignIn() {
+export async function startGoogleSignIn(form: FormData) {
   if (!googleEnabled()) redirect("/login");
+  const callbackUrl = form.get("callbackUrl");
+  const redirectTo = safeOAuthLoginReturn(typeof callbackUrl === "string" ? callbackUrl : null);
   await clearGoogleLinkIntentCookie();
-  await signIn("google", { redirectTo: "/" });
+  await signIn("google", { redirectTo });
 }
 
 export async function linkGoogle(form: FormData) {

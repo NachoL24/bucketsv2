@@ -8,6 +8,14 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        source: "/oauth/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+        ],
+      },
+      {
         // HTML dinámico: nunca conservar una versión vieja en Cloudflare/WebView.
         source: "/((?!_next/static|_next/image).*)",
         headers: [
