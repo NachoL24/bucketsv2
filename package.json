@@ -12,6 +12,7 @@
     "lint": "eslint",
     "test": "vitest",
     "test:run": "vitest run",
+    "test:deploy-metrics": "node --test scripts/measure-staging-deploy.test.mjs",
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit"
   },
