@@ -227,7 +227,7 @@ describe("OAuth login and consent", () => {
     expect(mocks.createCode).not.toHaveBeenCalled();
   });
 
-  it.each(["missing", "wrong", "other-user", "tampered", "expired", "cross-origin", "no-origin"])("blocks %s consent CSRF", async (attack) => {
+  it.each(["missing", "wrong", "other-user", "tampered", "expired", "cross-origin", "no-origin", "null-origin"])("blocks %s consent CSRF", async (attack) => {
     const { pending, cookie } = await begin();
     const body: Record<string, string> = { csrf: pending.nonce, decision: "allow" };
     if (attack === "missing") delete body.csrf;
@@ -235,7 +235,7 @@ describe("OAuth login and consent", () => {
     if (attack === "other-user") mocks.auth.mockResolvedValue({ user: { id: "user-2" } });
     if (attack === "tampered") mocks.cookies.set(cookieName, `A${cookie.slice(1)}`);
     if (attack === "expired") { vi.useFakeTimers(); vi.setSystemTime(Date.now() + 601_000); }
-    const origin = attack === "cross-origin" ? "https://evil.example" : attack === "no-origin" ? null : issuer;
+    const origin = attack === "cross-origin" ? "https://evil.example" : attack === "no-origin" ? null : attack === "null-origin" ? "null" : issuer;
     const response = await consent(post("/oauth/authorize", body, origin));
     expect(response.status).toBe(403);
     expect(response.headers.has("location")).toBe(false);
@@ -334,6 +334,14 @@ describe("OAuth token and revocation endpoints", () => {
     expect((await revokeConnection(post("/oauth/connections/revoke", { csrf, grant_id: "grant-1" }, "https://evil.example"))).status).toBe(403);
     mocks.auth.mockResolvedValue({ user: { id: "user-2" } });
     expect((await revokeConnection(post("/oauth/connections/revoke", { csrf, grant_id: "grant-1" }))).status).toBe(403);
+    expect(mocks.revokeGrant).not.toHaveBeenCalled();
+  });
+
+  it.each([null, "null", "https://evil.example"])("rejects revocation with invalid Origin %s before any mutation", async (origin) => {
+    const csrf = createRevocationCsrf("user-1", "grant-1");
+    const response = await revokeConnection(post("/oauth/connections/revoke", { csrf, grant_id: "grant-1" }, origin));
+    expect(response.status).toBe(403);
+    expect(mocks.auth).not.toHaveBeenCalled();
     expect(mocks.revokeGrant).not.toHaveBeenCalled();
   });
 });

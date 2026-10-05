@@ -73,6 +73,9 @@ jobs:
       - name: Install Chromium for critical E2E
         run: npx playwright install --with-deps chromium
 
+      - name: OAuth native form browser regression
+        run: OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx
+
       - name: Login E2E smoke test
         run: npm run test:e2e -- e2e/login.spec.ts
 
