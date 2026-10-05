@@ -5,6 +5,21 @@ const workflow = readFileSync(
   new URL("../.github/workflows/deploy-staging.yml", import.meta.url),
   "utf8",
 );
+const compose = readFileSync(
+  new URL("../docker-compose.staging.yml", import.meta.url),
+  "utf8",
+);
+
+assert.match(
+  workflow,
+  /--network athlium_default/,
+  "staging migrations must use the shared PostgreSQL network",
+);
+assert.match(
+  compose,
+  /name: athlium_default/,
+  "staging app must join the same external PostgreSQL network",
+);
 
 assert.match(
   workflow,
