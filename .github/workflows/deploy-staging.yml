@@ -94,6 +94,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "20"
+
       - name: Run DB migrations
         run: |
           # PostgreSQL compartido con Athlium en la red externa persistente.
