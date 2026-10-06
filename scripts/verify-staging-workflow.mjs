@@ -66,6 +66,34 @@ assert.match(
   "staging deploy must depend on successful validation",
 );
 
+function extractJob(name) {
+  const lines = workflow.split("\n");
+  const start = lines.findIndex((line) => line === "  " + name + ":");
+  assert.notEqual(start, -1, "workflow must define the " + name + " job");
+  const end = lines.findIndex(
+    (line, index) => index > start && /^  [A-Za-z0-9_-]+:/.test(line),
+  );
+  return lines.slice(start, end === -1 ? lines.length : end).join("\n");
+}
+
+const deployJob = extractJob("deploy");
+const nodeSetupStart = deployJob.indexOf("      - name: Set up Node");
+const nodeSetupEnd = deployJob.indexOf("\n      - name:", nodeSetupStart + 1);
+const nodeSetupStep = deployJob.slice(
+  nodeSetupStart,
+  nodeSetupEnd === -1 ? undefined : nodeSetupEnd,
+);
+const migrationStep = deployJob.indexOf("- name: Run DB migrations");
+assert.ok(
+  nodeSetupStart >= 0 && migrationStep > nodeSetupStart,
+  "self-hosted staging deploy must set up Node before the migration script",
+);
+assert.ok(
+  nodeSetupStep.includes("uses: actions/setup-node@v5") &&
+    nodeSetupStep.includes('node-version: "20"'),
+  "self-hosted staging deploy must pin Node 20 with setup-node",
+);
+
 for (const gate of [
   "npm ci",
   "npx prisma generate",
