@@ -8,6 +8,11 @@ on:
         required: true
         default: false
         type: boolean
+      remote_web_wrapper:
+        description: One-off release wrapper for the existing staging web UI
+        required: true
+        default: false
+        type: boolean
   push:
     branches: [staging]
     paths:
@@ -41,8 +46,31 @@ jobs:
         env:
           VITE_MOBILE_API_BASE_URL: https://buckets-staging.zaosx.com
         run: npm run build:mobile-shell
+      # Delivery-only build: the installed older APK shows the remote Next UI,
+      # while the new offline shell still has a Notifications placeholder.
+      # Keep this config change inside the CI workspace, not the source tree.
+      - name: Select remote web UI for this APK
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.remote_web_wrapper }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = 'capacitor.config.ts';
+          const config = fs.readFileSync(path, 'utf8');
+          const anchor = '  android: {';
+          if (config.split(anchor).length !== 2) throw new Error('Capacitor config anchor missing or ambiguous');
+          fs.writeFileSync(path, config.replace(anchor, `  server: {
+            url: 'https://buckets-staging.zaosx.com',
+            cleartext: false,
+            androidScheme: 'https',
+          },
+          ${anchor}`));
+          NODE
       - name: Sync Capacitor
         run: npx cap sync android
+      - name: Verify selected remote URL
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.remote_web_wrapper }}
+        run: |
+          node -e 'const c=require("./android/app/src/main/assets/capacitor.config.json"); if(c.server?.url!=="https://buckets-staging.zaosx.com") process.exit(1); console.log("Remote staging URL embedded");'
       - name: Build debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon --max-workers=2
@@ -61,6 +89,11 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew assembleRelease --no-daemon --max-workers=2
+      - name: Verify APK signature
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release }}
+        run: |
+          test -s android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -72,7 +105,7 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_release }}
         uses: actions/upload-artifact@v4
         with:
-          name: buckets-capacitor-android-release
+          name: buckets-capacitor-android-release-remote-150
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
