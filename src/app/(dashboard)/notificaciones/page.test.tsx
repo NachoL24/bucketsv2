@@ -172,6 +172,33 @@ describe("NotificacionesPage shared expense review (Issue #98)", () => {
     );
   });
 
+  it("confirms a card payment using the detected amount", async () => {
+    render(<NotificacionesPage />);
+
+    await waitFor(() => expect(screen.getByText("Restaurante")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /completar movimiento/i }));
+    fireEvent.change(screen.getByLabelText(/tipo de movimiento/i), {
+      target: { value: "credit_payment" },
+    });
+    fireEvent.change(screen.getByLabelText(/cuenta \/ tarjeta/i), {
+      target: { value: "acc-bank-1" },
+    });
+    fireEvent.change(screen.getByLabelText(/^tarjeta$/i), {
+      target: { value: "acc-card-1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /confirmar movimiento/i }));
+
+    await waitFor(() => expect(mutateAsyncMock).toHaveBeenCalledTimes(1));
+    expect(mutateAsyncMock).toHaveBeenCalledWith(expect.objectContaining({
+      type: "credit_payment",
+      accountFromId: "acc-bank-1",
+      accountToId: "acc-card-1",
+      amount: "30000",
+    }));
+    expect(mutateAsyncMock.mock.calls[0]?.[0]).not.toHaveProperty("amountFrom");
+    expect(updateStatusMock).toHaveBeenCalledWith("notif-1", "confirmed");
+  });
+
   it("does not show shared inputs for non-expense movement types", async () => {
     render(<NotificacionesPage />);
 

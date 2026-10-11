@@ -29,6 +29,38 @@ describe("notification review", () => {
     });
   });
 
+  it("sends card payments with the amount field required by movement.create", () => {
+    expect(buildMovementFromNotification({
+      ...base,
+      type: "credit_payment",
+      accountFromId: "galicia-ars",
+      accountToId: "visa-galicia",
+    })).toEqual({
+      type: "credit_payment",
+      accountFromId: "galicia-ars",
+      accountToId: "visa-galicia",
+      amount: "10000",
+      occurredAt: base.occurredAt,
+      description: "Compra semanal",
+    });
+  });
+
+  it("sends transfers with the amount field required by movement.create", () => {
+    expect(buildMovementFromNotification({
+      ...base,
+      type: "transfer",
+      accountFromId: "galicia-ars",
+      accountToId: "wallbit-ars",
+    })).toEqual({
+      type: "transfer",
+      accountFromId: "galicia-ars",
+      accountToId: "wallbit-ars",
+      amount: "10000",
+      occurredAt: base.occurredAt,
+      description: "Compra semanal",
+    });
+  });
+
   it("rejects a review without a type or account", () => {
     expect(() => buildMovementFromNotification({ ...base, type: undefined })).toThrow(
       "Elegí el tipo de movimiento",
