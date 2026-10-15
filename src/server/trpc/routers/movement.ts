@@ -1,8 +1,8 @@
-import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { positiveMoneyString } from "@/lib/validators";
 import { createMovement } from "@/server/services/movements";
+import { deleteMovement } from "@/server/services/movement-delete";
 import { protectedProcedure, router } from "../trpc";
 
 const occurredAt = z.string().datetime().optional();
@@ -130,14 +130,5 @@ export const movementRouter = router({
 
   delete: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
-    .mutation(async ({ ctx, input }) => {
-      // Borrar revierte los balances solo (son derivados). Scopeado por usuario.
-      const res = await ctx.db.movement.deleteMany({
-        where: { id: input.id, userId: ctx.session.user.id },
-      });
-      if (res.count === 0) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Movimiento no encontrado." });
-      }
-      return { id: input.id };
-    }),
+    .mutation(({ ctx, input }) => deleteMovement(ctx.db, ctx.session.user.id, input.id)),
 });
