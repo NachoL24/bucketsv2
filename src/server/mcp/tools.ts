@@ -10,7 +10,7 @@ import { createCreditCard } from "../services/credit-cards";
 import { adjustmentMovementData, CreateMovementInput, createMovement } from "../services/movements";
 import { currentPeriodStart } from "../services/buckets";
 import { bucketHistory } from "../services/bucket-history";
-import { bucketSliceEffects, bucketAvailableFromSlices, combineSlices, toLeg } from "../services/balances";
+import { bucketSliceEffects, bucketAvailableFromSlices, combineSlices, LEG_SELECT, toLeg } from "../services/balances";
 import { accountBalanceFor, bucketSlicesFor } from "../services/bucket-queries";
 import { convertReservation } from "../services/reservations";
 import { convertPaymentSlice, paymentReleaseForeignSlice, paymentWithdrawExcess, paymentCover } from "../services/payment-bucket";
@@ -729,23 +729,10 @@ export async function handleToolCall(
           where: { OR: [{ bucketId: bucket.id }, { bucketFromId: bucket.id }, { bucketToId: bucket.id }] },
           orderBy: { occurredAt: "desc" },
           select: {
+            ...LEG_SELECT,
             id: true,
             description: true,
-            type: true,
-            accountFromId: true,
-            accountToId: true,
-            amountFrom: true,
-            amountTo: true,
-            currencyTo: true,
-            bucketId: true,
-            bucketFromId: true,
-            bucketToId: true,
-            bucketDelta: true,
-            reserveDelta: true,
-            reserveCurrency: true,
-            fxRate: true,
             occurredAt: true,
-            bucket: { select: { currency: true } },
             accountFrom: { select: { name: true } },
             accountTo: { select: { name: true } },
             bucketFrom: { select: { name: true } },

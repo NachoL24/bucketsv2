@@ -63,6 +63,35 @@ describe("Buckets MCP Server & Tools", () => {
       expect(toolNames).toContain("release_payment_foreign_slice");
     });
 
+    it.each([
+      { name: "unfunded spending", firmFunding: "0", usdFunding: "0", firm: "0", available: "0" },
+      { name: "partially funded spending with a foreign reserve", firmFunding: "20", usdFunding: "1", firm: "20", available: "120" },
+    ])("keeps card detail consistent with overview for $name", async ({ firmFunding, usdFunding, firm, available }) => {
+      await db.user.update({ where: { id: userId }, data: { fxRateUsdArs: "100" } });
+      const { account: card, paymentBucket } = await handleToolCall(db, userId, "create_credit_card", {
+        name: "Test card", currency: "ARS",
+      });
+      const category = await handleToolCall(db, userId, "create_bucket", { name: "Test category", currency: "ARS" });
+      if (firmFunding !== "0") {
+        await handleToolCall(db, userId, "fund_bucket", { bucketId: category.id, amount: firmFunding });
+      }
+      if (usdFunding !== "0") {
+        await handleToolCall(db, userId, "fund_bucket", {
+          bucketId: category.id, amount: usdFunding, sourceCurrency: "USD", indicativeRate: "100",
+        });
+      }
+      const movement = await handleToolCall(db, userId, "create_movement", {
+        type: "credit_expense", accountToId: card.id, bucketId: category.id, amountTo: "150",
+      });
+      expect(movement.bucketCoveredDelta.toString()).toBe(firm === "0" ? "0" : "-20");
+      const detail = await handleToolCall(db, userId, "get_bucket_detail", { id: paymentBucket.id });
+      const overview = await handleToolCall(db, userId, "get_overview");
+      expect(detail).toMatchObject({ firm, available, debt: "150" });
+      expect(overview.buckets.find((bucket: { id: string }) => bucket.id === paymentBucket.id))
+        .toMatchObject({ firm: detail.firm, available: detail.available });
+      expect(detail.slices).toEqual(usdFunding === "0" ? [] : [{ currency: "USD", amount: "1" }]);
+    });
+
     it("creates account, creates bucket, funds bucket, and creates movement", async () => {
       // 1. Create account
       const account = await handleToolCall(db, userId, "create_account", {
