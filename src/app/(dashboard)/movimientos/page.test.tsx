@@ -9,6 +9,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MovimientosPage } from "@/components/movimientos-page";
 
 const mutateAsyncMock = vi.fn();
+const recoveryMutateMock = vi.fn();
+let pendingRecoveries: Array<{ id: string; amount: string; currency: string; movement: { sharedWith: string; description: string } }> = [];
 
 vi.mock("@/trpc/react", () => ({
   api: {
@@ -57,11 +59,11 @@ vi.mock("@/trpc/react", () => ({
     },
     recovery: {
       list: {
-        useQuery: () => ({ data: [] }),
+        useQuery: () => ({ data: pendingRecoveries }),
       },
       settle: {
         useMutation: () => ({
-          mutate: vi.fn(),
+          mutate: recoveryMutateMock,
           isPending: false,
         }),
       },
@@ -87,7 +89,25 @@ vi.mock("sonner", () => ({
 describe("MovimientosPage form submission (Issue #98)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    pendingRecoveries = [];
+    sessionStorage.clear();
     mutateAsyncMock.mockResolvedValue({});
+  });
+
+  it("retains the receipt key across retries and a remount", () => {
+    pendingRecoveries = [{ id: "test-recovery", amount: "40", currency: "ARS", movement: { sharedWith: "Test contact", description: "Synthetic shared expense" } }];
+    const view = render(<MovimientosPage />);
+    fireEvent.change(screen.getByLabelText("Ingresó en"), { target: { value: "acc-bank-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+    const first = recoveryMutateMock.mock.calls[0][0];
+    fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+    expect(recoveryMutateMock.mock.calls[1][0]).toEqual(first);
+    view.unmount();
+    render(<MovimientosPage />);
+    fireEvent.change(screen.getByLabelText("Ingresó en"), { target: { value: "acc-bank-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+    expect(recoveryMutateMock.mock.calls[2][0]).toEqual(first);
+    expect(first.clientMutationId).toMatch(/^[a-f0-9-]{36}$/);
   });
 
   it("retains both bucketAmount and sharedWith in credit_expense payload when paying with credit card and shared expense is checked", async () => {

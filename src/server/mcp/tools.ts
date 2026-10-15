@@ -16,6 +16,7 @@ import { convertReservation } from "../services/reservations";
 import { convertPaymentSlice, paymentReleaseForeignSlice, paymentWithdrawExcess, paymentCover } from "../services/payment-bucket";
 import { confirmReminder, skipReminder } from "../services/recurrent-rules";
 import { listRecoveries, settleRecovery } from "../services/recoveries";
+import { deleteMovement } from "../services/movement-delete";
 
 // ─── Tool Definitions & Schemas ──────────────────────────────────────────────
 
@@ -364,16 +365,17 @@ export const toolDefinitions = [
   },
   {
     name: "settle_recovery",
-    description: "Register a partial or total recovery as an auditable income movement.",
+    description: "Register a recovery once; reserve collected credit-card recoveries up to the total coverage shortfall including foreign slices at the reference rate. Returns reservedAmount, unallocatedAmount and allocationReason. Without a reference rate for foreign slices, leaves the receipt unallocated. Reuse clientMutationId only when retrying the identical receipt.",
     inputSchema: {
       type: "object",
       properties: {
         recoveryId: { type: "string", description: "Pending recovery ID" },
+        clientMutationId: { type: "string", format: "uuid", description: "Stable receipt UUID; reuse for retries, use a new UUID for each distinct partial collection" },
         amount: { type: "string", description: "Amount received" },
         accountToId: { type: "string", description: "Real account where the money was received" },
         description: { type: "string", description: "Optional note" },
       },
-      required: ["recoveryId", "amount", "accountToId"],
+      required: ["recoveryId", "amount", "accountToId", "clientMutationId"],
     },
   },
   {
@@ -1009,10 +1011,7 @@ export async function handleToolCall(
     }
 
     case "delete_movement": {
-      const res = await db.movement.deleteMany({
-        where: { id: args.movementId, userId },
-      });
-      if (res.count === 0) throw new Error("Movimiento no encontrado.");
+      await deleteMovement(db, userId, args.movementId);
       return { success: true, deletedMovementId: args.movementId };
     }
 
@@ -1034,6 +1033,7 @@ export async function handleToolCall(
 
     case "settle_recovery": {
       return settleRecovery(db, userId, {
+        clientMutationId: args.clientMutationId,
         recoveryId: args.recoveryId,
         amount: args.amount,
         accountToId: args.accountToId,

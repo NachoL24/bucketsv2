@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { api } from "@/trpc/react";
@@ -53,10 +53,15 @@ const SELECTABLE_TYPE_LABELS: Record<MovementType, string> = {
 const MOVEMENT_LABELS: Record<string, string> = {
   ...SELECTABLE_TYPE_LABELS,
   adjustment: "Ajuste de saldo",
+  bucket_transfer: "Transferencia de sobre",
 };
 
 const selectClass =
   "h-11 rounded-xl border border-input bg-background/40 px-3 text-sm outline-none transition focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+
+function recoveryRequestKey(id: string, amount: string, accountId: string) {
+  return `buckets-recovery-request:${JSON.stringify([id, money(amount).toString(), accountId])}`;
+}
 
 export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) {
   const utils = api.useUtils();
@@ -82,6 +87,7 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
   const [contactId, setContactId] = useState("");
   const [recoveryAmounts, setRecoveryAmounts] = useState<Record<string, string>>({});
   const [recoveryAccounts, setRecoveryAccounts] = useState<Record<string, string>>({});
+  const recoveryRequestIds = useRef(new Map<string, string>());
   const [rate, setRate] = useState("");
   const [convertMatchedBuckets, setConvertMatchedBuckets] = useState(true);
   const [pendingOffline, setPendingOffline] = useState<OutboxEntry[]>([]);
@@ -177,18 +183,42 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
   });
 
   const recover = api.recovery.settle.useMutation({
-    onSuccess: async () => {
+    onSuccess: async (result, variables) => {
+      const requestKey = recoveryRequestKey(variables.recoveryId, variables.amount, variables.accountToId);
+      recoveryRequestIds.current.delete(requestKey);
+      sessionStorage.removeItem(requestKey);
       await Promise.all([
         utils.recovery.list.invalidate(),
         utils.overview.get.invalidate(),
         utils.movement.list.invalidate(),
+        utils.bucket.detail.invalidate(),
+        utils.account.detail.invalidate(),
+        utils.contact.list.invalidate(),
+        utils.contact.detail.invalidate(),
       ]);
       setRecoveryAmounts({});
       setRecoveryAccounts({});
-      toast.success("Recuperación registrada");
+      toast.success(result.allocationReason === "missing_fx"
+        ? "Cobro registrado en Para asignar. Falta la cotización para calcular la reserva de tarjeta."
+        : result.paymentBucketId
+          ? `Cobro registrado: ${formatCurrency(result.reservedAmount, result.currency)} reservados; ${formatCurrency(result.unallocatedAmount, result.currency)} en Para asignar.`
+          : "Recuperación registrada", { position: "top-right" });
     },
     onError: (e) => toast.error(e.message),
   });
+
+  function registerRecovery(recoveryId: string, amount: string, accountToId: string) {
+    try {
+      const requestKey = recoveryRequestKey(recoveryId, amount, accountToId);
+      const clientMutationId = recoveryRequestIds.current.get(requestKey)
+        ?? sessionStorage.getItem(requestKey) ?? crypto.randomUUID();
+      recoveryRequestIds.current.set(requestKey, clientMutationId);
+      sessionStorage.setItem(requestKey, clientMutationId);
+      recover.mutate({ recoveryId, amount, accountToId, clientMutationId });
+    } catch {
+      toast.error("No se pudo preparar el cobro. Revisá el importe y volvé a intentar.");
+    }
+  }
 
   const accounts = overview.data?.accounts ?? [];
   const buckets = overview.data?.buckets ?? [];
@@ -583,7 +613,7 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
                         {realAccountsForRecovery.map((account) => <option key={account.id} value={account.id}>{account.name} ({account.currency})</option>)}
                       </select>
                     </div>
-                    <Button type="button" disabled={recover.isPending || !selectedAccount || !enteredAmount} onClick={() => recover.mutate({ recoveryId: recovery.id, amount: enteredAmount, accountToId: selectedAccount })}>Registrar cobro</Button>
+                    <Button type="button" disabled={recover.isPending || !selectedAccount || !enteredAmount} onClick={() => registerRecovery(recovery.id, enteredAmount, selectedAccount)}>Registrar cobro</Button>
                   </div>
                 </CardContent>
               </Card>
@@ -667,7 +697,7 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
                     <div className="text-right">
                       <p className="text-sm tabular-nums">{formatCurrency(amt, cur)}</p>
                       {m.aRecuperar && (
-                        <p className="text-xs text-primary">A recuperar {formatCurrency(m.aRecuperar, cur)}</p>
+                        <p className="text-xs text-primary">Parte a cargo del contacto: {formatCurrency(m.aRecuperar, cur)}</p>
                       )}
                     </div>
                   )}

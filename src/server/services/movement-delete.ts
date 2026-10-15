@@ -1,0 +1,19 @@
+import { TRPCError } from "@trpc/server";
+import type { PrismaClient } from "@prisma/client";
+
+/** Registered receipts and their funding are immutable until a compensating reversal exists. */
+export async function deleteMovement(db: PrismaClient, userId: string, id: string) {
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+    const movement = await tx.movement.findFirst({
+      where: { id, userId },
+      select: { source: true, settledRecoveries: { select: { id: true } }, recoveries: { where: { status: "settled" }, select: { id: true } } },
+    });
+    if (!movement) throw new TRPCError({ code: "NOT_FOUND", message: "Movimiento no encontrado." });
+    if (movement.source === "recovery" || movement.settledRecoveries.length || movement.recoveries.length) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "No se puede borrar un cobro de recupero, su reserva ni el gasto ya cobrado." });
+    }
+    await tx.movement.delete({ where: { id } });
+    return { id };
+  });
+}

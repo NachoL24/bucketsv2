@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { db } from "@/server/db";
@@ -209,7 +210,7 @@ describe("Buckets MCP Server & Tools", () => {
       const pending = await handleToolCall(db, userId, "list_recoveries", {});
       expect(pending).toHaveLength(1);
       const result = await handleToolCall(db, userId, "settle_recovery", {
-        recoveryId: pending[0].id, amount: "18000", accountToId: account.id,
+        clientMutationId: randomUUID(), recoveryId: pending[0].id, amount: "18000", accountToId: account.id,
       });
       expect(result.remaining).toBe("0");
       expect(await handleToolCall(db, userId, "list_recoveries", {})).toHaveLength(0);
