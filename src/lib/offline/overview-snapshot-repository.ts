@@ -53,6 +53,18 @@ function openSnapshotDatabase(): Promise<IDBDatabase> {
 }
 
 export class IndexedDbOverviewSnapshotRepository implements OverviewSnapshotRepository {
+  async remove(userId: string): Promise<void> {
+    const database = await openSnapshotDatabase();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction(SNAPSHOT_STORE_NAME, "readwrite");
+        transaction.oncomplete = () => resolve();
+        transaction.onabort = () => reject(transaction.error ?? new Error("Unable to remove snapshot"));
+        transaction.objectStore(SNAPSHOT_STORE_NAME).delete(snapshotKey(userId));
+      });
+    } finally { database.close(); }
+  }
+
   async save(snapshot: OfflineOverviewSnapshot): Promise<void> {
     requireUserId(snapshot.userId);
     const database = await openSnapshotDatabase();
