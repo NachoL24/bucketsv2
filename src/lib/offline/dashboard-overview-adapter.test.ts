@@ -110,3 +110,19 @@ describe("dashboard overview adapter", () => {
     ).rejects.toBe(failure);
   });
 });
+
+describe("dashboard summary snapshot validation", () => {
+  const summary = { totals: [], recoveryTotals: [], reconciliationIssues: [], overspentBucketIds: [], recentMovements: [] };
+  it("accepts legacy scoped snapshots and the new bounded summary", () => {
+    expect(isDashboardOverview(dashboardPayload)).toBe(true);
+    expect(isDashboardOverview({ ...dashboardPayload, summary })).toBe(true);
+  });
+  it.each([
+    { ...summary, recoveryTotals: [{ currency: "ARS", total: 100, count: 1 }] },
+    { ...summary, overspentBucketIds: [123] },
+    { ...summary, totals: [{ currency: "ARS", real: {}, debt: "0", toAssign: "0" }] },
+    { ...summary, recentMovements: [{ id: "x", type: "expense", occurredAt: "today", amountFrom: 10 }] },
+  ])("rejects malformed persisted summary fields", (invalid) => {
+    expect(isDashboardOverview({ ...dashboardPayload, summary: invalid })).toBe(false);
+  });
+});
