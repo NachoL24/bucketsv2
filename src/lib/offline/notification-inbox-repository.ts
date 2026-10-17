@@ -5,6 +5,16 @@ const INBOX_DB_NAME = "buckets-offline";
 const INBOX_STORE_NAME = "notification-inbox";
 const INBOX_DB_VERSION = 2;
 
+// Terminal candidates retain derived metadata, never the original notification text.
+function redactCompletedCandidate(candidate: NotificationCandidate): NotificationCandidate {
+  if (candidate.status === "confirmed" || candidate.status === "ignored") {
+    const redacted = { ...candidate };
+    delete redacted.rawText;
+    return redacted;
+  }
+  return { ...candidate };
+}
+
 export interface NotificationInboxRepository {
   save(candidate: NotificationCandidate): Promise<void>;
   listActionable(): Promise<NotificationCandidate[]>;
@@ -18,7 +28,7 @@ export class MemoryNotificationInboxRepository implements NotificationInboxRepos
   private readonly candidates = new Map<string, NotificationCandidate>();
 
   async save(candidate: NotificationCandidate): Promise<void> {
-    this.candidates.set(candidate.id, candidate);
+    this.candidates.set(candidate.id, redactCompletedCandidate(candidate));
   }
 
   async listActionable(): Promise<NotificationCandidate[]> {
@@ -36,7 +46,7 @@ export class MemoryNotificationInboxRepository implements NotificationInboxRepos
   ): Promise<void> {
     const candidate = this.candidates.get(id);
     if (!candidate) throw new Error(`Notification candidate not found: ${id}`);
-    candidate.status = status;
+    this.candidates.set(id, redactCompletedCandidate({ ...candidate, status }));
   }
 }
 
@@ -54,37 +64,58 @@ function openInboxDatabase(): Promise<IDBDatabase> {
   });
 }
 
+// Resolve writes only after commit: a successful request can still be rolled back.
+async function withInboxTransaction<T>(
+  mode: IDBTransactionMode,
+  run: (store: IDBObjectStore, setResult: (result: T) => void) => void,
+): Promise<T> {
+  const database = await openInboxDatabase();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const transaction = database.transaction(INBOX_STORE_NAME, mode);
+      let result: T;
+      transaction.oncomplete = () => resolve(result);
+      transaction.onabort = () => reject(transaction.error ?? new Error("Notification inbox transaction aborted"));
+      try {
+        run(transaction.objectStore(INBOX_STORE_NAME), (value) => { result = value; });
+      } catch (error) {
+        transaction.abort();
+        reject(error);
+      }
+    });
+  } finally {
+    database.close();
+  }
+}
+
 export class IndexedDbNotificationInboxRepository implements NotificationInboxRepository {
   async save(candidate: NotificationCandidate): Promise<void> {
-    const database = await openInboxDatabase();
-    await new Promise<void>((resolve, reject) => {
-      const request = database
-        .transaction(INBOX_STORE_NAME, "readwrite")
-        .objectStore(INBOX_STORE_NAME)
-        .put(candidate);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
+    await withInboxTransaction<void>("readwrite", (store) => {
+      store.put(redactCompletedCandidate(candidate));
     });
   }
 
   async listActionable(): Promise<NotificationCandidate[]> {
-    const database = await openInboxDatabase();
-    return new Promise((resolve, reject) => {
-      const request = database
-        .transaction(INBOX_STORE_NAME)
-        .objectStore(INBOX_STORE_NAME)
-        .getAll();
+    return withInboxTransaction<NotificationCandidate[]>("readwrite", (store, setResult) => {
+      const actionable: NotificationCandidate[] = [];
+      const request = store.openCursor();
       request.onsuccess = () => {
-        resolve(
-          (request.result as NotificationCandidate[])
-            .filter((candidate) => candidate.status === "needs_review")
-            .sort(
-              (first, second) =>
-                new Date(second.occurredAt).getTime() - new Date(first.occurredAt).getTime(),
-            ),
-        );
+        const cursor = request.result;
+        if (!cursor) {
+          setResult(actionable.sort(
+            (first, second) =>
+              new Date(second.occurredAt).getTime() - new Date(first.occurredAt).getTime(),
+          ));
+          return;
+        }
+        const candidate = cursor.value as NotificationCandidate;
+        if (candidate.status === "needs_review") actionable.push(candidate);
+        // Also clean legacy terminal records without changing the shared DB version.
+        if ((candidate.status === "confirmed" || candidate.status === "ignored") && "rawText" in candidate) {
+          cursor.update(redactCompletedCandidate(candidate));
+        }
+        cursor.continue();
       };
-      request.onerror = () => reject(request.error);
     });
   }
 
@@ -92,16 +123,15 @@ export class IndexedDbNotificationInboxRepository implements NotificationInboxRe
     id: string,
     status: NotificationCandidate["status"],
   ): Promise<void> {
-    const database = await openInboxDatabase();
-    const candidate = await new Promise<NotificationCandidate>((resolve, reject) => {
-      const request = database.transaction(INBOX_STORE_NAME).objectStore(INBOX_STORE_NAME).get(id);
+    let missing = false;
+    await withInboxTransaction<void>("readwrite", (store) => {
+      const request = store.get(id);
       request.onsuccess = () => {
-        if (!request.result) reject(new Error(`Notification candidate not found: ${id}`));
-        else resolve(request.result as NotificationCandidate);
+        const candidate = request.result as NotificationCandidate | undefined;
+        if (!candidate) { missing = true; return; }
+        store.put(redactCompletedCandidate({ ...candidate, status }));
       };
-      request.onerror = () => reject(request.error);
     });
-    candidate.status = status;
-    await this.save(candidate);
+    if (missing) throw new Error(`Notification candidate not found: ${id}`);
   }
 }
