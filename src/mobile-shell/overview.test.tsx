@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MobileOverview } from "./overview";
 const mocks = vi.hoisted(() => ({ latest: vi.fn(), save: vi.fn(), refresh: vi.fn() }));
 vi.mock("@/lib/offline/overview-snapshot-repository", () => ({
@@ -56,4 +56,17 @@ describe("local overview", () => {
     expect(fetch).toHaveBeenCalledWith("https://api.test/api/mobile/overview", expect.objectContaining({ headers: { Authorization: "Bearer synthetic" } }));
     await waitFor(() => expect(mocks.save).toHaveBeenCalled());
   });
+});
+
+it("revalidates the scoped snapshot when connectivity returns", async () => {
+  mocks.refresh.mockResolvedValue({ user: { id: "user-a" }, accessToken: "synthetic" });
+  const request = vi.spyOn(globalThis, "fetch")
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ ...data, accounts: [{ ...data.accounts[0], name: "Reconnected cash" }] })));
+  render(<MobileOverview userId="user-a" route="accounts" />);
+  await screen.findByText(/Synthetic cash/);
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  fireEvent(window, new Event("online"));
+  await screen.findByText(/Reconnected cash/);
+  expect(request).toHaveBeenCalledTimes(2);
 });
