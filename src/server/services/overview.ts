@@ -22,7 +22,7 @@ import {
 // como STRING (no Prisma.Decimal): el tipo del cliente coincide con el runtime.
 // Calcula todo con UNA query de movimientos + una de períodos + reducers en memoria.
 export async function getOverview(db: PrismaClient, userId: string) {
-  const [accounts, buckets, movementsRaw, periodsRaw, user] = await Promise.all([
+  const [accounts, buckets, movementsRaw, periodsRaw, user, recoveryGroups, recentMovements] = await Promise.all([
     db.account.findMany({
       where: { userId, archivedAt: null },
       orderBy: { createdAt: "asc" },
@@ -37,6 +37,14 @@ export async function getOverview(db: PrismaClient, userId: string) {
       select: { bucketId: true, allocated: true, sourceCurrency: true, indicativeRate: true },
     }),
     db.user.findUniqueOrThrow({ where: { id: userId }, select: { fxRateUsdArs: true } }),
+    db.recovery.groupBy({
+      by: ["currency"], where: { userId, status: "open" },
+      _sum: { amount: true }, _count: { _all: true },
+    }),
+    db.movement.findMany({
+      where: { userId }, take: 6, orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+      select: { id: true, type: true, description: true, occurredAt: true, currencyFrom: true, currencyTo: true, amountFrom: true, amountTo: true },
+    }),
   ]);
   const legs = movementsRaw.map(toLeg);
   const fxRef = user.fxRateUsdArs?.toString() ?? null;
@@ -145,5 +153,25 @@ export async function getOverview(db: PrismaClient, userId: string) {
     reconciliation,
     fxRateUsdArs: fxRef,
     netWorth,
+    summary: {
+      totals: (["ARS", "USD"] as const).filter((currency) => accountDtos.some((a) => a.currency === currency)).map((currency) => ({
+        currency,
+        real: sum(accountDtos.filter((a) => a.currency === currency && a.type !== "credit_card").map((a) => a.balance)).toString(),
+        debt: sum(accountDtos.filter((a) => a.currency === currency && a.type === "credit_card").map((a) => a.balance)).toString(),
+        toAssign: toAssignDtos.find((row) => row.currency === currency)?.amount ?? "0",
+        reconciliation: reconciliation.find((row) => row.currency === currency),
+      })),
+      recoveryTotals: recoveryGroups.flatMap((row) => {
+        const total = row._sum.amount?.toString() ?? "0";
+        return new Decimal(total).isZero() ? [] : [{ currency: row.currency, total, count: row._count._all }];
+      }).sort((a, b) => a.currency.localeCompare(b.currency)),
+      reconciliationIssues: reconciliation.filter((row) => !row.isReconciled),
+      overspentBucketIds: bucketDtos.filter((bucket) => new Decimal(bucket.available).lt(0)).map((bucket) => bucket.id),
+      recentMovements: recentMovements.map((movement) => ({
+        ...movement, occurredAt: movement.occurredAt.toISOString(),
+        amountFrom: movement.amountFrom?.toString() ?? null,
+        amountTo: movement.amountTo?.toString() ?? null,
+      })),
+    },
   };
 }
