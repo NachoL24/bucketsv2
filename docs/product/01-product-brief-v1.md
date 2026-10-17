@@ -1,4 +1,9 @@
-# Buckets — Product Brief V1
+# Buckets — Product Brief V1 (histórico)
+
+> Documento de discovery de mayo de 2026, conservado como referencia histórica.
+> Para el producto actual, estado de implementación y prioridades, consultar
+> [Estado actual de Buckets](02-current-product-status.md) y el [README](../../README.md).
+> Las fases futuras y el loop Telegram descritos aquí no son una lista de capacidades entregadas.
 
 > Estado: **borrador para revisión del CEO**
 > Versión: 0.1
