@@ -12,13 +12,13 @@ import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 public class BucketsNotificationListenerService extends NotificationListenerService {
     private static final String PREFS = "buckets-notification-capture";
     private static final String KEY_QUEUE = "queue";
-    private static final Pattern AMOUNT = Pattern.compile("(?:[$€]|ARS\\s*)?\\s*([0-9][0-9.,]*)");
 
     @Override
     public void onNotificationPosted(StatusBarNotification notification) {
@@ -29,16 +29,11 @@ public class BucketsNotificationListenerService extends NotificationListenerServ
         String title = titleValue == null ? "" : titleValue.toString();
         String rawText = extractNotificationText(notification, title);
         if (!isPaymentNotification(rawText)) return;
-        Matcher matcher = AMOUNT.matcher(rawText);
-        if (!matcher.find()) return;
-
-        String amount = normalizeAmount(matcher.group(1));
         try {
             JSONObject candidate = new JSONObject();
             candidate.put("id", UUID.randomUUID().toString());
             candidate.put("source", sourceName(packageName));
-            candidate.put("amount", amount);
-            candidate.put("currency", rawText.contains("USD") ? "USD" : "ARS");
+            candidate.put("packageName", packageName);
             candidate.put("occurredAt", isoDate(notification.getPostTime()));
             candidate.put("rawText", rawText);
             append(candidate);
@@ -73,53 +68,26 @@ public class BucketsNotificationListenerService extends NotificationListenerServ
     }
 
     private boolean isSupportedPackage(String packageName) {
-        String normalizedPackage = packageName.toLowerCase(Locale.ROOT);
-        return normalizedPackage.contains("google.android.apps.walletnfcrel")
-            || normalizedPackage.contains("galicia");
+        String normalized = packageName.toLowerCase(Locale.ROOT);
+        Set<String> defaults = new HashSet<>(Arrays.asList("google.android.apps.walletnfcrel", "galicia"));
+        for (String fragment : getSharedPreferences(PREFS, MODE_PRIVATE).getStringSet("parser_packages", defaults)) {
+            if (normalized.contains(fragment)) return true;
+        }
+        return false;
     }
 
     private boolean isPaymentNotification(String value) {
         String normalized = value.toLowerCase(Locale.ROOT);
-        if (normalized.contains("clima") || normalized.contains("pronóstico")
-            || normalized.contains("pronostico") || normalized.contains("weather")
-            || normalized.contains("nubla") || normalized.contains("temperatura")
-            || normalized.contains("humedad") || normalized.contains("lluvia")
-            || normalized.contains("grados")) return false;
-        return normalized.contains("pago") || normalized.contains("compra")
-            || normalized.contains("consumo") || normalized.contains("gastaste")
-            || normalized.contains("merchant") || normalized.contains("purchase")
-            || normalized.contains("charged") || normalized.contains("debit")
-            || normalized.contains("recibiste") || normalized.contains("recibió")
-            || normalized.contains("recibio") || normalized.contains("te envió")
-            || normalized.contains("te envio") || normalized.contains("transferencia")
-            || normalized.contains("acreditado") || normalized.contains("acreditada")
-            || normalized.contains("depósito") || normalized.contains("deposito");
+        Set<String> defaults = new HashSet<>(Arrays.asList("pago", "compra", "consumo", "gastaste", "purchase", "charged", "recibiste", "transferencia", "acreditado", "deposito", "depósito", "refund"));
+        for (String term : getSharedPreferences(PREFS, MODE_PRIVATE).getStringSet("parser_terms", defaults)) {
+            if (normalized.contains(term)) return true;
+        }
+        return false;
     }
 
     private String sourceName(String packageName) {
         if (packageName.contains("google")) return "Google Pay";
-        return "Galicia";
-    }
-
-    private String normalizeAmount(String value) {
-        String normalized = value.trim();
-        int lastDot = normalized.lastIndexOf('.');
-        int lastComma = normalized.lastIndexOf(',');
-        if (lastDot >= 0 && lastComma >= 0) {
-            if (lastDot > lastComma) {
-                normalized = normalized.replace(",", "");
-            } else {
-                normalized = normalized.replace(".", "").replace(",", ".");
-            }
-        } else if (lastDot >= 0) {
-            int decimals = normalized.length() - lastDot - 1;
-            if (decimals == 3) normalized = normalized.replace(".", "");
-        } else if (lastComma >= 0) {
-            int decimals = normalized.length() - lastComma - 1;
-            if (decimals == 3) normalized = normalized.replace(",", "");
-            else normalized = normalized.replace(",", ".");
-        }
-        return normalized;
+        return packageName.contains("galicia") ? "Galicia" : packageName;
     }
 
     private synchronized void append(JSONObject candidate) throws Exception {

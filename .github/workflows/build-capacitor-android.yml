@@ -1,6 +1,17 @@
 name: Build Capacitor Android
 
 on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - "android/**"
+      - "src/lib/mobile/**"
+      - "src/lib/offline/**"
+      - "src/components/offline-runtime.tsx"
+      - "src/mobile-shell/**"
+      - "capacitor.config.ts"
+      - "package*.json"
+      - ".github/workflows/build-capacitor-android.yml"
   workflow_dispatch:
     inputs:
       build_release:
@@ -14,6 +25,8 @@ on:
       - "android/**"
       - "src/mobile-shell/**"
       - "src/lib/mobile/**"
+      - "src/lib/offline/**"
+      - "src/components/offline-runtime.tsx"
       - "capacitor.config.ts"
       - "package.json"
       - "package-lock.json"
