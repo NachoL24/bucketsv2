@@ -27,6 +27,8 @@ export default function NotificacionesPage() {
   const [candidates, setCandidates] = useState<NotificationCandidate[]>([]);
   const [loading, setLoading] = useState(true);
   const [reviewing, setReviewing] = useState<NotificationCandidate | null>(null);
+  const [reviewAmount, setReviewAmount] = useState("");
+  const [reviewCurrency, setReviewCurrency] = useState<"ARS" | "USD" | "">("");
   const [movementType, setMovementType] = useState<"income" | "expense" | "transfer" | "credit_payment">("expense");
   const [accountFromId, setAccountFromId] = useState("");
   const [accountToId, setAccountToId] = useState("");
@@ -56,6 +58,7 @@ export default function NotificacionesPage() {
   async function confirmReview() {
     if (!reviewing) return;
     try {
+      if (!reviewCurrency) throw new Error("Elegí la moneda del movimiento");
       if (movementType === "expense" && sharedExpense) {
         if (!bucketId) throw new Error("Elegí una categoría para el gasto compartido");
         if (!sharedWith.trim()) throw new Error("A recuperar de es obligatorio");
@@ -66,8 +69,8 @@ export default function NotificacionesPage() {
       );
       const reviewed = buildMovementFromNotification({
         notificationId: reviewing.id,
-        amount: reviewing.amount,
-        currency: reviewing.currency,
+        amount: reviewAmount,
+        currency: reviewCurrency,
         occurredAt: reviewing.occurredAt,
         type: movementType,
         accountFromId: movementType === "income" ? undefined : accountFromId,
@@ -105,7 +108,9 @@ export default function NotificacionesPage() {
 
   function startReview(candidate: NotificationCandidate) {
     setReviewing(candidate);
-    setMovementType("expense");
+    setReviewAmount(candidate.amount);
+    setReviewCurrency(candidate.currency ?? "");
+    setMovementType(candidate.direction === "income" || candidate.direction === "transfer" ? candidate.direction : "expense");
     setAccountFromId("");
     setAccountToId("");
     setBucketId("");
@@ -117,8 +122,8 @@ export default function NotificacionesPage() {
 
   const accounts = overview.data?.accounts ?? [];
   const buckets = overview.data?.buckets ?? [];
-  const compatibleAccounts = accounts.filter((account) => account.currency === reviewing?.currency);
-  const compatibleBuckets = buckets.filter((bucket) => !bucket.isPaymentBucket && bucket.currency === reviewing?.currency);
+  const compatibleAccounts = accounts.filter((account) => account.currency === reviewCurrency);
+  const compatibleBuckets = buckets.filter((bucket) => !bucket.isPaymentBucket && bucket.currency === reviewCurrency);
 
   return (
     <div className="flex flex-col gap-6">
@@ -162,16 +167,21 @@ export default function NotificacionesPage() {
                     </p>
                   </div>
                   <p className="shrink-0 text-lg font-semibold tabular-nums text-primary">
-                    {formatCurrency(candidate.amount, candidate.currency)}
+                    {candidate.amount && candidate.currency ? formatCurrency(candidate.amount, candidate.currency) : "Importe / moneda por revisar"}
                   </p>
                 </div>
                 <div className="space-y-1 text-xs text-muted-foreground">
                   <p>Fuentes: {candidate.sources.join(" + ")}</p>
                   <p>{new Date(candidate.occurredAt).toLocaleString("es-AR")}</p>
                   <p className="whitespace-pre-line break-words">{candidate.rawText}</p>
+                  {candidate.confidence === "low" && <p className="text-sm text-amber-600">Revisá los datos detectados antes de confirmar.</p>}
                 </div>
                 {reviewing?.id === candidate.id ? (
                   <div className="space-y-3 rounded-xl border border-primary/30 bg-background/30 p-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="flex flex-col gap-2"><Label htmlFor={`notification-amount-${candidate.id}`}>Importe</Label><Input id={`notification-amount-${candidate.id}`} inputMode="decimal" value={reviewAmount} onChange={(event) => setReviewAmount(event.target.value)} /></div>
+                      <div className="flex flex-col gap-2"><Label htmlFor={`notification-currency-${candidate.id}`}>Moneda</Label><select className="h-11 rounded-xl border border-input bg-background/40 px-3 text-sm" id={`notification-currency-${candidate.id}`} value={reviewCurrency} onChange={(event) => { setReviewCurrency(event.target.value as "ARS" | "USD" | ""); setAccountFromId(""); setAccountToId(""); setBucketId(""); }}><option value="">Revisá la moneda</option><option value="ARS">ARS</option><option value="USD">USD</option></select></div>
+                    </div>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div className="flex flex-col gap-2">
                         <Label htmlFor={`notification-type-${candidate.id}`}>Tipo de movimiento</Label>

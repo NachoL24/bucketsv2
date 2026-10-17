@@ -1,4 +1,6 @@
 import React, { useEffect, useState, type ReactNode } from "react";
+import { useNotificationCapture } from "@/lib/offline/use-notification-capture";
+import { isCapacitorClient } from "@/lib/offline/submit";
 import { SecureSession } from "@/lib/mobile/secure-session";
 import { mobileAuthClient } from "./auth-client";
 import { logoutSession, refreshSession } from "./session-lifecycle";
@@ -37,6 +39,7 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  useNotificationCapture(isAuthenticated === true && isCapacitorClient());
 
   useEffect(() => {
     let mounted = true;

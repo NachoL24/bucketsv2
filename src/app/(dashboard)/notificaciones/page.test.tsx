@@ -199,6 +199,23 @@ describe("NotificacionesPage shared expense review (Issue #98)", () => {
     expect(updateStatusMock).toHaveBeenCalledWith("notif-1", "confirmed");
   });
 
+  it("requires manual amount and currency for an ambiguous parsed candidate", async () => {
+    listActionableMock.mockResolvedValue([{ ...mockCandidate, amount: "", currency: null, confidence: "low" }]);
+    render(<NotificacionesPage />);
+    await screen.findByText("Restaurante");
+    expect(screen.getByText(/Revisá los datos detectados/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /completar movimiento/i }));
+    fireEvent.click(screen.getByRole("button", { name: /confirmar movimiento/i }));
+    expect(mutateAsyncMock).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Moneda"), { target: { value: "ARS" } });
+    fireEvent.change(screen.getByLabelText(/cuenta \/ tarjeta/i), { target: { value: "acc-card-1" } });
+    fireEvent.click(screen.getByRole("button", { name: /confirmar movimiento/i }));
+    expect(mutateAsyncMock).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Importe"), { target: { value: "1234.56" } });
+    fireEvent.click(screen.getByRole("button", { name: /confirmar movimiento/i }));
+    await waitFor(() => expect(mutateAsyncMock).toHaveBeenCalledWith(expect.objectContaining({ amountTo: "1234.56", accountToId: "acc-card-1" })));
+  });
+
   it("does not show shared inputs for non-expense movement types", async () => {
     render(<NotificacionesPage />);
 
