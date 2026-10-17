@@ -110,6 +110,7 @@ describe("Mobile Session Lifecycle Helper", () => {
           body: JSON.stringify({
             refreshToken: mockSession.refreshToken,
           }),
+          signal: expect.anything(),
         }
       );
 
@@ -196,7 +197,7 @@ describe("Mobile Session Lifecycle Helper", () => {
       fetchSpy.mockRestore();
     });
 
-    it("clears native session and reports unauthenticated when remote refresh returns 500 server error", async () => {
+    it("preserves the native session on a 500 server error", async () => {
       vi.mocked(SecureSession.getSession).mockResolvedValue({ session: mockSession });
       vi.mocked(SecureSession.clearSession).mockResolvedValue(undefined);
 
@@ -208,14 +209,14 @@ describe("Mobile Session Lifecycle Helper", () => {
 
       const result = await refreshSession(defaultBaseUrl);
 
-      expect(SecureSession.clearSession).toHaveBeenCalledTimes(1);
+      expect(SecureSession.clearSession).not.toHaveBeenCalled();
       expect(SecureSession.saveSession).not.toHaveBeenCalled();
-      expect(result).toBeNull();
+      expect(result).toEqual(mockSession);
 
       fetchSpy.mockRestore();
     });
 
-    it("clears native session and reports unauthenticated when network request fails", async () => {
+    it("preserves the native session when offline", async () => {
       vi.mocked(SecureSession.getSession).mockResolvedValue({ session: mockSession });
       vi.mocked(SecureSession.clearSession).mockResolvedValue(undefined);
 
@@ -223,9 +224,9 @@ describe("Mobile Session Lifecycle Helper", () => {
 
       const result = await refreshSession(defaultBaseUrl);
 
-      expect(SecureSession.clearSession).toHaveBeenCalledTimes(1);
+      expect(SecureSession.clearSession).not.toHaveBeenCalled();
       expect(SecureSession.saveSession).not.toHaveBeenCalled();
-      expect(result).toBeNull();
+      expect(result).toEqual(mockSession);
 
       fetchSpy.mockRestore();
     });
@@ -498,6 +499,20 @@ describe("Mobile Session Lifecycle Helper", () => {
     });
   });
 
+  it.each([429, 502, 503])("retains credentials on temporary HTTP %s", async (status) => {
+    vi.mocked(SecureSession.getSession).mockResolvedValue({ session: mockSession });
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status }));
+    await expect(refreshSession(defaultBaseUrl)).resolves.toEqual(mockSession);
+    expect(SecureSession.clearSession).not.toHaveBeenCalled();
+    fetch.mockRestore();
+  });
+
+  it("does not destroy storage after a native read error", async () => {
+    vi.mocked(SecureSession.getSession).mockRejectedValueOnce(new Error("Storage unavailable"));
+    await expect(refreshSession(defaultBaseUrl)).resolves.toBeNull();
+    expect(SecureSession.clearSession).not.toHaveBeenCalled();
+  });
+
   describe("Requirement: Prevent concurrent refresh races with module single-flight promise", () => {
     it("deduplicates concurrent refreshSession calls into a single network request where both share one fetch and one outcome", async () => {
       vi.mocked(SecureSession.getSession).mockResolvedValue({ session: mockSession });
@@ -595,9 +610,9 @@ describe("Mobile Session Lifecycle Helper", () => {
 
       const [res1, res2] = await Promise.all([call1, call2]);
 
-      expect(res1).toBeNull();
-      expect(res2).toBeNull();
-      expect(SecureSession.clearSession).toHaveBeenCalledTimes(1);
+      expect(res1).toEqual(mockSession);
+      expect(res2).toEqual(mockSession);
+      expect(SecureSession.clearSession).not.toHaveBeenCalled();
 
       // Verify subsequent call starts a new request
       fetchSpy.mockResolvedValueOnce({
