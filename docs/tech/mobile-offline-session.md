@@ -14,6 +14,7 @@ y responde `private, no-store`. No modifica el ledger.
 El shell lee el snapshot de ese usuario antes de esperar renovación o red. Summary,
 Accounts y Buckets usan rutas locales y comparten la lectura; los montos se muestran
 como strings por moneda. Se indica si se está viendo el último resumen guardado.
+El evento de reconexión y el botón Actualizar resumen reintentan la lectura.
 Una respuesta del servidor reemplaza el snapshot validado; una respuesta tardía no
 puede reemplazar los datos de otra sesión ni reabrir una pantalla tras logout.
 

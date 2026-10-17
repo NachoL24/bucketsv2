@@ -12,6 +12,12 @@ const repository = new IndexedDbOverviewSnapshotRepository();
 export function MobileOverview({ userId, route }: { userId: string; route: string }) {
   const [snapshot, setSnapshot] = useState<{ userId: string; data: Overview; capturedAt: string; cached: boolean }>();
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const online = () => setAttempt((value) => value + 1);
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, []);
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
@@ -40,12 +46,14 @@ export function MobileOverview({ userId, route }: { userId: string; route: strin
     setFailed(false);
     void load().catch(() => { if (!cancelled) setFailed(true); });
     return () => { cancelled = true; controller.abort(); };
-  }, [userId]);
+  }, [userId, attempt]);
   // Do not display an earlier account's data during a user change.
   const current = snapshot?.userId === userId ? snapshot : undefined;
-  if (!current) return <p role="status">{failed ? "No hay un resumen guardado. Conectate para cargarlo." : "Cargando resumen..."}</p>;
+  const retry = <button type="button" onClick={() => setAttempt((value) => value + 1)}>Actualizar resumen</button>;
+  if (!current) return <div><p role="status">{failed ? "No hay un resumen guardado. Conectate para cargarlo." : "Cargando resumen..."}</p>{retry}</div>;
   const { accounts, buckets, toAssign } = current.data;
   return <section aria-label="Resumen local">
+    {retry}
     <p role="status">{current.cached ? "Último resumen guardado" : "Resumen actualizado"} · {new Date(current.capturedAt).toLocaleString("es-AR")}</p>
     {route === "summary" && <div>{toAssign.map((row) => <p key={row.currency}>Para asignar · {formatCurrency(row.amount, row.currency)}</p>)}</div>}
     {(route === "summary" || route === "accounts") && <div><h2>Cuentas</h2>{accounts.map((a) => <p key={a.id}>{a.name} · {formatCurrency(a.balance, a.currency)}</p>)}</div>}

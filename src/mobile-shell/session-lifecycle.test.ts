@@ -513,6 +513,23 @@ describe("Mobile Session Lifecycle Helper", () => {
     expect(SecureSession.clearSession).not.toHaveBeenCalled();
   });
 
+  it("logs out using the rotated credential if refresh was already in flight", async () => {
+    const rotated = { ...mockSession, accessToken: rotatedAccessToken, refreshToken: rotatedRefreshToken };
+    vi.mocked(SecureSession.getSession).mockResolvedValueOnce({ session: mockSession }).mockResolvedValue({ session: rotated });
+    let finish!: (response: Response) => void;
+    const request = vi.spyOn(globalThis, "fetch")
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const refresh = refreshSession(defaultBaseUrl);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+    const logout = logoutSession(defaultBaseUrl);
+    finish(new Response(JSON.stringify({ accessToken: rotatedAccessToken, refreshToken: rotatedRefreshToken })));
+    await Promise.all([refresh, logout]);
+    expect(request).toHaveBeenLastCalledWith(`${defaultBaseUrl}/api/mobile/auth/logout`, expect.objectContaining({ headers: { Authorization: `Bearer ${rotatedAccessToken}` } }));
+    expect(SecureSession.clearSession).toHaveBeenCalledTimes(1);
+    request.mockRestore();
+  });
+
   describe("Requirement: Prevent concurrent refresh races with module single-flight promise", () => {
     it("deduplicates concurrent refreshSession calls into a single network request where both share one fetch and one outcome", async () => {
       vi.mocked(SecureSession.getSession).mockResolvedValue({ session: mockSession });
