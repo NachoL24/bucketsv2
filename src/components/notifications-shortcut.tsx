@@ -13,7 +13,11 @@ export function NotificationsShortcut() {
   const [count, setCount] = useState(0);
   const refresh = useCallback(async () => {
     if (!isCapacitorClient()) return;
-    setCount((await inbox.listActionable()).length);
+    try {
+      setCount((await inbox.listActionable()).length);
+    } catch {
+      // Optional badge refresh must not leak storage/crypto errors to telemetry.
+    }
   }, []);
 
   useEffect(() => {

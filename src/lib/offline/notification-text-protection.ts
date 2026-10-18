@@ -17,10 +17,14 @@ export const notificationTextProtection: NotificationTextProtection = {
     // Browser-only installations have no protected native key. Keep derived
     // fields for review, but never persist raw text with a key beside the data.
     if (Capacitor.getPlatform() !== "android") return null;
-    return (await NotificationCapture.sealText({ id, text: text.slice(0, 65536) })).ciphertext;
+    const result = await NotificationCapture.sealText({ id, text: text.slice(0, 65536) });
+    if (typeof result.ciphertext !== "string" || !result.ciphertext.startsWith("v1.")) throw new Error("Protected notification text unavailable");
+    return result.ciphertext;
   },
   async open(id, ciphertext) {
     if (Capacitor.getPlatform() !== "android") throw new Error("Protected notification text unavailable");
-    return (await NotificationCapture.openText({ id, ciphertext })).text;
+    const result = await NotificationCapture.openText({ id, ciphertext });
+    if (typeof result.text !== "string") throw new Error("Protected notification text unavailable");
+    return result.text;
   },
 };

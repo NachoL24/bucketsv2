@@ -20,6 +20,10 @@ describe("notification text protection", () => {
     mocks.sealText.mockRejectedValue(new Error("keystore unavailable"));
     await expect(notificationTextProtection.seal("candidate-id", "sensitive text")).rejects.toThrow("keystore unavailable");
   });
+  it("rejects an invalid bridge response rather than acknowledging unprotected text", async () => {
+    mocks.sealText.mockResolvedValue({ ciphertext: null });
+    await expect(notificationTextProtection.seal("candidate-id", "synthetic purchase")).rejects.toThrow("unavailable");
+  });
   it("does not persist raw text or generate a local key in a browser", async () => {
     mocks.platform.mockReturnValue("web");
     expect(await notificationTextProtection.seal("candidate-id", "synthetic purchase")).toBeNull();

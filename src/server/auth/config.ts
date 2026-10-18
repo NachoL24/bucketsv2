@@ -1,3 +1,4 @@
+import { logger } from "@/lib/logger";
 import type { NextAuthConfig } from "next-auth";
 import Google from "next-auth/providers/google";
 import { googleEnabled, resolveGoogleUser } from "./google";
@@ -6,7 +7,6 @@ import { z } from "zod";
 
 import { db } from "@/server/db";
 import { verifyPassword } from "./password";
-import { logger } from "@/lib/logger";
 
 const credentialsSchema = z.object({
   email: z.string().email(),
