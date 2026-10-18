@@ -1,4 +1,5 @@
 "use client";
+import { FeatureLink } from "@/features/shared/link";
 import React, { type ReactNode } from "react";
 import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CreditCard, Landmark, PiggyBank, WalletCards } from "lucide-react";
 import { formatCurrency, ACCOUNT_TYPE_LABELS, MOVEMENT_TYPE_LABELS } from "@/lib/format";
@@ -59,7 +60,7 @@ function TrustSummary({ reconciliationIssues, overspentCount, aRecuperar }: Trus
         ))}
 
         {overspentCount > 0 && (
-          <a
+          <FeatureLink
             href="/buckets"
             className="flex items-start justify-between gap-3 rounded-lg bg-background/60 px-3 py-2 text-sm transition hover:bg-background"
           >
@@ -68,11 +69,11 @@ function TrustSummary({ reconciliationIssues, overspentCount, aRecuperar }: Trus
               <p className="text-xs text-muted-foreground">Necesitan cobertura para cerrar</p>
             </div>
             <span className="shrink-0 font-semibold text-destructive">{overspentCount}</span>
-          </a>
+          </FeatureLink>
         )}
 
         {aRecuperar.map((row) => (
-          <a
+          <FeatureLink
             key={row.currency}
             href="/movimientos"
             className="flex items-start justify-between gap-3 rounded-lg bg-background/60 px-3 py-2 text-sm transition hover:bg-background"
@@ -84,7 +85,7 @@ function TrustSummary({ reconciliationIssues, overspentCount, aRecuperar }: Trus
             <span className="shrink-0 font-semibold tabular-nums text-primary">
               {formatCurrency(row.total, row.currency)}
             </span>
-          </a>
+          </FeatureLink>
         ))}
       </CardContent>
     </Card>
@@ -179,21 +180,21 @@ health: (<Card className="glass-panel"><CardHeader><CardTitle className="flex it
             const target = b.monthlyTarget ?? b.goalTarget;
             const percent = target && Number(target) > 0 ? Math.min(100, Math.max(0, Number(b.available) / Number(target) * 100)) : null;
             const negative = Number(b.available) < 0;
-            return <a key={b.id} href={`/buckets/${b.id}`} className="block rounded-lg p-2 transition hover:bg-muted/60"><div className="flex items-center justify-between gap-3 text-sm"><span className="truncate font-medium">{b.name}</span><span className={`shrink-0 font-semibold ${negative ? "text-destructive" : "tabular-nums"}`}>{formatCurrency(b.available, b.currency)}</span></div>{percent !== null && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full ${negative ? "bg-destructive" : "bg-primary"}`} style={{ width: `${percent}%` }} /></div>}</a>;
+            return <FeatureLink key={b.id} href={`/buckets/${b.id}`} className="block rounded-lg p-2 transition hover:bg-muted/60"><div className="flex items-center justify-between gap-3 text-sm"><span className="truncate font-medium">{b.name}</span><span className={`shrink-0 font-semibold ${negative ? "text-destructive" : "tabular-nums"}`}>{formatCurrency(b.available, b.currency)}</span></div>{percent !== null && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full ${negative ? "bg-destructive" : "bg-primary"}`} style={{ width: `${percent}%` }} /></div>}</FeatureLink>;
           })}
-          {activeBuckets.length > 8 && <a href="/buckets" className="block pt-1 text-sm font-medium text-primary hover:underline">Ver todos los buckets →</a>}
+          {activeBuckets.length > 8 && <FeatureLink href="/buckets" className="block pt-1 text-sm font-medium text-primary hover:underline">Ver todos los buckets →</FeatureLink>}
         </CardContent></Card>),
 cards: (<Card className="glass-panel"><CardHeader><CardTitle className="flex items-center gap-2 text-base"><CreditCard className="size-4 text-primary" /> Tarjetas</CardTitle></CardHeader><CardContent className="space-y-3">
           {cards.length === 0 && <p className="text-sm text-muted-foreground">No hay tarjetas cargadas.</p>}
-          {cards.map((card) => { const payment = buckets.find((b) => b.id === card.paymentBucketId); return <a key={card.id} href={`/accounts/${card.id}`} className="flex items-center justify-between rounded-lg border p-3 transition hover:bg-muted/50"><div><p className="font-medium">{card.name}</p><p className="text-xs text-muted-foreground">{payment ? `Reserva: ${formatCurrency(payment.available, payment.currency)}` : "Sin bucket de pago"}</p></div><p className="font-semibold tabular-nums">{formatCurrency(card.balance, card.currency)}</p></a>; })}
+          {cards.map((card) => { const payment = buckets.find((b) => b.id === card.paymentBucketId); return <FeatureLink key={card.id} href={`/accounts/${card.id}`} className="flex items-center justify-between rounded-lg border p-3 transition hover:bg-muted/50"><div><p className="font-medium">{card.name}</p><p className="text-xs text-muted-foreground">{payment ? `Reserva: ${formatCurrency(payment.available, payment.currency)}` : "Sin bucket de pago"}</p></div><p className="font-semibold tabular-nums">{formatCurrency(card.balance, card.currency)}</p></FeatureLink>; })}
         </CardContent></Card>),
 activity: (<Card className="glass-panel"><CardHeader><CardTitle className="flex items-center gap-2 text-base"><ArrowDownLeft className="size-4 text-primary" /> Actividad reciente</CardTitle></CardHeader><CardContent className="space-y-1">
           {!summary && <p className="text-sm text-muted-foreground">Sincronizá para actualizar la actividad y los indicadores.</p>}
           {recentMovements.map((m) => { const incoming = m.type === "income"; const currency = m.currencyTo ?? m.currencyFrom ?? "ARS"; const amount = m.amountTo ?? m.amountFrom ?? "0"; return <div key={m.id} className="flex items-center gap-3 rounded-lg px-2 py-2.5"><div className={`rounded-full p-2 ${incoming ? "bg-emerald-500/10 text-emerald-600" : "bg-muted text-muted-foreground"}`}>{incoming ? <ArrowDownLeft className="size-4" /> : <ArrowUpRight className="size-4" />}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{m.description || MOVEMENT_TYPE_LABELS[m.type] || "Movimiento"}</p><p className="text-xs text-muted-foreground">{new Date(m.occurredAt).toLocaleDateString("es-AR")} · {MOVEMENT_TYPE_LABELS[m.type] || m.type}</p></div><SignedAmount value={amount} currency={currency} positive={incoming} /></div>; })}
           {summary && recentMovements.length === 0 && <p className="text-sm text-muted-foreground">Todavía no hay movimientos.</p>}
-          <a href="/historial" className="block pt-2 text-sm font-medium text-primary hover:underline">Ver historial completo →</a>
+          <FeatureLink href="/historial" className="block pt-2 text-sm font-medium text-primary hover:underline">Ver historial completo →</FeatureLink>
         </CardContent></Card>),
-accounts: (<section><div className="mb-3 flex items-center justify-between"><h2 className="text-base font-semibold">Cuentas</h2><a href="/cuentas" className="text-sm font-medium text-primary hover:underline">Ver todas →</a></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{accounts.slice(0, 6).map((a) => <a key={a.id} href={`/accounts/${a.id}`} className="flex items-center justify-between rounded-xl border bg-card p-4 transition hover:-translate-y-0.5 hover:shadow-sm"><div><p className="font-medium">{a.name}</p><p className="text-xs text-muted-foreground">{ACCOUNT_TYPE_LABELS[a.type]}</p></div><span className="font-semibold tabular-nums">{formatCurrency(a.balance, a.currency)}</span></a>)}</div></section>),
+accounts: (<section><div className="mb-3 flex items-center justify-between"><h2 className="text-base font-semibold">Cuentas</h2><FeatureLink href="/cuentas" className="text-sm font-medium text-primary hover:underline">Ver todas →</FeatureLink></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{accounts.slice(0, 6).map((a) => <FeatureLink key={a.id} href={`/accounts/${a.id}`} className="flex items-center justify-between rounded-xl border bg-card p-4 transition hover:-translate-y-0.5 hover:shadow-sm"><div><p className="font-medium">{a.name}</p><p className="text-xs text-muted-foreground">{ACCOUNT_TYPE_LABELS[a.type]}</p></div><span className="font-semibold tabular-nums">{formatCurrency(a.balance, a.currency)}</span></FeatureLink>)}</div></section>),
 recoveries: (<TrustSummary reconciliationIssues={[]} overspentCount={0} aRecuperar={summary?.recoveryTotals ?? []} />),
 
   };
@@ -208,7 +209,7 @@ recoveries: (<TrustSummary reconciliationIssues={[]} overspentCount={0} aRecuper
         <section className="rounded-xl border border-destructive/30 bg-destructive/5 p-4" aria-label="Buckets sobregirados">
           <div className="flex items-center gap-2"><span className="size-2 rounded-full bg-destructive" /><h2 className="font-semibold text-destructive">Hay buckets que necesitan cobertura</h2></div>
           <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {overspent.map((b) => <a key={b.id} href={`/buckets/${b.id}`} className="flex items-center justify-between rounded-lg bg-background/70 px-3 py-2 text-sm transition hover:bg-background"><span>{b.name}</span><span className="font-semibold text-destructive">Faltan {formatCurrency(Math.abs(Number(b.available)).toString(), b.currency)}</span></a>)}
+            {overspent.map((b) => <FeatureLink key={b.id} href={`/buckets/${b.id}`} className="flex items-center justify-between rounded-lg bg-background/70 px-3 py-2 text-sm transition hover:bg-background"><span>{b.name}</span><span className="font-semibold text-destructive">Faltan {formatCurrency(Math.abs(Number(b.available)).toString(), b.currency)}</span></FeatureLink>)}
           </div>
         </section>
       )}
