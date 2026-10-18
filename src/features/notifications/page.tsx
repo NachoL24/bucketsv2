@@ -1,15 +1,13 @@
 "use client";
 import React from "react";
 
-import type { FeatureClient } from "@/features/shared/client";
-import type { inferRouterInputs } from "@trpc/server";
-import type { AppRouter } from "@/server/trpc/router";
-import type { getOverview } from "@/server/services/overview";
+import { webFeatures } from "@/features/shared/client";
 import { RuleReview } from "@/features/rules/review";
 import { useState, useRef } from "react";
 import { Bell, Clock3, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 
+import { api } from "@/trpc/react";
 import { buildMovementFromNotification } from "@/lib/offline/notification-review";
 import { IndexedDbOutboxRepository } from "@/lib/offline/outbox";
 import { Button } from "@/components/ui/button";
@@ -22,28 +20,12 @@ import { type NotificationCandidate } from "@/lib/offline/notifications";
 import { isCapacitorClient } from "@/lib/offline/submit";
 import { NotificationCapture } from "@/lib/offline/notification-capture";
 
-export type NotificationOverview = Pick<
-  Awaited<ReturnType<typeof getOverview>>,
-  "accounts" | "buckets"
->;
-type CreateInput = inferRouterInputs<AppRouter>["movement"]["create"];
-export function NotificationReviewPage({
-  overview,
-  create,
-  client,
-  allowOfflineQueue = true,
-}: {
-  overview: { data?: NotificationOverview | null };
-  create: {
-    mutateAsync: (input: CreateInput) => Promise<unknown>;
-    isPending: boolean;
-  };
-  client: FeatureClient;
-  allowOfflineQueue?: boolean;
-}) {
+export function NotificacionesPage() {
+  const overview = api.overview.get.useQuery();
+  const create = api.movement.create.useMutation();
   const reviewRequests = useRef(new Map<string, string>());
   const [ruleDecision, setRuleDecision] = useState<Awaited<
-    ReturnType<FeatureClient["rulesPreview"]>
+    ReturnType<typeof webFeatures.rulesPreview>
   > | null>(null);
   const { candidates, loading, refresh, updateStatus, markConfirmed } =
     useNotificationInbox();
@@ -134,18 +116,12 @@ export function NotificationReviewPage({
             err instanceof Error &&
             err.message.includes("Regla pendiente de revisión")
           ) {
-            setRuleDecision(await client.rulesPreview(payload));
+            setRuleDecision(await webFeatures.rulesPreview(payload));
             return;
           }
           throw err;
         }
       } else {
-        if (!allowOfflineQueue) {
-          toast.info(
-            "Sin conexión: la notificación sigue guardada. Confirmala cuando vuelva internet.",
-          );
-          return;
-        }
         await new IndexedDbOutboxRepository().enqueue({
           clientMutationId,
           payload,
@@ -270,8 +246,7 @@ export function NotificationReviewPage({
                     {new Date(candidate.occurredAt).toLocaleString("es-AR")}
                   </p>
                   <p className="whitespace-pre-line break-words">
-                    {candidate.rawText ??
-                      "El texto original ya no está disponible. Podés revisar y completar los datos del movimiento."}
+                    {candidate.rawText ?? "El texto original ya no está disponible. Podés revisar y completar los datos del movimiento."}
                   </p>
                   {candidate.confidence === "low" && (
                     <p className="text-sm text-amber-600">

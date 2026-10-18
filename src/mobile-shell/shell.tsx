@@ -1,4 +1,3 @@
-import { NativeNotificationsPage } from "@/features/notifications/native-page";
 import React, {
   useEffect,
   useState,
@@ -76,14 +75,11 @@ export function MobileShell({
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const featureClient = useMemo(
     () =>
-      createFeatureClient(async (rotate) => {
+      createFeatureClient(async () => {
         if (!localSession) throw new Error("Iniciá sesión para continuar.");
-        const session = rotate ? await refreshSession() : await readSession();
-        if (!session || session.user.id !== localSession.user.id)
-          throw new Error("Iniciá sesión para continuar.");
         return {
           baseUrl: getMobileApiBaseUrl(),
-          accessToken: session.accessToken,
+          accessToken: localSession.accessToken,
         };
       }),
     [localSession],
@@ -305,15 +301,7 @@ export function MobileShell({
           </div>
         )}
         {currentRoute === "notifications" && (
-          <div data-testid="route-notifications">
-            Notifications
-            {localSession && (
-              <NativeNotificationsPage
-                userId={localSession.user.id}
-                client={featureClient}
-              />
-            )}
-          </div>
+          <div data-testid="route-notifications">Notifications</div>
         )}
       </main>
       <nav

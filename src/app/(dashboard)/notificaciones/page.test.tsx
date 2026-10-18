@@ -65,12 +65,9 @@ vi.mock("sonner", () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
-    info: vi.fn(),
   },
 }));
 
-import { NativeNotificationsPage } from "@/features/notifications/native-page";
-import type { FeatureClient } from "@/features/shared/client";
 import NotificacionesPage from "./page";
 import { toast } from "sonner";
 
@@ -282,19 +279,6 @@ describe("NotificacionesPage shared expense review (Issue #98)", () => {
     }
     expect(enqueueMock.mock.calls[0]?.[0].payload).not.toHaveProperty("rawText");
     expect(mutateAsyncMock).not.toHaveBeenCalled();
-  });
-
-  it("keeps native offline candidates actionable until online confirmation", async () => {
-    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    const client = { notificationContext: vi.fn().mockResolvedValue({ accounts: [{ id: "cash", name: "Synthetic cash", type: "cash", currency: "ARS" }], buckets: [] }), notificationConfirm: mutateAsyncMock } as unknown as FeatureClient;
-    render(<NativeNotificationsPage userId="synthetic-user" client={client} />);
-    await screen.findByText("Restaurante");
-    fireEvent.click(screen.getByRole("button", { name: /completar movimiento/i }));
-    await screen.findByRole("option", { name: /Synthetic cash/ });
-    fireEvent.change(screen.getByLabelText(/cuenta \/ tarjeta/i), { target: { value: "cash" } });
-    fireEvent.click(screen.getByRole("button", { name: /confirmar movimiento/i }));
-    await waitFor(() => expect(toast.info).toHaveBeenCalledWith(expect.stringContaining("notificación sigue guardada")));
-    expect(updateStatusMock).not.toHaveBeenCalled(); expect(enqueueMock).not.toHaveBeenCalled(); expect(mutateAsyncMock).not.toHaveBeenCalled();
   });
 
   it("requires manual amount and currency for an ambiguous parsed candidate", async () => {
