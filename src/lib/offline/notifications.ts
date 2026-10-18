@@ -2,7 +2,12 @@ export type NotificationCandidateInput = {
   id?: string;
   source: string;
   amount: string;
-  currency: "ARS" | "USD";
+  currency: "ARS" | "USD" | null;
+  provider?: string;
+  direction?: "expense" | "income" | "transfer" | "unknown";
+  confidence?: "high" | "low";
+  parseIssues?: string[];
+  fingerprint?: string;
   occurredAt: string;
   rawText: string;
   merchant?: string;
@@ -41,7 +46,11 @@ function canGroup(
   first: Omit<NotificationCandidateInput, "rawText">,
   second: Omit<NotificationCandidateInput, "rawText">,
 ): boolean {
-  if (first.currency !== second.currency || first.amount !== second.amount) return false;
+  if (!first.currency || !second.currency || !first.amount || !second.amount || first.currency !== second.currency || first.amount !== second.amount) return false;
+  if (first.direction && second.direction && first.direction !== second.direction) return false;
+  if (normalize(first.source) === normalize(second.source)) {
+    return Boolean((first.id && first.id === second.id) || (first.fingerprint && first.fingerprint === second.fingerprint));
+  }
 
   const elapsed = Math.abs(
     new Date(first.occurredAt).getTime() - new Date(second.occurredAt).getTime(),

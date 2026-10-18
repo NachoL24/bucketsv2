@@ -9,6 +9,9 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONArray;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.Locale;
 
 @CapacitorPlugin(name = "NotificationCapture")
 public class BucketsNotificationCapturePlugin extends Plugin {
@@ -18,6 +21,30 @@ public class BucketsNotificationCapturePlugin extends Plugin {
     public void openNotificationAccessSettings(PluginCall call) {
         getContext().startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
         call.resolve();
+    }
+
+    @com.getcapacitor.PluginMethod
+    public void configure(PluginCall call) {
+        try {
+            Set<String> packages = readTerms(call.getArray("packageFragments"));
+            Set<String> terms = readTerms(call.getArray("financialTerms"));
+            getContext().getSharedPreferences("buckets-notification-capture", android.content.Context.MODE_PRIVATE)
+                .edit().putStringSet("parser_packages", packages).putStringSet("parser_terms", terms).apply();
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("Invalid parser configuration");
+        }
+    }
+
+    private Set<String> readTerms(JSONArray values) throws Exception {
+        if (values == null || values.length() == 0 || values.length() > 64) throw new IllegalArgumentException();
+        Set<String> terms = new HashSet<>();
+        for (int index = 0; index < values.length(); index++) {
+            String value = values.getString(index).trim().toLowerCase(Locale.ROOT);
+            if (value.isEmpty() || value.length() > 100) throw new IllegalArgumentException();
+            terms.add(value);
+        }
+        return terms;
     }
 
     @com.getcapacitor.PluginMethod
