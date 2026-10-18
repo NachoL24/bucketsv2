@@ -22,6 +22,10 @@ export function useNotificationInbox() {
       setLoading(false);
       toast.error("No se pudo cargar la bandeja de notificaciones");
     });
+    const interval = window.setInterval(() => {
+      void refresh().catch(() => {});
+    }, 3000);
+    return () => window.clearInterval(interval);
   }, [refresh]);
 
   async function updateStatus(

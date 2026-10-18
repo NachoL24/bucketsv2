@@ -5,24 +5,32 @@ export type FeatureClient = {
   ) => Promise<Awaited<ReturnType<FeatureHandlers[K]>>>;
 };
 export function createFeatureClient(
-  connection?: () => Promise<{ baseUrl: string; accessToken: string }>,
+  connection?: (
+    refresh?: boolean,
+  ) => Promise<{ baseUrl: string; accessToken: string }>,
 ): FeatureClient {
   return new Proxy({} as FeatureClient, {
     get:
       (_target, operation: string) =>
       async (input: unknown = {}) => {
-        const remote = connection ? await connection() : null;
-        const response = await fetch(`${remote?.baseUrl ?? ""}/api/features`, {
-          method: "POST",
-          credentials: remote ? "omit" : "same-origin",
-          headers: {
-            "Content-Type": "application/json",
-            ...(remote
-              ? { Authorization: `Bearer ${remote.accessToken}` }
-              : {}),
-          },
-          body: JSON.stringify({ operation, input }),
-        });
+        const body = JSON.stringify({ operation, input });
+        const send = async (refresh = false) => {
+          const remote = connection ? await connection(refresh) : null;
+          return fetch(`${remote?.baseUrl ?? ""}/api/features`, {
+            method: "POST",
+            credentials: remote ? "omit" : "same-origin",
+            headers: {
+              "Content-Type": "application/json",
+              ...(remote
+                ? { Authorization: `Bearer ${remote.accessToken}` }
+                : {}),
+            },
+            body,
+          });
+        };
+        let response = await send();
+        // A 401 has not executed the command. Rotate once, preserving its UUID.
+        if (response.status === 401 && connection) response = await send(true);
         const result = await response.json();
         if (!response.ok || result.error)
           throw new Error(result.error ?? "No se pudo completar la solicitud.");

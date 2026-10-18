@@ -1,3 +1,4 @@
+import { notificationHandlers } from "./notifications-handlers";
 import type { PrismaClient } from "@prisma/client";
 import { dashboardHandlers } from "./dashboard-handlers";
 import { reportsHandlers } from "./reports-handlers";
@@ -8,6 +9,7 @@ import { installmentsHandlers } from "./installments-handlers";
 import { historyHandlers } from "./history-handlers";
 export function featureHandlers(db: PrismaClient, userId: string) {
   return {
+    ...notificationHandlers(db, userId),
     ...dashboardHandlers(db, userId),
     ...reportsHandlers(db, userId),
     ...contactsHandlers(db, userId),
