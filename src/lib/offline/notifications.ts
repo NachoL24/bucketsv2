@@ -9,8 +9,9 @@ export type NotificationCandidateInput = {
   accountHint?: string;
 };
 
-export type NotificationCandidate = NotificationCandidateInput & {
+export type NotificationCandidate = Omit<NotificationCandidateInput, "rawText"> & {
   id: string;
+  rawText?: string;
   sources: string[];
   status: "needs_review" | "deferred" | "confirmed" | "ignored";
 };
@@ -36,7 +37,10 @@ function areRelatedProviders(first: string, second: string): boolean {
   );
 }
 
-function canGroup(first: NotificationCandidateInput, second: NotificationCandidateInput): boolean {
+function canGroup(
+  first: Omit<NotificationCandidateInput, "rawText">,
+  second: Omit<NotificationCandidateInput, "rawText">,
+): boolean {
   if (first.currency !== second.currency || first.amount !== second.amount) return false;
 
   const elapsed = Math.abs(

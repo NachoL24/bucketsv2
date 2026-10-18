@@ -49,8 +49,12 @@ export default function NotificacionesPage() {
   }, [refresh]);
 
   async function updateStatus(id: string, status: NotificationCandidate["status"]) {
-    await inbox.updateStatus(id, status);
-    await refresh();
+    try {
+      await inbox.updateStatus(id, status);
+      await refresh();
+    } catch {
+      toast.error("No se pudo actualizar la notificación");
+    }
   }
 
   async function confirmReview() {
