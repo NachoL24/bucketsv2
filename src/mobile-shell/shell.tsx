@@ -1,9 +1,11 @@
-import React, { useEffect, useState, type ReactNode } from "react";
+import React, { useEffect, useState, useRef, type ReactNode } from "react";
 import { useNotificationCapture } from "@/lib/offline/use-notification-capture";
 import { isCapacitorClient } from "@/lib/offline/submit";
 import { SecureSession } from "@/lib/mobile/secure-session";
+import { MobileOverview } from "./overview";
+import type { MobileSecureSession } from "@/lib/mobile/secure-session";
 import { mobileAuthClient } from "./auth-client";
-import { logoutSession, refreshSession } from "./session-lifecycle";
+import { logoutSession, readSession, refreshSession } from "./session-lifecycle";
 
 export type MobileShellRoute =
   | "summary"
@@ -32,6 +34,8 @@ const TABS: { route: MobileShellRoute; label: string }[] = [
  * without relying on `capacitor.config.ts` server.url or Next.js SSR.
  */
 export function MobileShell({ initialRoute = "summary" }: MobileShellProps): ReactNode {
+  const [localSession, setLocalSession] = useState<MobileSecureSession | null>(null);
+  const authGeneration = useRef(0);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [currentRoute, setCurrentRoute] = useState<MobileShellRoute>(initialRoute);
   const [email, setEmail] = useState("");
@@ -43,14 +47,22 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
 
   useEffect(() => {
     let mounted = true;
-    refreshSession()
+    const generation = authGeneration.current;
+    readSession().then((stored) => {
+      if (mounted && authGeneration.current === generation && stored) {
+        setLocalSession(stored);
+        setIsAuthenticated(true);
+      }
+      return refreshSession();
+    })
       .then((session) => {
-        if (mounted) {
+        if (mounted && authGeneration.current === generation) {
+          setLocalSession(session);
           setIsAuthenticated(Boolean(session));
         }
       })
       .catch(() => {
-        if (mounted) {
+        if (mounted && authGeneration.current === generation) {
           setIsAuthenticated(false);
         }
       });
@@ -78,6 +90,8 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
         user: authResponse.user,
       });
 
+      authGeneration.current += 1;
+      setLocalSession({ accessToken: authResponse.accessToken, refreshToken: authResponse.refreshToken, user: authResponse.user });
       setIsAuthenticated(true);
       setCurrentRoute("summary");
     } catch {
@@ -89,12 +103,14 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
   };
 
   const handleLogout = async () => {
+    authGeneration.current += 1;
     setIsLoggingOut(true);
     try {
       await logoutSession();
     } catch {
       // Local logout must complete even if lifecycle logout encounters a remote error
     } finally {
+      setLocalSession(null);
       setIsAuthenticated(false);
       setCurrentRoute(initialRoute);
       setIsLoggingOut(false);
@@ -171,6 +187,7 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
         </button>
       </header>
       <main>
+        {localSession && ["summary", "accounts", "buckets"].includes(currentRoute) && <MobileOverview userId={localSession.user.id} route={currentRoute} />}
         {currentRoute === "summary" && <div data-testid="route-summary">Summary</div>}
         {currentRoute === "accounts" && <div data-testid="route-accounts">Accounts</div>}
         {currentRoute === "buckets" && <div data-testid="route-buckets">Buckets</div>}

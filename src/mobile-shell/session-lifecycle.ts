@@ -1,4 +1,5 @@
 import { SecureSession, type MobileSecureSession } from "@/lib/mobile/secure-session";
+import { IndexedDbOverviewSnapshotRepository } from "@/lib/offline/overview-snapshot-repository";
 import { getMobileApiBaseUrl } from "./auth-client";
 
 export interface MobileAuthRefreshResponse {
@@ -69,24 +70,44 @@ export async function refreshSession(baseUrl?: string): Promise<MobileSecureSess
 
   activeRefreshPromise = (async () => {
     try {
-      const session = await readSession();
+      const { session } = await SecureSession.getSession();
       if (!session) {
         await SecureSession.clearSession();
         return null;
       }
 
-      const response = await fetch(`${absoluteBaseUrl(baseUrl)}/api/mobile/auth/refresh`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ refreshToken: session.refreshToken }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Mobile session refresh failed with status ${response.status}`);
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10_000);
+      let response: Response;
+      try {
+        response = await fetch(`${absoluteBaseUrl(baseUrl)}/api/mobile/auth/refresh`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ refreshToken: session.refreshToken }),
+          signal: controller.signal,
+        });
+      } catch {
+        // Offline/timeout does not prove that the stored credential was revoked.
+        return session;
+      } finally {
+        clearTimeout(timeout);
       }
 
-      const data = await response.json();
-      const tokens = validateMobileRefreshResponse(data);
+      if (!response.ok) {
+        if ([400, 401, 403].includes(response.status)) {
+          await SecureSession.clearSession();
+          return null;
+        }
+        return session;
+      }
+
+      let tokens: MobileAuthRefreshResponse;
+      try {
+        tokens = validateMobileRefreshResponse(await response.json());
+      } catch {
+        await SecureSession.clearSession();
+        return null;
+      }
 
       const refreshed: MobileSecureSession = {
         accessToken: tokens.accessToken,
@@ -97,7 +118,7 @@ export async function refreshSession(baseUrl?: string): Promise<MobileSecureSess
       await SecureSession.saveSession(refreshed);
       return refreshed;
     } catch {
-      await SecureSession.clearSession();
+      // A native storage failure is not evidence of credential revocation.
       return null;
     } finally {
       activeRefreshPromise = null;
@@ -108,6 +129,8 @@ export async function refreshSession(baseUrl?: string): Promise<MobileSecureSess
 }
 
 export async function logoutSession(baseUrl?: string): Promise<void> {
+  // Finish a bounded in-flight rotation before revoking its latest credential.
+  await activeRefreshPromise;
   const session = await readSession();
   try {
     if (session) {
@@ -120,6 +143,10 @@ export async function logoutSession(baseUrl?: string): Promise<void> {
     // Local logout must complete even if remote revocation cannot be reached.
   } finally {
     await SecureSession.clearSession();
+    if (session) {
+      try { await new IndexedDbOverviewSnapshotRepository().remove(session.user.id); }
+      catch { /* User scoping still prevents another account from reading this cache. */ }
+    }
   }
 }
 

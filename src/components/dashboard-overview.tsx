@@ -5,13 +5,10 @@ import { AlertTriangle, ArrowDownLeft, ArrowUpRight, CreditCard, Landmark, Piggy
 
 import { NotificationsShortcut } from "@/components/notifications-shortcut";
 import { api } from "@/trpc/react";
-import { sum } from "@/lib/money";
 import { formatCurrency, ACCOUNT_TYPE_LABELS, MOVEMENT_TYPE_LABELS } from "@/lib/format";
 import { useDashboardOverviewCacheBootstrap, useDashboardOverviewSnapshot } from "@/lib/offline/dashboard-overview-adapter";
 import { isCapacitorAndroidClient } from "@/lib/offline/submit";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-
-const CURRENCIES = ["ARS", "USD"] as const;
 
 function SignedAmount({ value, currency, positive = false }: { value: string; currency: string; positive?: boolean }) {
   return (
@@ -33,20 +30,6 @@ function BucketDistributionChart({ buckets }: { buckets: Array<{ id: string; nam
       </CardContent>
     </Card>
   );
-}
-
-// Aggregates only open recovery records by currency. Historical movement.aRecuperar
-// stays on the original movement after settlement, so it must not drive this UI.
-function openRecoveriesByCurrency(
-  recoveries: Array<{ amount: { toString(): string }; currency: string }>,
-): Array<{ currency: string; total: string }> {
-  const acc: Record<string, string> = {};
-  for (const recovery of recoveries) {
-    acc[recovery.currency] = sum([acc[recovery.currency] ?? "0", recovery.amount.toString()]).toString();
-  }
-  return Object.entries(acc)
-    .filter(([, total]) => !sum([total]).isZero())
-    .map(([currency, total]) => ({ currency, total }));
 }
 
 interface TrustSummaryProps {
@@ -118,8 +101,6 @@ export function DashboardOverview({ greeting, userId }: { greeting: string; user
   const cacheBootstrap = useDashboardOverviewCacheBootstrap(isAndroid, userId);
   const overview = api.overview.get.useQuery(undefined, { enabled: cacheBootstrap.queryEnabled });
   const dashboardOverview = useDashboardOverviewSnapshot(overview, isAndroid, userId, cacheBootstrap.snapshot, cacheBootstrap.settled);
-  const movements = api.movement.list.useQuery();
-  const recoveries = api.recovery.list.useQuery();
 
   if (dashboardOverview.isLoading) {
     return <div className="grid gap-4 sm:grid-cols-2"><div className="h-32 animate-pulse rounded-xl bg-muted" /><div className="h-32 animate-pulse rounded-xl bg-muted" /></div>;
@@ -128,24 +109,14 @@ export function DashboardOverview({ greeting, userId }: { greeting: string; user
     return <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">No pudimos cargar tu resumen. Reintentá en unos segundos.</div>;
   }
 
-  const { accounts, buckets, toAssign, reconciliation = [], netWorth } = dashboardOverview.data;
-  const realAccounts = accounts.filter((a) => a.type !== "credit_card");
+  const { accounts, buckets, netWorth } = dashboardOverview.data;
   const cards = accounts.filter((a) => a.type === "credit_card");
-  const overspent = buckets.filter((b) => Number(b.available) < 0);
+  const summary = dashboardOverview.data.summary;
+  const overspent = buckets.filter((b) => summary?.overspentBucketIds.includes(b.id));
   const activeBuckets = buckets.filter((b) => !b.isPaymentBucket);
 
-  const totals = CURRENCIES.map((currency) => {
-    const real = realAccounts.filter((a) => a.currency === currency);
-    const debt = cards.filter((a) => a.currency === currency);
-    return {
-      currency,
-      hasAny: real.length > 0 || debt.length > 0,
-      real: sum(real.map((a) => a.balance)).toString(),
-      debt: sum(debt.map((a) => a.balance)).toString(),
-      toAssign: toAssign.find((x) => x.currency === currency)?.amount ?? "0",
-      reconciliation: reconciliation.find((x) => x.currency === currency),
-    };
-  }).filter((x) => x.hasAny);
+  const totals = summary?.totals ?? [];
+  const recentMovements = summary?.recentMovements ?? [];
 
   return (
     <div className="space-y-8 motion-safe:animate-[zaos-fade-up_450ms_ease-out_both]">
@@ -192,6 +163,10 @@ export function DashboardOverview({ greeting, userId }: { greeting: string; user
             <p className="text-xs text-muted-foreground">Activos menos deuda de tarjetas</p>
           </CardHeader>
           <CardContent className="space-y-4">
+            {accounts.length === 0 && <p className="text-sm text-muted-foreground">Agregá una cuenta para empezar a ver tu patrimonio.</p>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              {netWorth.netWorthByCurrency.map((row) => <div key={row.currency} className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">Patrimonio nominal · {row.currency}</p><p className="font-semibold tabular-nums">{formatCurrency(row.amount, row.currency)}</p></div>)}
+            </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-xl bg-background/50 p-4">
                 <p className="text-xs text-muted-foreground">Equivalente en ARS</p>
@@ -235,9 +210,9 @@ export function DashboardOverview({ greeting, userId }: { greeting: string; user
       </section>
 
       <TrustSummary
-        reconciliationIssues={reconciliation.filter((row) => !row.isReconciled)}
+        reconciliationIssues={summary?.reconciliationIssues ?? []}
         overspentCount={overspent.length}
-        aRecuperar={openRecoveriesByCurrency(recoveries.data ?? [])}
+        aRecuperar={summary?.recoveryTotals ?? []}
       />
 
       {overspent.length > 0 && (
@@ -270,9 +245,10 @@ export function DashboardOverview({ greeting, userId }: { greeting: string; user
 
       <div className="grid gap-6 xl:grid-cols-[1.35fr_1fr]">
         <Card className="glass-panel"><CardHeader><CardTitle className="flex items-center gap-2 text-base"><ArrowDownLeft className="size-4 text-primary" /> Actividad reciente</CardTitle></CardHeader><CardContent className="space-y-1">
-          {movements.isLoading && <p className="text-sm text-muted-foreground">Cargando movimientos...</p>}
-          {!movements.isLoading && (movements.data ?? []).slice(0, 6).map((m) => { const incoming = m.type === "income"; const currency = m.currencyTo ?? m.currencyFrom ?? "ARS"; const amount = m.amountTo ?? m.amountFrom ?? "0"; return <div key={m.id} className="flex items-center gap-3 rounded-lg px-2 py-2.5"><div className={`rounded-full p-2 ${incoming ? "bg-emerald-500/10 text-emerald-600" : "bg-muted text-muted-foreground"}`}>{incoming ? <ArrowDownLeft className="size-4" /> : <ArrowUpRight className="size-4" />}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{m.description || MOVEMENT_TYPE_LABELS[m.type] || "Movimiento"}</p><p className="text-xs text-muted-foreground">{new Date(m.occurredAt).toLocaleDateString("es-AR")} · {MOVEMENT_TYPE_LABELS[m.type] || m.type}</p></div><SignedAmount value={amount} currency={currency} positive={incoming} /></div>; })}
-          {!movements.isLoading && (movements.data ?? []).length === 0 && <p className="text-sm text-muted-foreground">Todavía no hay movimientos.</p>}
+          {!summary && <p className="text-sm text-muted-foreground">Sincronizá para actualizar la actividad y los indicadores.</p>}
+          {recentMovements.map((m) => { const incoming = m.type === "income"; const currency = m.currencyTo ?? m.currencyFrom ?? "ARS"; const amount = m.amountTo ?? m.amountFrom ?? "0"; return <div key={m.id} className="flex items-center gap-3 rounded-lg px-2 py-2.5"><div className={`rounded-full p-2 ${incoming ? "bg-emerald-500/10 text-emerald-600" : "bg-muted text-muted-foreground"}`}>{incoming ? <ArrowDownLeft className="size-4" /> : <ArrowUpRight className="size-4" />}</div><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{m.description || MOVEMENT_TYPE_LABELS[m.type] || "Movimiento"}</p><p className="text-xs text-muted-foreground">{new Date(m.occurredAt).toLocaleDateString("es-AR")} · {MOVEMENT_TYPE_LABELS[m.type] || m.type}</p></div><SignedAmount value={amount} currency={currency} positive={incoming} /></div>; })}
+          {summary && recentMovements.length === 0 && <p className="text-sm text-muted-foreground">Todavía no hay movimientos.</p>}
+          <Link href="/movimientos" className="block pt-2 text-sm font-medium text-primary hover:underline">Ver historial completo →</Link>
         </CardContent></Card>
 
         <Card className="glass-panel"><CardHeader><CardTitle className="flex items-center gap-2 text-base"><Landmark className="size-4 text-primary" /> Reconciliación</CardTitle></CardHeader><CardContent className="space-y-4">

@@ -385,3 +385,39 @@ describe("overview.get - patrimonio neto (Issue #18)", () => {
     expect(netWorth.netWorthUsd).toBe("2080");
   });
 });
+
+describe("dashboard read model", () => {
+  it("returns only open recovery amounts by currency, without exposing another user", async () => {
+    const api = await authedCaller(userId);
+    const bank = await api.account.create({ name: "Synthetic", type: "cash", currency: "ARS" });
+    const movement = await api.movement.create({ type: "income", accountToId: bank.id, amountTo: "1000" });
+    await db.recovery.createMany({ data: [
+      { userId, movementId: movement.id, amount: "20.1234", currency: "ARS", status: "open" },
+      { userId, movementId: movement.id, amount: "30", currency: "ARS", status: "open" },
+      { userId, movementId: movement.id, amount: "5", currency: "USD", status: "open" },
+      { userId, movementId: movement.id, amount: "999", currency: "ARS", status: "settled" },
+    ] });
+    const other = await db.user.create({ data: { email: "summary-other@test.local", passwordHash: "synthetic" } });
+    const otherApi = await authedCaller(other.id);
+    const otherAccount = await otherApi.account.create({ name: "Private", type: "cash", currency: "USD" });
+    const otherMovement = await otherApi.movement.create({ type: "income", accountToId: otherAccount.id, amountTo: "9999" });
+    await db.recovery.create({ data: { userId: other.id, movementId: otherMovement.id, amount: "9999", currency: "USD", status: "open" } });
+    const result = await api.overview.get();
+    expect(result.summary.recoveryTotals).toEqual([
+      { currency: "ARS", total: "50.1234", count: 2 }, { currency: "USD", total: "5", count: 1 },
+    ]);
+    expect(result.summary.totals.find((row) => row.currency === "ARS")?.real).toBe("1000");
+  });
+
+  it("bounds recent activity to the six newest movements and scopes the user", async () => {
+    const api = await authedCaller(userId);
+    const account = await api.account.create({ name: "Synthetic", type: "cash", currency: "ARS" });
+    for (let i = 1; i <= 8; i++) {
+      await api.movement.create({ type: "income", accountToId: account.id, amountTo: "10", description: `Entry ${i}`, occurredAt: `2026-01-${String(i).padStart(2, "0")}T12:00:00Z` });
+    }
+    const result = await api.overview.get();
+    expect(result.summary.recentMovements.map((row) => row.description)).toEqual(["Entry 8", "Entry 7", "Entry 6", "Entry 5", "Entry 4", "Entry 3"]);
+    expect(result.summary.recentMovements[0].amountTo).toBe("10");
+    expect(result.summary.recentMovements[0].occurredAt).toBe("2026-01-08T12:00:00.000Z");
+  });
+});
