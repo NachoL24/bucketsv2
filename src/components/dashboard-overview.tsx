@@ -1,22 +1,48 @@
 "use client";
 import { NotificationsShortcut } from "@/components/notifications-shortcut";
 import { api } from "@/trpc/react";
-import { useDashboardOverviewCacheBootstrap, useDashboardOverviewSnapshot } from "@/lib/offline/dashboard-overview-adapter";
+import {
+  useDashboardOverviewCacheBootstrap,
+  useDashboardOverviewSnapshot,
+} from "@/lib/offline/dashboard-overview-adapter";
 import { isCapacitorAndroidClient } from "@/lib/offline/submit";
 import { DashboardSettings } from "@/features/dashboard/settings";
 import { DashboardContent } from "@/features/dashboard/content";
 import { webFeatures } from "@/features/shared/client";
-export function DashboardOverview({ greeting, userId }: { greeting: string; userId: string }) {
+export function DashboardOverview({
+  greeting,
+  userId,
+}: {
+  greeting: string;
+  userId: string;
+}) {
   const isAndroid = isCapacitorAndroidClient();
   const cacheBootstrap = useDashboardOverviewCacheBootstrap(isAndroid, userId);
-  const overview = api.overview.get.useQuery(undefined, { enabled: cacheBootstrap.queryEnabled });
-  const dashboardOverview = useDashboardOverviewSnapshot(overview, isAndroid, userId, cacheBootstrap.snapshot, cacheBootstrap.settled);
+  const overview = api.overview.get.useQuery(undefined, {
+    enabled: cacheBootstrap.queryEnabled,
+  });
+  const dashboardOverview = useDashboardOverviewSnapshot(
+    overview,
+    isAndroid,
+    userId,
+    cacheBootstrap.snapshot,
+    cacheBootstrap.settled,
+  );
 
   if (dashboardOverview.isLoading) {
-    return <div className="grid gap-4 sm:grid-cols-2"><div className="h-32 animate-pulse rounded-xl bg-muted" /><div className="h-32 animate-pulse rounded-xl bg-muted" /></div>;
+    return (
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="h-32 animate-pulse rounded-xl bg-muted" />
+        <div className="h-32 animate-pulse rounded-xl bg-muted" />
+      </div>
+    );
   }
   if (dashboardOverview.error || !dashboardOverview.data) {
-    return <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">No pudimos cargar tu resumen. Reintentá en unos segundos.</div>;
+    return (
+      <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">
+        No pudimos cargar tu resumen. Reintentá en unos segundos.
+      </div>
+    );
   }
 
   return (
@@ -24,11 +50,18 @@ export function DashboardOverview({ greeting, userId }: { greeting: string; user
       <header className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-sm font-medium text-primary">Resumen financiero</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{greeting ? `Hola, ${greeting}` : "Tu dinero, claro"}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">Todo lo importante de tus cuentas y buckets en un solo lugar.</p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
+            {greeting ? `Hola, ${greeting}` : "Tu dinero, claro"}
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            Todo lo importante de tus cuentas y buckets en un solo lugar.
+          </p>
           {dashboardOverview.capturedAt && (
             <p className="mt-2 text-xs text-muted-foreground">
-              {dashboardOverview.source === "snapshot" ? "Sin conexión · snapshot offline" : "Datos actuales del servidor"} · {new Date(dashboardOverview.capturedAt).toLocaleString("es-AR")}
+              {dashboardOverview.source === "snapshot"
+                ? "Sin conexión · snapshot offline"
+                : "Datos actuales del servidor"}{" "}
+              · {new Date(dashboardOverview.capturedAt).toLocaleString("es-AR")}
             </p>
           )}
         </div>
@@ -37,10 +70,20 @@ export function DashboardOverview({ greeting, userId }: { greeting: string; user
         </div>
       </header>
 
-      {dashboardOverview.data.accounts.length === 0 && <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">Arrancá creando una cuenta y algunos buckets.</div>}
+      {dashboardOverview.data.accounts.length === 0 && (
+        <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+          Arrancá creando una cuenta y algunos buckets.
+        </div>
+      )}
 
-
-      <DashboardSettings key={userId} userId={userId} client={webFeatures}>{(preferences) => <DashboardContent data={dashboardOverview.data!} preferences={preferences} />}</DashboardSettings>
+      <DashboardSettings key={userId} userId={userId} client={webFeatures}>
+        {(preferences) => (
+          <DashboardContent
+            data={dashboardOverview.data!}
+            preferences={preferences}
+          />
+        )}
+      </DashboardSettings>
     </div>
   );
 }

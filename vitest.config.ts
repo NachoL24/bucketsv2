@@ -2,6 +2,8 @@ import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
 
 export default defineConfig({
+  // Match the automatic JSX runtime used by Next.js and Vite.
+  esbuild: { jsx: "automatic" },
   test: {
     globals: true,
     environment: "node",

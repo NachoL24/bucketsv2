@@ -39,5 +39,5 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx
-      - run: npm run test:e2e -- e2e/login.spec.ts
+      - run: npm run test:e2e -- e2e/login.spec.ts e2e/financial-features.spec.ts --workers=1
       - run: VITE_MOBILE_API_BASE_URL=https://buckets-staging.zaosx.com npm run build:mobile-shell
