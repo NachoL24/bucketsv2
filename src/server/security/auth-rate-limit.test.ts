@@ -85,5 +85,6 @@ describe("gateway authentication", () => {
     expect(trustedAuthSource(headers("2001:0db8:0001:0002::1"))).toBe("2001:db8:1:2::/64");
     expect(trustedAuthSource(headers("2001:db8:1:2::ffff"))).toBe("2001:db8:1:2::/64");
     expect(trustedAuthSource(headers("::ffff:192.0.2.1"))).toBe("192.0.2.1");
+    expect(trustedAuthSource(headers("::ffff:0:192.0.2.1"))).toBe("0:0:0:0::/64");
   });
 });

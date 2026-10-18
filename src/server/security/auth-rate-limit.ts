@@ -31,8 +31,9 @@ export function trustedAuthSource(headers: Headers): string | null {
   if (version === 4) return ip;
   const canonical = new URL(`http://[${ip}]/`).hostname.slice(1, -1);
   // IPv4-mapped IPv6 must share the IPv4 quota.
-  if (canonical.startsWith("::ffff:")) {
-    const parts = canonical.slice(7).split(":").map((part) => parseInt(part, 16));
+  const mappedParts = canonical.startsWith("::ffff:") ? canonical.slice(7).split(":") : [];
+  if (mappedParts.length === 2) {
+    const parts = mappedParts.map((part) => parseInt(part, 16));
     return `${parts[0] >> 8}.${parts[0] & 255}.${parts[1] >> 8}.${parts[1] & 255}`;
   }
   const [left, right] = canonical.split("::");
