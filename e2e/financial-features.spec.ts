@@ -1,0 +1,106 @@
+import { test, expect } from "@playwright/test";
+import { PrismaClient } from "@prisma/client";
+import { hash } from "argon2";
+// Explicitly refuse any database other than the isolated integration database.
+test("authenticated financial features: projections, rules, contacts, reports, CSV and preferences", async ({ page }) => {
+  test.setTimeout(120_000);
+  page.setDefaultTimeout(10_000);
+  if (!process.env.DATABASE_URL?.includes("/buckets_test")) throw new Error("This fixture requires buckets_test");
+  const db = new PrismaClient();
+  const email = `features-${Date.now()}@example.test`;
+  const user = await db.user.create({ data: { email, passwordHash: await hash("synthetic-password-123") } });
+  const bucket = await db.bucket.create({ data: { userId: user.id, name: "Synthetic food", currency: "ARS" } });
+  const reserve = await db.bucket.create({ data: { userId: user.id, name: "Synthetic card reserve", currency: "ARS" } });
+  const cash = await db.account.create({ data: { userId: user.id, name: "Synthetic cash", type: "cash", currency: "ARS" } });
+  const card = await db.account.create({ data: { userId: user.id, name: "Synthetic Visa", type: "credit_card", currency: "ARS", paymentBucketId: reserve.id } });
+  try {
+    await page.goto("/login");
+    await page.getByPlaceholder("Email").fill(email);
+    await page.getByPlaceholder("Password", { exact: true }).fill("synthetic-password-123");
+    await page.getByRole("button", { name: "Entrar", exact: true }).click();
+    await page.waitForURL("**/");
+    await page.getByText("Personalizar resumen", { exact: true }).click();
+    await page.getByRole("button", { name: "Preset patrimonio" }).click();
+    await page.getByRole("button", { name: "Guardar resumen" }).click();
+    await expect(page.getByText(/Preferencias guardadas para todos/)).toBeVisible();
+    await page.reload();
+    await expect(page.locator("[data-dashboard-module]").first()).toHaveAttribute("data-dashboard-module", "worth");
+    await page.goto("/cuotas");
+    await page.getByRole("combobox", { name: "Tarjeta", exact: true }).selectOption(card.id);
+    await page.getByRole("combobox", { name: "Categoría", exact: true }).selectOption(bucket.id);
+    await page.getByLabel("Compra", { exact: true }).fill("Synthetic laptop");
+    await page.getByLabel("Total de la compra", { exact: false }).fill("300");
+    await page.getByLabel("Fecha de esa primera cuota").fill("2026-01-31");
+    await page.getByRole("button", { name: "Crear proyección" }).click();
+    await expect(page.getByRole("heading", { name: "Synthetic laptop" })).toBeVisible();
+    expect(await db.movement.count({ where: { userId: user.id } })).toBe(0);
+    await page.getByRole("button", { name: "Confirmar cargo de esta cuota" }).first().click();
+    await expect(page.getByText(/Registrada/).first()).toBeVisible();
+    expect(await db.movement.count({ where: { userId: user.id, type: "credit_expense" } })).toBe(1);
+
+    await page.goto("/reglas");
+    const ruleForm = page.locator("form").first();
+    await ruleForm.getByLabel("Nombre", { exact: true }).fill("Synthetic supermarket");
+    await ruleForm.getByLabel("Comercio contiene").fill("super");
+    await ruleForm.getByRole("combobox", { name: "Acción: bucket", exact: true }).selectOption(bucket.id);
+    await ruleForm.getByRole("button", { name: "Crear regla" }).click();
+    await expect(page.getByText(/Synthetic supermarket · prioridad/)).toBeVisible();
+    const preview = page.locator("form").nth(1);
+    await preview.getByRole("combobox", { name: "Cuenta", exact: true }).selectOption(cash.id);
+    await preview.getByLabel("Comercio", { exact: true }).fill("SUPER E2E");
+    await preview.getByLabel("Importe", { exact: true }).fill("15");
+    await preview.getByRole("button", { name: "Previsualizar", exact: true }).click();
+    await expect(page.getByRole("status")).toContainText("Synthetic supermarket");
+    expect(await db.movement.count({ where: { userId: user.id } })).toBe(1);
+
+    await page.goto("/movimientos/nuevo");
+    await page.getByRole("combobox", { name: "Cuenta", exact: true }).selectOption(cash.id);
+    await page.getByLabel("Fecha", { exact: true }).fill("2026-01-20");
+    await page.getByLabel("Monto", { exact: true }).fill("15");
+    await page.getByLabel("Descripción (opcional)").fill("SUPER E2E");
+    await page.getByRole("button", { name: "Cargar movimiento", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Revisar regla" })).toBeVisible();
+    expect(await db.movement.count({ where: { userId: user.id } })).toBe(1);
+    await page.getByRole("button", { name: "Registrar aplicando propuesta" }).click();
+    await expect(page.getByRole("dialog", { name: "Revisar regla" })).toHaveCount(0);
+    expect(await db.movementRuleAudit.count({ where: { userId: user.id } })).toBe(1);
+
+    await page.goto("/cuenta-corriente");
+    await page.getByLabel("Nuevo contacto").fill("Synthetic friend");
+    await page.getByRole("button", { name: "Crear contacto" }).click();
+    await page.getByRole("combobox", { name: "Elegí contacto", exact: true }).selectOption({ label: "Synthetic friend" });
+    await page.getByText("Saldo inicial manual", { exact: true }).click();
+    const opening = page.locator("details form").first();
+    await opening.getByLabel("Importe", { exact: true }).fill("25");
+    await opening.getByLabel("Motivo", { exact: true }).fill("Synthetic opening balance");
+    await opening.getByRole("button", { name: "Registrar saldo inicial" }).click();
+    await expect(page.getByText("Synthetic opening balance", { exact: false }).first()).toBeVisible();
+
+    const settlement = page.locator("form").filter({ has: page.getByRole("button", { name: "Confirmar liquidación" }) });
+    await settlement.getByLabel("Importe realmente transferido").fill("10");
+    await settlement.getByRole("combobox", { name: "Cuenta real", exact: true }).selectOption(cash.id);
+    await settlement.getByLabel("Motivo", { exact: true }).fill("Synthetic partial receipt");
+    await settlement.getByRole("checkbox").check();
+    await settlement.getByRole("button", { name: "Confirmar liquidación" }).click();
+    await expect(page.getByText(/Synthetic partial receipt/).first()).toBeVisible();
+    expect(await db.contactSettlement.count({ where: { userId: user.id, direction: "receive" } })).toBe(1);
+
+    await page.goto("/reportes");
+    await page.getByLabel("Desde", { exact: true }).fill("2026-01-01");
+    await page.getByLabel("Hasta", { exact: true }).fill("2026-01-31");
+    await page.getByRole("button", { name: "Ver reporte" }).click();
+    await expect(page.getByText("Gastos $ 115,00", { exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Synthetic food" }).first().click();
+    await expect(page).toHaveURL(/financialFlow=expense/);
+    await expect(page.getByText(/Synthetic laptop/).first()).toBeVisible();
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: /Exportar CSV/ }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toBe("movimientos.csv");
+    const stream = await download.createReadStream(); let csv = "";
+    for await (const chunk of stream!) csv += chunk.toString();
+    expect(csv).toContain("Synthetic laptop"); expect(csv).not.toContain("Synthetic opening balance");
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  } finally { await db.$disconnect(); }
+});

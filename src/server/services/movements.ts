@@ -1,3 +1,4 @@
+import { previewRules } from "@/server/features/rules";
 import { TRPCError } from "@trpc/server";
 import Decimal from "decimal.js";
 import { Prisma } from "@prisma/client";
@@ -15,7 +16,7 @@ import type { ConsumptionPlan } from "./slices";
 // Los 5 tipos simples son un INSERT único cada uno: como los balances son
 // derivados, no hay múltiples writes que coordinar. Atomicidad gratis.
 
-export type CreateMovementInput =
+type CoreMovementInput =
   | {
       type: "income";
       accountToId: string;
@@ -118,6 +119,8 @@ export type CreateMovementInput =
       clientMutationId?: string;
     };
 
+export type CreateMovementInput = CoreMovementInput & { ruleMode?: "bypass"; confirmedRuleId?: string; confirmedRuleVersion?: string; origin?: "web" | "mobile" | "notification" };
+
 async function recordSharedExpenseContactEntry(
   db: DbClient,
   userId: string,
@@ -137,6 +140,7 @@ async function recordSharedExpenseContactEntry(
       amount: input.amount,
       description: input.description,
       sourceMovementId: input.sourceMovementId,
+      kind: "expense_credit",
     },
   });
 }
@@ -227,11 +231,11 @@ export function adjustmentMovementData(
   };
 }
 
-export async function createMovement(
+async function createMovementCore(
   db: DbClient,
   userId: string,
   input: CreateMovementInput,
-  metadata?: { source: string; recurrentRuleId: string; reminderId: string },
+  metadata?: { source: string; recurrentRuleId?: string; reminderId?: string },
 ): Promise<Movement> {
   if (
     (input.type === "contact_expense" ||
@@ -239,7 +243,7 @@ export async function createMovement(
     typeof (db as PrismaClient).$transaction === "function"
   ) {
     // These operations write multiple audit rows and must commit or roll back atomically.
-    return (db as PrismaClient).$transaction((tx) => createMovement(tx, userId, input, metadata));
+    return (db as PrismaClient).$transaction((tx) => createMovementCore(tx, userId, input, metadata));
   }
 
   if (input.clientMutationId) {
@@ -392,7 +396,7 @@ export async function createMovement(
           currency: bucket.currency,
           amount: myShare.neg().toString(),
           description: input.description,
-          sourceMovementId: movement.id,
+          kind: "expense_debt", sourceMovementId: movement.id,
         },
       });
       return movement;
@@ -697,4 +701,27 @@ export async function createMovement(
       });
     }
   }
+}
+
+
+export async function createMovement(db: DbClient, userId: string, input: CreateMovementInput, metadata?: { source: string; recurrentRuleId?: string; reminderId?: string }): Promise<Movement> {
+  if (typeof (db as PrismaClient).$transaction === "function") return (db as PrismaClient).$transaction((tx) => createMovement(tx, userId, input, metadata));
+  await db.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
+  if (input.clientMutationId) {
+    const existing = await db.movement.findFirst({ where: { userId, clientMutationId: input.clientMutationId } });
+    if (existing) return existing;
+  }
+  const source = metadata?.source ?? input.origin ?? "web";
+  const decision = await previewRules(db, userId, input, source);
+  const bypass = input.ruleMode === "bypass";
+  if (!bypass && input.confirmedRuleId && (input.confirmedRuleId !== decision.chosen?.id || input.confirmedRuleVersion !== decision.chosen?.version)) throw new TRPCError({ code: "CONFLICT", message: "La regla cambió. Revisá la propuesta nuevamente." });
+  if (!bypass && decision.chosen && decision.chosen.mode !== "auto" && input.confirmedRuleId !== decision.chosen.id) {
+    throw new TRPCError({ code: "PRECONDITION_FAILED", message: `Regla pendiente de revisión: ${decision.explanation}` });
+  }
+  const effective = decision.chosen && !bypass ? decision.proposedInput : input;
+  const movement = await createMovementCore(db, userId, effective, { ...metadata, source });
+  if (decision.chosen) await db.movementRuleAudit.create({ data: { userId, movementId: movement.id, ruleId: decision.chosen.id,
+    reason: bypass ? "Regla omitida por confirmación del usuario" : decision.explanation,
+    before: JSON.parse(JSON.stringify(input)), after: JSON.parse(JSON.stringify(effective)) } });
+  return movement;
 }

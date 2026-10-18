@@ -1,14 +1,13 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { db } from "@/server/db";
 import { hashPassword } from "@/server/auth/password";
 import { resetDb } from "@/test/reset-db";
-import { resetMobileAuthRateLimitersForTests } from "../rate-limit";
 import { POST } from "./route";
 
 describe("POST /api/mobile/auth/login", () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
   beforeEach(async () => {
-    resetMobileAuthRateLimitersForTests();
     await resetDb();
     await db.user.create({
       data: {
@@ -26,6 +25,19 @@ describe("POST /api/mobile/auth/login", () => {
       body: JSON.stringify({ email: "mobile@buckets.app", password: "wrong-password" }),
     }));
     expect(response.status).toBe(401);
+  });
+
+  it("rejects an unverified gateway without checking a user's credentials", async () => {
+    vi.stubEnv("AUTH_RATE_LIMIT_PROXY_SECRET", "test-only-gateway-proof-at-least-32-characters");
+    const response = await POST(new Request("http://localhost/api/mobile/auth/login", {
+      method: "POST", headers: { "content-type": "application/json", origin: "https://localhost", "x-forwarded-for": "192.0.2.1" },
+      body: JSON.stringify({ email: "mobile@buckets.app", password: "password123" }),
+    }));
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe("30");
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("https://localhost");
+    expect(await db.mobileRefreshSession.count()).toBe(0);
+    await expect(response.json()).resolves.toEqual({ error: "Temporarily unavailable" });
   });
 
   it.each([null, [], "not-an-object", 42, true])("rejects non-object JSON payloads: %j", async (body) => {
@@ -110,7 +122,7 @@ describe("POST /api/mobile/auth/login", () => {
     expect((await db.mobileRefreshSession.findFirstOrThrow()).deviceLabel).toBe("iPhone");
   });
 
-  it("rate limits normalized account attempts by email, ignoring client-controlled IP headers", async () => {
+  it("uses a shared fallback quota without trusting client-controlled IP headers", async () => {
     const request = (headers: HeadersInit = {}) => new Request("http://localhost/api/mobile/auth/login", {
       method: "POST",
       headers: { "content-type": "application/json", ...headers },

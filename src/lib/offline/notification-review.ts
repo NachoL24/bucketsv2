@@ -43,7 +43,7 @@ export function buildMovementFromNotification(
         type: "transfer",
         accountFromId: input.accountFromId,
         accountToId: input.accountToId,
-        amountFrom: input.amount,
+        amount: input.amount,
         ...common,
       };
     case "credit_payment":
@@ -51,7 +51,7 @@ export function buildMovementFromNotification(
         type: "credit_payment",
         accountFromId: input.accountFromId,
         accountToId: input.accountToId,
-        amountFrom: input.amount,
+        amount: input.amount,
         ...common,
       };
     case "expense":

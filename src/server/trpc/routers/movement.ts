@@ -1,8 +1,8 @@
-import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { positiveMoneyString } from "@/lib/validators";
 import { createMovement } from "@/server/services/movements";
+import { deleteMovement } from "@/server/services/movement-delete";
 import { protectedProcedure, router } from "../trpc";
 
 const occurredAt = z.string().datetime().optional();
@@ -11,7 +11,7 @@ const clientMutationId = z.string().uuid().optional();
 
 // Input discriminado por tipo. Los 5 tipos simples de Hito 1; credit_expense /
 // credit_payment entran en el slice de tarjeta.
-const createInput = z.discriminatedUnion("type", [
+const coreInput = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("income"),
     accountToId: z.string().uuid(),
@@ -99,6 +99,8 @@ const createInput = z.discriminatedUnion("type", [
   }),
 ]);
 
+export const createInput = coreInput.and(z.object({ ruleMode: z.literal("bypass").optional(), confirmedRuleId: z.string().uuid().optional(), confirmedRuleVersion: z.string().datetime().optional(), origin: z.enum(["web", "mobile", "notification"]).optional() }));
+
 export const movementRouter = router({
   create: protectedProcedure
     .input(createInput)
@@ -130,14 +132,5 @@ export const movementRouter = router({
 
   delete: protectedProcedure
     .input(z.object({ id: z.string().uuid() }))
-    .mutation(async ({ ctx, input }) => {
-      // Borrar revierte los balances solo (son derivados). Scopeado por usuario.
-      const res = await ctx.db.movement.deleteMany({
-        where: { id: input.id, userId: ctx.session.user.id },
-      });
-      if (res.count === 0) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Movimiento no encontrado." });
-      }
-      return { id: input.id };
-    }),
+    .mutation(({ ctx, input }) => deleteMovement(ctx.db, ctx.session.user.id, input.id)),
 });

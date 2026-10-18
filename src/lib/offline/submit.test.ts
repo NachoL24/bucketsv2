@@ -1,8 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { shouldQueueOffline } from "@/lib/offline/submit";
+import { isCapacitorClient, shouldQueueOffline } from "@/lib/offline/submit";
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("offline submit policy", () => {
+  it("does not mistake the browser Capacitor shim for a native installation", () => {
+    vi.stubGlobal("window", { Capacitor: { getPlatform: () => "web" } });
+    expect(isCapacitorClient()).toBe(false);
+  });
+  it.each(["android", "ios"])("recognizes the %s native bridge", (platform) => {
+    vi.stubGlobal("window", { Capacitor: { getPlatform: () => platform } });
+    expect(isCapacitorClient()).toBe(true);
+  });
   it("queues only when the Capacitor client is offline", () => {
     expect(shouldQueueOffline({ isCapacitor: true, online: false, message: "" })).toBe(true);
     expect(shouldQueueOffline({ isCapacitor: false, online: false, message: "" })).toBe(false);

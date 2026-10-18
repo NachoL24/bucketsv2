@@ -127,6 +127,22 @@ function isMoneyRow(value: unknown): boolean {
   return hasStringFields(value, ["currency", "amount"]);
 }
 
+function isSummary(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  return Array.isArray(value.totals) && value.totals.every((row) =>
+    hasStringFields(row, ["currency", "real", "debt", "toAssign"]) &&
+    (row.reconciliation === undefined || (hasStringFields(row.reconciliation, ["currency", "realBalance", "allocations", "toAssign", "unexplainedDifference"]) && typeof row.reconciliation.isReconciled === "boolean")),
+  ) && Array.isArray(value.recoveryTotals) && value.recoveryTotals.every((row) =>
+    hasStringFields(row, ["currency", "total"]) && typeof row.count === "number" && Number.isInteger(row.count) && row.count >= 0,
+  ) && Array.isArray(value.reconciliationIssues) && value.reconciliationIssues.every((row) =>
+    hasStringFields(row, ["currency", "unexplainedDifference"]),
+  ) && Array.isArray(value.overspentBucketIds) && value.overspentBucketIds.every(isString) &&
+  Array.isArray(value.recentMovements) && value.recentMovements.length <= 6 && value.recentMovements.every((row) =>
+    hasStringFields(row, ["id", "type", "occurredAt"]) &&
+    ["description", "currencyFrom", "currencyTo", "amountFrom", "amountTo"].every((key) => isNullableString(row[key])),
+  );
+}
+
 export function isDashboardOverview(value: unknown): value is {
   accounts: unknown[];
   buckets: unknown[];
@@ -135,7 +151,7 @@ export function isDashboardOverview(value: unknown): value is {
   fxRateUsdArs: string | null;
   netWorth: unknown;
 } {
-  if (!isRecord(value)) return false;
+  if (!isRecord(value) || (value.summary !== undefined && !isSummary(value.summary))) return false;
   const accounts = value.accounts;
   const buckets = value.buckets;
   const toAssign = value.toAssign;

@@ -12,8 +12,12 @@ export function shouldQueueOffline(context: OfflineSubmitContext): boolean {
 }
 
 export function isCapacitorClient(): boolean {
-  return typeof window !== "undefined" &&
-    Boolean((window as Window & { Capacitor?: unknown }).Capacitor);
+  if (typeof window === "undefined") return false;
+  const platform = (window as Window & {
+    Capacitor?: { getPlatform?: () => string };
+  }).Capacitor?.getPlatform?.();
+  // Importing @capacitor/core also installs a browser shim on window.
+  return platform === "android" || platform === "ios";
 }
 
 export function isCapacitorAndroidClient(): boolean {

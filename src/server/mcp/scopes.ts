@@ -1,0 +1,23 @@
+/** Explicit allow-list: new/unknown tools fail closed as write operations. */
+export const READ_ONLY_TOOLS = new Set([
+  "preview_movement_rules", "get_overview", "list_accounts", "get_account_detail", "list_buckets",
+  "get_bucket_detail", "list_movements", "list_recoveries", "list_recurrent_rules",
+  "list_reminders",
+]);
+
+export function requiredToolScope(name: string): "buckets:read" | "buckets:write" {
+  return READ_ONLY_TOOLS.has(name) ? "buckets:read" : "buckets:write";
+}
+
+export class InsufficientMcpScopeError extends Error {
+  constructor(public readonly scope: string) {
+    super(`The tool requires ${scope} permission.`);
+    this.name = "InsufficientMcpScopeError";
+  }
+}
+
+export function assertToolScope(name: string, scopes?: readonly string[]): void {
+  // Undefined is reserved for existing API-key/stdio callers. OAuth always supplies scopes.
+  const required = requiredToolScope(name);
+  if (scopes && !scopes.includes(required)) throw new InsufficientMcpScopeError(required);
+}

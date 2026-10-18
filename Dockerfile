@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1.7
 # Imagen de producción (Fly) y staging (notebook). MISMA imagen en ambos (spec §7.0).
 # Base Debian slim (no Alpine): argon2 es nativo y los prebuilts son para glibc.
 # NOTA: artefacto SIN verificar build en esta máquina; validar en el primer `docker build`/`fly deploy`.
@@ -20,7 +21,7 @@ COPY . .
 ENV AUTH_SECRET="build-time-placeholder-not-used-at-runtime"
 ENV DATABASE_URL="postgresql://build:build@localhost:5432/build?schema=public"
 RUN npx prisma generate
-RUN npm run build
+RUN --mount=type=cache,id=buckets-next-build-cache,target=/app/.next/cache,sharing=locked npm run build
 
 # --- runner ---
 FROM base AS runner

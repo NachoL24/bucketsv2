@@ -1,6 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { previewRules } from "@/server/features/rules";
+import { createInput } from "@/server/trpc/routers/movement";
 import Decimal from "decimal.js";
 import type { PrismaClient, Currency } from "@prisma/client";
+import { assertToolScope } from "./scopes";
 
 import { formatMoney, money } from "../../lib/money";
 import { computeNextRun } from "../../lib/dates";
@@ -9,16 +12,18 @@ import { createCreditCard } from "../services/credit-cards";
 import { adjustmentMovementData, CreateMovementInput, createMovement } from "../services/movements";
 import { currentPeriodStart } from "../services/buckets";
 import { bucketHistory } from "../services/bucket-history";
-import { bucketSliceEffects, bucketAvailableFromSlices, combineSlices, toLeg } from "../services/balances";
+import { bucketSliceEffects, bucketAvailableFromSlices, combineSlices, LEG_SELECT, toLeg } from "../services/balances";
 import { accountBalanceFor, bucketSlicesFor } from "../services/bucket-queries";
 import { convertReservation } from "../services/reservations";
-import { convertPaymentSlice, paymentWithdrawExcess, paymentCover } from "../services/payment-bucket";
+import { convertPaymentSlice, paymentReleaseForeignSlice, paymentWithdrawExcess, paymentCover } from "../services/payment-bucket";
 import { confirmReminder, skipReminder } from "../services/recurrent-rules";
 import { listRecoveries, settleRecovery } from "../services/recoveries";
+import { deleteMovement } from "../services/movement-delete";
 
 // ─── Tool Definitions & Schemas ──────────────────────────────────────────────
 
 export const toolDefinitions = [
+  { name: "preview_movement_rules", description: "Preview matching categorization rules without creating a movement. A proposal/ignore rule requires explicit confirmedRuleId or ruleMode=bypass on create_movement.", inputSchema: { type: "object", properties: { movement: { type: "object", description: "The complete create_movement payload to preview" } }, required: ["movement"] } },
   {
     name: "get_overview",
     description: "Get full financial overview: account balances, credit card debts, bucket budgets and available balances, 'Para asignar' unallocated funds in ARS and USD, and the reference USD/ARS exchange rate.",
@@ -266,6 +271,19 @@ export const toolDefinitions = [
     },
   },
   {
+    name: "release_payment_foreign_slice",
+    description: "Release an unneeded foreign-currency reserve slice from a card payment bucket back to 'Para asignar' in that source currency. Only allowed after the card debt is fully covered by firm funds.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        bucketId: { type: "string", description: "Payment bucket ID" },
+        sourceCurrency: { type: "string", enum: ["ARS", "USD"], description: "Foreign reserve currency to release" },
+        amount: { type: "string", description: "Amount in the foreign reserve currency" },
+      },
+      required: ["bucketId", "sourceCurrency", "amount"],
+    },
+  },
+  {
     name: "payment_withdraw_excess",
     description: "Withdraw excess payment reserve funds from a credit card payment bucket when the firm reserve exceeds the current card debt.",
     inputSchema: {
@@ -296,6 +314,9 @@ export const toolDefinitions = [
     inputSchema: {
       type: "object",
       properties: {
+        confirmedRuleVersion: { type: "string", description: "Exact chosen.version timestamp returned by preview_movement_rules" },
+        confirmedRuleId: { type: "string", description: "Explicitly accept the rule returned by preview_movement_rules" },
+        ruleMode: { type: "string", enum: ["bypass"], description: "Explicitly retain caller values instead of a rule" },
         type: {
           type: "string",
           enum: ["income", "expense", "contact_expense", "transfer", "exchange", "bucket_transfer", "credit_expense", "credit_payment"],
@@ -350,16 +371,17 @@ export const toolDefinitions = [
   },
   {
     name: "settle_recovery",
-    description: "Register a partial or total recovery as an auditable income movement.",
+    description: "Register a recovery once; reserve collected credit-card recoveries up to the total coverage shortfall including foreign slices at the reference rate. Returns reservedAmount, unallocatedAmount and allocationReason. Without a reference rate for foreign slices, leaves the receipt unallocated. Reuse clientMutationId only when retrying the identical receipt.",
     inputSchema: {
       type: "object",
       properties: {
         recoveryId: { type: "string", description: "Pending recovery ID" },
+        clientMutationId: { type: "string", format: "uuid", description: "Stable receipt UUID; reuse for retries, use a new UUID for each distinct partial collection" },
         amount: { type: "string", description: "Amount received" },
         accountToId: { type: "string", description: "Real account where the money was received" },
         description: { type: "string", description: "Optional note" },
       },
-      required: ["recoveryId", "amount", "accountToId"],
+      required: ["recoveryId", "amount", "accountToId", "clientMutationId"],
     },
   },
   {
@@ -463,8 +485,11 @@ export async function handleToolCall(
   userId: string,
   toolName: string,
   args: Record<string, any> = {},
+  scopes?: readonly string[],
 ): Promise<any> {
+  assertToolScope(toolName, scopes);
   switch (toolName) {
+    case "preview_movement_rules": return previewRules(db, userId, createInput.parse(args.movement), "mcp");
     case "get_overview": {
       return getOverview(db, userId);
     }
@@ -713,23 +738,10 @@ export async function handleToolCall(
           where: { OR: [{ bucketId: bucket.id }, { bucketFromId: bucket.id }, { bucketToId: bucket.id }] },
           orderBy: { occurredAt: "desc" },
           select: {
+            ...LEG_SELECT,
             id: true,
             description: true,
-            type: true,
-            accountFromId: true,
-            accountToId: true,
-            amountFrom: true,
-            amountTo: true,
-            currencyTo: true,
-            bucketId: true,
-            bucketFromId: true,
-            bucketToId: true,
-            bucketDelta: true,
-            reserveDelta: true,
-            reserveCurrency: true,
-            fxRate: true,
             occurredAt: true,
-            bucket: { select: { currency: true } },
             accountFrom: { select: { name: true } },
             accountTo: { select: { name: true } },
             bucketFrom: { select: { name: true } },
@@ -951,6 +963,14 @@ export async function handleToolCall(
       });
     }
 
+    case "release_payment_foreign_slice": {
+      return paymentReleaseForeignSlice(db, userId, {
+        bucketId: args.bucketId,
+        sourceCurrency: args.sourceCurrency,
+        amount: args.amount,
+      });
+    }
+
     case "payment_withdraw_excess": {
       return paymentWithdrawExcess(db, userId, {
         bucketId: args.bucketId,
@@ -969,7 +989,7 @@ export async function handleToolCall(
     // ── Movements ────────────────────────────────────────────────────────────
 
     case "create_movement": {
-      return createMovement(db, userId, args as unknown as CreateMovementInput);
+      return createMovement(db, userId, args as unknown as CreateMovementInput, { source: "mcp" });
     }
 
     case "list_movements": {
@@ -998,10 +1018,7 @@ export async function handleToolCall(
     }
 
     case "delete_movement": {
-      const res = await db.movement.deleteMany({
-        where: { id: args.movementId, userId },
-      });
-      if (res.count === 0) throw new Error("Movimiento no encontrado.");
+      await deleteMovement(db, userId, args.movementId);
       return { success: true, deletedMovementId: args.movementId };
     }
 
@@ -1023,6 +1040,7 @@ export async function handleToolCall(
 
     case "settle_recovery": {
       return settleRecovery(db, userId, {
+        clientMutationId: args.clientMutationId,
         recoveryId: args.recoveryId,
         amount: args.amount,
         accountToId: args.accountToId,

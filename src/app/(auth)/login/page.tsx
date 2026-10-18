@@ -1,66 +1,27 @@
-"use client";
+import { SubmitButton } from "../google-link/submit-button";
+import Link from "next/link";
+import LoginForm from "./login-form";
+import { googleEnabled } from "@/server/auth/google";
+import { safeOAuthLoginReturn } from "@/app/oauth/login-return";
+import { startGoogleSignIn } from "../google-link/actions";
 
-import { signIn } from "next-auth/react";
-import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+// Google credentials are injected at container runtime, not during next build.
+export const dynamic = "force-dynamic";
 
-export default function LoginPage() {
-  const router = useRouter();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+export default async function LoginPage({ searchParams }: {
+  searchParams: Promise<{ callbackUrl?: string | string[] }>;
+}) {
+  const params = await searchParams;
+  const callbackUrl = safeOAuthLoginReturn(typeof params.callbackUrl === "string" ? params.callbackUrl : null);
 
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setPending(true);
-    setError(null);
-    const res = await signIn("credentials", {
-      email,
-      password,
-      redirect: false,
-    });
-    setPending(false);
-    if (res?.error) {
-      setError("Email o password incorrectos.");
-      return;
-    }
-    router.push("/");
-    router.refresh();
-  }
-
-  return (
-    <main className="flex flex-1 items-center justify-center p-8">
-      <form className="flex w-full max-w-sm flex-col gap-4" onSubmit={onSubmit}>
-        <h1 className="text-2xl font-semibold">Entrar</h1>
-        <input
-          className="rounded border px-3 py-2"
-          type="email"
-          placeholder="Email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-        />
-        <input
-          className="rounded border px-3 py-2"
-          type="password"
-          placeholder="Password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          required
-        />
-        <button
-          className="rounded bg-black py-2 text-white disabled:opacity-50"
-          type="submit"
-          disabled={pending}
-        >
-          {pending ? "Entrando..." : "Entrar"}
-        </button>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <a className="text-sm text-zinc-600 underline" href="/signup">
-          Crear cuenta
-        </a>
+  return <div className="flex flex-1 flex-col items-center justify-center">
+    <LoginForm callbackUrl={callbackUrl} />
+    {googleEnabled() && <div className="mb-8 flex w-full max-w-sm flex-col gap-3 px-8">
+      <form action={startGoogleSignIn}>
+        <input type="hidden" name="callbackUrl" value={callbackUrl} />
+        <SubmitButton>Entrar con Google</SubmitButton>
       </form>
-    </main>
-  );
+      <Link className="text-sm underline" href="/google-link">Vincular o administrar Google en mi cuenta actual</Link>
+    </div>}
+  </div>;
 }

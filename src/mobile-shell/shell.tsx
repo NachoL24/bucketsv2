@@ -1,7 +1,29 @@
-import React, { useEffect, useState, type ReactNode } from "react";
+import { NativeNotificationsPage } from "@/features/notifications/native-page";
+import React, {
+  useEffect,
+  useState,
+  useRef,
+  useMemo,
+  type ReactNode,
+} from "react";
+import { useNotificationCapture } from "@/lib/offline/use-notification-capture";
+import { isCapacitorClient } from "@/lib/offline/submit";
 import { SecureSession } from "@/lib/mobile/secure-session";
+import { ReportsPage } from "@/features/reports/page";
+import { ContactsWorkspace } from "@/features/contacts/page";
+import { RulesPage } from "@/features/rules/page";
+import { InstallmentsPage } from "@/features/installments/page";
+import { MovementHistory } from "@/features/movements/history";
+import { createFeatureClient } from "@/features/shared/client";
+import { getMobileApiBaseUrl } from "./auth-client";
+import { MobileOverview } from "./overview";
+import type { MobileSecureSession } from "@/lib/mobile/secure-session";
 import { mobileAuthClient } from "./auth-client";
-import { logoutSession, refreshSession } from "./session-lifecycle";
+import {
+  logoutSession,
+  readSession,
+  refreshSession,
+} from "./session-lifecycle";
 
 export type MobileShellRoute =
   | "summary"
@@ -9,6 +31,10 @@ export type MobileShellRoute =
   | "buckets"
   | "movements"
   | "notifications"
+  | "reports"
+  | "contacts"
+  | "rules"
+  | "installments"
   | "login";
 
 export interface MobileShellProps {
@@ -21,6 +47,10 @@ const TABS: { route: MobileShellRoute; label: string }[] = [
   { route: "buckets", label: "Buckets" },
   { route: "movements", label: "Movements" },
   { route: "notifications", label: "Notifications" },
+  { route: "installments", label: "Cuotas" },
+  { route: "rules", label: "Reglas" },
+  { route: "contacts", label: "Contactos" },
+  { route: "reports", label: "Reportes" },
 ];
 
 /**
@@ -29,25 +59,56 @@ const TABS: { route: MobileShellRoute; label: string }[] = [
  * Designed as a standalone Vite/React static bundle embeddable by Capacitor
  * without relying on `capacitor.config.ts` server.url or Next.js SSR.
  */
-export function MobileShell({ initialRoute = "summary" }: MobileShellProps): ReactNode {
+export function MobileShell({
+  initialRoute = "summary",
+}: MobileShellProps): ReactNode {
+  const [localSession, setLocalSession] = useState<MobileSecureSession | null>(
+    null,
+  );
+  const authGeneration = useRef(0);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
-  const [currentRoute, setCurrentRoute] = useState<MobileShellRoute>(initialRoute);
+  const [currentRoute, setCurrentRoute] =
+    useState<MobileShellRoute>(initialRoute);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const featureClient = useMemo(
+    () =>
+      createFeatureClient(async (rotate) => {
+        if (!localSession) throw new Error("Iniciá sesión para continuar.");
+        const session = rotate ? await refreshSession() : await readSession();
+        if (!session || session.user.id !== localSession.user.id)
+          throw new Error("Iniciá sesión para continuar.");
+        return {
+          baseUrl: getMobileApiBaseUrl(),
+          accessToken: session.accessToken,
+        };
+      }),
+    [localSession],
+  );
+  useNotificationCapture(isAuthenticated === true && isCapacitorClient());
 
   useEffect(() => {
     let mounted = true;
-    refreshSession()
+    const generation = authGeneration.current;
+    readSession()
+      .then((stored) => {
+        if (mounted && authGeneration.current === generation && stored) {
+          setLocalSession(stored);
+          setIsAuthenticated(true);
+        }
+        return refreshSession();
+      })
       .then((session) => {
-        if (mounted) {
+        if (mounted && authGeneration.current === generation) {
+          setLocalSession(session);
           setIsAuthenticated(Boolean(session));
         }
       })
       .catch(() => {
-        if (mounted) {
+        if (mounted && authGeneration.current === generation) {
           setIsAuthenticated(false);
         }
       });
@@ -75,6 +136,12 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
         user: authResponse.user,
       });
 
+      authGeneration.current += 1;
+      setLocalSession({
+        accessToken: authResponse.accessToken,
+        refreshToken: authResponse.refreshToken,
+        user: authResponse.user,
+      });
       setIsAuthenticated(true);
       setCurrentRoute("summary");
     } catch {
@@ -86,12 +153,14 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
   };
 
   const handleLogout = async () => {
+    authGeneration.current += 1;
     setIsLoggingOut(true);
     try {
       await logoutSession();
     } catch {
       // Local logout must complete even if lifecycle logout encounters a remote error
     } finally {
+      setLocalSession(null);
       setIsAuthenticated(false);
       setCurrentRoute(initialRoute);
       setIsLoggingOut(false);
@@ -167,16 +236,91 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
           {isLoggingOut ? "Cerrando sesión..." : "Cerrar sesión"}
         </button>
       </header>
-      <main>
-        {currentRoute === "summary" && <div data-testid="route-summary">Summary</div>}
-        {currentRoute === "accounts" && <div data-testid="route-accounts">Accounts</div>}
-        {currentRoute === "buckets" && <div data-testid="route-buckets">Buckets</div>}
-        {currentRoute === "movements" && <div data-testid="route-movements">Movements</div>}
+      <main
+        onClick={(event) => {
+          const target =
+            event.target instanceof Element ? event.target.closest("a") : null;
+          if (!target) return;
+          const url = new URL(
+            target.getAttribute("href") ?? "",
+            window.location.href,
+          );
+          const routes: Record<string, MobileShellRoute> = {
+            "/historial": "movements",
+            "/cuotas": "installments",
+            "/reglas": "rules",
+            "/cuenta-corriente": "contacts",
+            "/reportes": "reports",
+            "/cuentas": "accounts",
+            "/buckets": "buckets",
+            "/movimientos": "movements",
+          };
+          const route =
+            routes[url.pathname] ??
+            (url.pathname.startsWith("/accounts/")
+              ? "accounts"
+              : url.pathname.startsWith("/buckets/")
+                ? "buckets"
+                : undefined);
+          if (url.origin === window.location.origin && route) {
+            event.preventDefault();
+            window.history.replaceState(
+              null,
+              "",
+              url.search || window.location.pathname,
+            );
+            setCurrentRoute(route);
+          }
+        }}
+      >
+        {currentRoute === "reports" && <ReportsPage client={featureClient} />}
+        {currentRoute === "contacts" && (
+          <ContactsWorkspace client={featureClient} />
+        )}
+        {currentRoute === "rules" && <RulesPage client={featureClient} />}
+        {currentRoute === "installments" && (
+          <InstallmentsPage client={featureClient} />
+        )}
+        {localSession &&
+          ["summary", "accounts", "buckets"].includes(currentRoute) && (
+            <MobileOverview
+              client={featureClient}
+              userId={localSession.user.id}
+              route={currentRoute}
+            />
+          )}
+        {currentRoute === "summary" && (
+          <div data-testid="route-summary">Summary</div>
+        )}
+        {currentRoute === "accounts" && (
+          <div data-testid="route-accounts">Accounts</div>
+        )}
+        {currentRoute === "buckets" && (
+          <div data-testid="route-buckets">Buckets</div>
+        )}
+        {currentRoute === "movements" && (
+          <div data-testid="route-movements">
+            Movements
+            <MovementHistory client={featureClient} />
+          </div>
+        )}
         {currentRoute === "notifications" && (
-          <div data-testid="route-notifications">Notifications</div>
+          <div data-testid="route-notifications">
+            Notifications
+            {localSession && (
+              <NativeNotificationsPage
+                userId={localSession.user.id}
+                client={featureClient}
+              />
+            )}
+          </div>
         )}
       </main>
-      <nav role="tablist" aria-label="Bottom Navigation">
+      <nav
+        role="tablist"
+        aria-label="Bottom Navigation"
+        style={{ display: "flex", flexWrap: "wrap", gap: 8 }}
+      >
         {TABS.map((tab) => (
           <button
             key={tab.route}

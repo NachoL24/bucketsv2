@@ -13,7 +13,7 @@ export function ContactDetail({ id }: { id: string }) {
   if (contact.error || !contact.data) return <main className="space-y-3 px-4 py-5 md:px-8 md:py-8"><Link href="/contactos" className="text-sm text-primary hover:underline">← Contactos</Link><p className="text-sm text-destructive">No encontramos este contacto.</p></main>;
 
   return <main className="space-y-5 px-4 py-5 pb-24 md:px-8 md:py-8 md:pb-8">
-    <header className="space-y-1"><Link href="/contactos" className="text-sm text-primary hover:underline">← Contactos</Link><p className="text-sm text-muted-foreground">Cuenta corriente compartida</p><h1 className="text-2xl font-semibold tracking-tight">{contact.data.name}</h1></header>
+    <header className="space-y-1"><Link href="/contactos" className="text-sm text-primary hover:underline">← Contactos</Link><p className="text-sm text-muted-foreground">Cuenta corriente compartida</p><Link href={`/cuenta-corriente?contactId=${id}`} className="text-primary underline">Liquidar cuenta corriente</Link><h1 className="text-2xl font-semibold tracking-tight">{contact.data.name}</h1></header>
     <section className="space-y-3"><h2 className="font-semibold">Historial</h2>{contact.data.entries.length === 0 ? <p className="text-sm text-muted-foreground">Todavía no hay movimientos en la cuenta corriente.</p> : contact.data.entries.map((entry) => {
       const contactOwes = !entry.amount.startsWith("-");
       const settled = entry.balanceAfter === "0";

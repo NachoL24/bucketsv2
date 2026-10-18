@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
@@ -37,7 +38,7 @@ describe("recoveries", () => {
     await api.movement.create({ type: "expense", accountFromId: account.id, amountFrom: "30000", bucketId: bucket.id, bucketAmount: "12000", sharedWith: "Juan" });
     const recovery = (await api.recovery.list())[0];
 
-    const result = await api.recovery.settle({ recoveryId: recovery.id, amount: "7000", accountToId: other.id });
+    const result = await api.recovery.settle({ clientMutationId: randomUUID(), recoveryId: recovery.id, amount: "7000", accountToId: other.id });
     expect(result.remaining).toBe("11000");
     expect((await api.recovery.list())[0].amount.toString()).toBe("11000");
     expect((await api.account.detail({ id: other.id })).balance).toBe("7000");
@@ -51,8 +52,8 @@ describe("recoveries", () => {
     const bucket = await api.bucket.create({ name: "Comida", currency: "ARS" });
     await api.movement.create({ type: "expense", accountFromId: account.id, amountFrom: "30000", bucketId: bucket.id, bucketAmount: "12000", sharedWith: "Juan" });
     const recovery = (await api.recovery.list())[0];
-    await expect(api.recovery.settle({ recoveryId: recovery.id, amount: "18001", accountToId: account.id })).rejects.toThrow("saldo pendiente");
-    await api.recovery.settle({ recoveryId: recovery.id, amount: "18000", accountToId: account.id });
+    await expect(api.recovery.settle({ clientMutationId: randomUUID(), recoveryId: recovery.id, amount: "18001", accountToId: account.id })).rejects.toThrow("saldo pendiente");
+    await api.recovery.settle({ clientMutationId: randomUUID(), recoveryId: recovery.id, amount: "18000", accountToId: account.id });
     expect(await api.recovery.list()).toHaveLength(0);
   });
 });

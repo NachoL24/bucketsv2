@@ -2,15 +2,21 @@ export type NotificationCandidateInput = {
   id?: string;
   source: string;
   amount: string;
-  currency: "ARS" | "USD";
+  currency: "ARS" | "USD" | null;
+  provider?: string;
+  direction?: "expense" | "income" | "transfer" | "unknown";
+  confidence?: "high" | "low";
+  parseIssues?: string[];
+  fingerprint?: string;
   occurredAt: string;
   rawText: string;
   merchant?: string;
   accountHint?: string;
 };
 
-export type NotificationCandidate = NotificationCandidateInput & {
+export type NotificationCandidate = Omit<NotificationCandidateInput, "rawText"> & {
   id: string;
+  rawText?: string;
   sources: string[];
   status: "needs_review" | "deferred" | "confirmed" | "ignored";
 };
@@ -36,8 +42,15 @@ function areRelatedProviders(first: string, second: string): boolean {
   );
 }
 
-function canGroup(first: NotificationCandidateInput, second: NotificationCandidateInput): boolean {
-  if (first.currency !== second.currency || first.amount !== second.amount) return false;
+function canGroup(
+  first: Omit<NotificationCandidateInput, "rawText">,
+  second: Omit<NotificationCandidateInput, "rawText">,
+): boolean {
+  if (!first.currency || !second.currency || !first.amount || !second.amount || first.currency !== second.currency || first.amount !== second.amount) return false;
+  if (first.direction && second.direction && first.direction !== second.direction) return false;
+  if (normalize(first.source) === normalize(second.source)) {
+    return Boolean((first.id && first.id === second.id) || (first.fingerprint && first.fingerprint === second.fingerprint));
+  }
 
   const elapsed = Math.abs(
     new Date(first.occurredAt).getTime() - new Date(second.occurredAt).getTime(),

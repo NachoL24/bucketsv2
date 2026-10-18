@@ -33,6 +33,7 @@ export const BUCKET_TYPE_LABELS: Record<string, string> = {
 export const MOVEMENT_TYPE_LABELS: Record<string, string> = {
   income: "Ingreso",
   expense: "Gasto",
+  contact_expense: "Gasto pagado por un contacto",
   transfer: "Transferencia",
   exchange: "Cambio",
   bucket_exchange: "Conversión de sobre",

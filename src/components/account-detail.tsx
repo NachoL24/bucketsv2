@@ -49,6 +49,7 @@ export function AccountDetail({ id }: { id: string }) {
         <h2 className="text-sm font-medium text-muted-foreground">
           Movimientos
         </h2>
+        <Link href={`/historial?accountId=${id}`} className="text-sm text-primary underline">Buscar y exportar movimientos</Link>
         {movements.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No hay movimientos todavía.

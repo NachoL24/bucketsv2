@@ -1,6 +1,6 @@
 name: Deploy to Staging
 
-# Push a `staging` -> El runner self-hosted en homeserver migra Neon,
+# Push a `staging` -> El runner self-hosted en homeserver migra PostgreSQL local,
 # compila la imagen localmente y reinicia el servicio con 0 costo de minutos GitHub.
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17
         env:
           POSTGRES_USER: buckets
           POSTGRES_PASSWORD: buckets
@@ -73,11 +73,17 @@ jobs:
       - name: Install Chromium for critical E2E
         run: npx playwright install --with-deps chromium
 
+      - name: OAuth native form browser regression
+        run: OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx
+
       - name: Login E2E smoke test
         run: npm run test:e2e -- e2e/login.spec.ts
 
       - name: Verify staging deployment gates
         run: node scripts/verify-staging-workflow.mjs
+
+      - name: Test staging deployment metrics
+        run: npm run test:deploy-metrics
 
   deploy:
     name: Build & Deploy to Staging (Self-Hosted)
@@ -88,12 +94,17 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v5
 
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "20"
+
       - name: Run DB migrations
         run: |
-          # La DB local vive en una red externa persistente, fuera del lifecycle
-          # del compose de staging. La migración debe entrar a esa misma red.
-          docker run --rm \
-            --network bucketsv2-accounting-ui_default \
+          # PostgreSQL compartido con Athlium en la red externa persistente.
+          # El job usa la misma red que la app y no administra el volumen de DB.
+          node scripts/measure-staging-deploy.mjs db-migrations -- docker run --rm \
+            --network athlium_default \
             --env-file /opt/buckets/staging.env \
             -v "$PWD/prisma:/prisma" \
             node:20-slim \
@@ -101,7 +112,8 @@ jobs:
 
       - name: Build & Restart Staging Container
         run: |
-          docker compose -f docker-compose.staging.yml up -d --build
+          node scripts/measure-staging-deploy.mjs docker-build-and-restart -- \
+            docker compose -f docker-compose.staging.yml up -d --build
 
       - name: Smoke test
         run: |

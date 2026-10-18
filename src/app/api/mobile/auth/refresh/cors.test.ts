@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/server/db";
 import { hashPassword } from "@/server/auth/password";
 import { resetDb } from "@/test/reset-db";
-import { resetMobileAuthRateLimitersForTests } from "../rate-limit";
 import { POST as login } from "../login/route";
 import * as refreshRoute from "./route";
 
@@ -27,7 +26,6 @@ async function loginForRefreshToken() {
 
 describe("CORS behavior for Capacitor Android static shell (/api/mobile/auth/refresh)", () => {
   beforeEach(async () => {
-    resetMobileAuthRateLimitersForTests();
     await resetDb();
     await db.user.create({
       data: {

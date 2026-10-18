@@ -5,6 +5,7 @@ import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
 import { bucketSlicesFor } from "@/server/services/bucket-queries";
+import { money } from "@/lib/money";
 
 async function authedCaller(userId: string) {
   const ctx = await createTRPCContext({
@@ -126,6 +127,61 @@ describe("bucket.paymentWithdrawExcess", () => {
     // Después del withdraw ya no hay excedente.
     await expect(api.bucket.paymentWithdrawExcess({ bucketId: paymentBucketId, amount: "1" }))
       .rejects.toThrow(/excedente/i);
+  });
+});
+
+describe("bucket.paymentReleaseForeignSlice", () => {
+  it("devuelve un slice extranjero excedente de una reserva de pago a Para asignar sin tocar la deuda", async () => {
+    const api = await authedCaller(userId);
+    const { account: visaArs, paymentBucket } = await api.account.createCreditCard({ name: "Visa ARS", currency: "ARS" });
+    await api.account.create({ name: "Wallet USD", type: "wallet", currency: "USD", initialBalance: "25" });
+
+    await db.movement.create({
+      data: {
+        userId,
+        type: "credit_expense",
+        occurredAt: new Date(),
+        accountToId: visaArs.id,
+        amountTo: "100",
+        currencyTo: "ARS",
+      },
+    });
+    await db.movement.create({
+      data: {
+        userId,
+        type: "bucket_transfer",
+        occurredAt: new Date(),
+        bucketToId: paymentBucket.id,
+        bucketDelta: "100",
+      },
+    });
+    await db.movement.create({
+      data: {
+        userId,
+        type: "bucket_transfer",
+        occurredAt: new Date(),
+        bucketId: paymentBucket.id,
+        bucketDelta: "0",
+        reserveDelta: "25",
+        reserveCurrency: "USD",
+      },
+    });
+
+    const before = await api.overview.get();
+    const beforeUsd = before.toAssign.find((row) => row.currency === "USD")!.amount;
+
+    await api.bucket.paymentReleaseForeignSlice({
+      bucketId: paymentBucket.id,
+      sourceCurrency: "USD",
+      amount: "25",
+    });
+
+    const slices = await bucketSlicesFor(db, paymentBucket.id);
+    expect(slices.firm.toString()).toBe("100");
+    expect(slices.reserves.USD.toString()).toBe("0");
+    const after = await api.overview.get();
+    const afterUsd = after.toAssign.find((row) => row.currency === "USD")!.amount;
+    expect(money(afterUsd).minus(money(beforeUsd)).toString()).toBe("25");
   });
 });
 

@@ -3,10 +3,10 @@
  */
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { SecureSession, type MobileSecureSession } from "@/lib/mobile/secure-session";
-import { logoutSession, refreshSession } from "./session-lifecycle";
+import { logoutSession, readSession, refreshSession } from "./session-lifecycle";
 import { MobileShell } from "./shell";
 
 // Mock SecureSession native plugin
@@ -17,6 +17,8 @@ vi.mock("@/lib/mobile/secure-session", () => ({
     clearSession: vi.fn(),
   },
 }));
+
+vi.mock("./overview", () => ({ MobileOverview: () => null }));
 
 // Mock session lifecycle module
 vi.mock("./session-lifecycle", () => ({
@@ -43,6 +45,7 @@ const mockSession: MobileSecureSession = {
 describe("MobileShell (Local Capacitor Static Bundle)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(readSession).mockResolvedValue(null);
   });
 
   describe("Requirement (1) & (2): Boot session lifecycle refresh guard", () => {
@@ -70,6 +73,33 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
       expect(refreshSession).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId("route-summary")).toBeInTheDocument();
       expect(screen.queryByTestId("mobile-login-screen")).not.toBeInTheDocument();
+    });
+
+    it("shows the local shell before refresh and keeps navigation local", async () => {
+      vi.mocked(readSession).mockResolvedValue(mockSession);
+      let finish!: (session: MobileSecureSession | null) => void;
+      vi.mocked(refreshSession).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+      render(<MobileShell />);
+      await screen.findByTestId("mobile-dashboard-shell");
+      fireEvent.click(screen.getByRole("tab", { name: "Accounts" }));
+      expect(screen.getByTestId("route-accounts")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("tab", { name: "Buckets" }));
+      expect(screen.getByTestId("route-buckets")).toBeInTheDocument();
+      expect(refreshSession).toHaveBeenCalledTimes(1);
+      await act(async () => { finish(mockSession); });
+    });
+
+    it("does not resurrect a logged-out shell when boot refresh completes late", async () => {
+      vi.mocked(readSession).mockResolvedValue(mockSession);
+      vi.mocked(logoutSession).mockResolvedValue(undefined);
+      let finish!: (session: MobileSecureSession | null) => void;
+      vi.mocked(refreshSession).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+      render(<MobileShell />);
+      await screen.findByTestId("mobile-dashboard-shell");
+      fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+      await screen.findByTestId("mobile-login-screen");
+      await act(async () => { finish(mockSession); });
+      await waitFor(() => expect(screen.queryByTestId("mobile-dashboard-shell")).not.toBeInTheDocument());
     });
 
     it("routes to login screen when lifecycle refreshSession returns null (failed/expired session or no stored session)", async () => {

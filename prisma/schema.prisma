@@ -12,6 +12,15 @@ datasource db {
   directUrl = env("DATABASE_DIRECT_URL")
 }
 
+model AuthRateLimit {
+  keyHash   String   @id @map("key_hash") @db.VarChar(64)
+  attempts  Int
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("auth_rate_limits")
+}
+
 enum SubscriptionTier {
   free
   // plus  -- futuro (freemium V1.1/V2)
@@ -79,16 +88,23 @@ model User {
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
+  dashboardPreferences Json? @map("dashboard_preferences")
+
+  googleIdentity          GoogleIdentity?
+  googleLinkIntents        GoogleLinkIntent[]
   accounts                Account[]
   buckets                 Bucket[]
   movements               Movement[]
   recurrentRules          RecurrentRule[]
   reminders               Reminder[]
   reconciliationSnapshots AccountReconciliation[]
+  oauthGrants             OAuthGrant[]
   apiKeys                 ApiKey[]
   mobileRefreshSessions   MobileRefreshSession[]
   recoveries              Recovery[]
   contacts                Contact[]
+  installmentSeries InstallmentSeries[]
+  categorizationRules CategorizationRule[]
 
   @@map("users")
 }
@@ -113,6 +129,7 @@ model Account {
 
   user                    User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
   paymentBucket           Bucket?                 @relation("AccountPaymentBucket", fields: [paymentBucketId], references: [id], onDelete: Restrict)
+  installmentSeries InstallmentSeries[]
   movementsFrom           Movement[]              @relation("MovementAccountFrom")
   movementsTo             Movement[]              @relation("MovementAccountTo")
   recurrentRules          RecurrentRule[]
@@ -166,6 +183,7 @@ model Bucket {
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  installmentSeries InstallmentSeries[]
   periods            BucketPeriod[]
   paymentForAccounts Account[]       @relation("AccountPaymentBucket")
   movements          Movement[]      @relation("MovementBucket")
@@ -263,6 +281,8 @@ model Movement {
   parentMovement       Movement?            @relation("ExchangeBucketAllocations", fields: [parentMovementId], references: [id], onDelete: Cascade)
   bucketAllocations    Movement[]           @relation("ExchangeBucketAllocations")
   contactLedgerEntries ContactLedgerEntry[] @relation("ContactLedgerEntrySourceMovement")
+  installment Installment?
+  ruleAudits MovementRuleAudit[]
 
   @@unique([id, userId], map: "movements_id_user_key")
   @@unique([userId, clientMutationId], map: "movements_user_client_mutation_key")
@@ -382,6 +402,7 @@ model Contact {
   archivedAt     DateTime? @map("archived_at") @db.Timestamptz
 
   user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  settlements ContactSettlement[]
   ledgerEntries ContactLedgerEntry[]
 
   @@unique([id, userId], map: "contacts_id_user_key")
@@ -400,6 +421,12 @@ model ContactLedgerEntry {
   amount           Decimal  @db.Decimal(18, 4)
   description      String?
   sourceMovementId String?  @map("source_movement_id") @db.Uuid
+  kind String @default("adjustment")
+  settlementId String? @map("settlement_id") @db.Uuid
+  reversesEntryId String? @unique @map("reverses_entry_id") @db.Uuid
+  settlement ContactSettlement? @relation(fields: [settlementId, userId], references: [id, userId], onDelete: Restrict)
+  reversesEntry ContactLedgerEntry? @relation("ContactEntryReversal", fields: [reversesEntryId], references: [id], onDelete: Restrict)
+  reversal ContactLedgerEntry? @relation("ContactEntryReversal")
   // Monotonic append order for audit timelines. Timestamps can collide inside one DB transaction.
   sequence         BigInt   @unique @default(autoincrement())
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
@@ -421,6 +448,7 @@ model Recovery {
   currency             Currency
   status               RecoveryStatus @default(open)
   settlementMovementId String?        @map("settlement_movement_id") @db.Uuid
+  settlementKind String? @map("settlement_kind")
   createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz
   settledAt            DateTime?      @map("settled_at") @db.Timestamptz
 
@@ -432,4 +460,207 @@ model Recovery {
   @@index([movementId], map: "recoveries_movement_idx")
   @@index([settlementMovementId], map: "recoveries_settlement_movement_idx")
   @@map("recoveries")
+}
+
+
+// Authentication identity, distinct from financial Account.
+model GoogleIdentity {
+  subject String @id
+  userId String @unique @map("user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@map("google_identities")
+}
+
+model GoogleLinkIntent {
+  tokenHash String @id @map("token_hash")
+  userId String @map("user_id") @db.Uuid
+  passwordFingerprint String @map("password_fingerprint")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("google_link_intents")
+}
+
+// OAuth grants are revocable refresh-token families. Raw credentials never persist.
+model OAuthGrant {
+  id                String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId            String                  @map("user_id") @db.Uuid
+  clientId          String                  @map("client_id")
+  resource          String
+  scopes            String[]
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz
+  lastUsedAt        DateTime?               @map("last_used_at") @db.Timestamptz
+  expiresAt         DateTime                @map("expires_at") @db.Timestamptz
+  revokedAt         DateTime?               @map("revoked_at") @db.Timestamptz
+  user              User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  authorizationCode OAuthAuthorizationCode?
+  accessTokens      OAuthAccessToken[]
+  refreshTokens     OAuthRefreshToken[]
+
+  @@index([userId, revokedAt], map: "oauth_grants_user_revoked_idx")
+  @@index([expiresAt], map: "oauth_grants_expires_at_idx")
+  @@map("oauth_grants")
+}
+
+model OAuthAuthorizationCode {
+  id            String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  grantId       String     @unique @map("grant_id") @db.Uuid
+  codeHash      String     @unique @map("code_hash")
+  redirectUri   String     @map("redirect_uri")
+  codeChallenge String     @map("code_challenge")
+  expiresAt     DateTime   @map("expires_at") @db.Timestamptz
+  consumedAt    DateTime?  @map("consumed_at") @db.Timestamptz
+  grant         OAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt], map: "oauth_authorization_codes_expires_at_idx")
+  @@map("oauth_authorization_codes")
+}
+
+model OAuthAccessToken {
+  id        String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  grantId   String     @map("grant_id") @db.Uuid
+  tokenHash String     @unique @map("token_hash")
+  scopes    String[]
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  expiresAt DateTime   @map("expires_at") @db.Timestamptz
+  grant     OAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId], map: "oauth_access_tokens_grant_idx")
+  @@index([expiresAt], map: "oauth_access_tokens_expires_at_idx")
+  @@map("oauth_access_tokens")
+}
+
+model OAuthRefreshToken {
+  id        String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  grantId   String     @map("grant_id") @db.Uuid
+  tokenHash String     @unique @map("token_hash")
+  scopes    String[]
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  expiresAt DateTime   @map("expires_at") @db.Timestamptz
+  usedAt    DateTime?  @map("used_at") @db.Timestamptz
+  grant     OAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
+
+  @@index([grantId], map: "oauth_refresh_tokens_grant_idx")
+  @@index([expiresAt], map: "oauth_refresh_tokens_expires_at_idx")
+  @@map("oauth_refresh_tokens")
+}
+
+model InstallmentSeries {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  cardId String @map("card_id") @db.Uuid
+  bucketId String @map("bucket_id") @db.Uuid
+  currency Currency
+  description String
+  total Decimal @db.Decimal(18, 4)
+  count Int
+  firstNumber Int @default(1) @map("first_number")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  card Account @relation(fields: [cardId], references: [id], onDelete: Restrict)
+  bucket Bucket @relation(fields: [bucketId], references: [id], onDelete: Restrict)
+  items Installment[]
+  events InstallmentEvent[]
+  @@unique([id, userId])
+  @@index([userId])
+  @@map("installment_series")
+}
+model Installment {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  seriesId String @map("series_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  number Int
+  amount Decimal @db.Decimal(18, 4)
+  dueDate DateTime @map("due_date") @db.Date
+  status String @default("planned")
+  movementId String? @unique @map("movement_id") @db.Uuid
+  series InstallmentSeries @relation(fields: [seriesId, userId], references: [id, userId], onDelete: Cascade)
+  movement Movement? @relation(fields: [movementId, userId], references: [id, userId], onDelete: Restrict)
+  @@unique([movementId, userId])
+  @@unique([seriesId, number])
+  @@index([userId, dueDate])
+  @@map("installments")
+}
+model InstallmentEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  seriesId String @map("series_id") @db.Uuid
+  kind String
+  detail Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  series InstallmentSeries @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  @@map("installment_events")
+}
+
+model CategorizationRule {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  name String
+  priority Int @default(100)
+  mode String
+  enabled Boolean @default(true)
+  conditions Json
+  actions Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  audits MovementRuleAudit[]
+  revisions RuleRevision[]
+  @@unique([id, userId])
+  @@index([userId, enabled, priority])
+  @@map("categorization_rules")
+}
+model MovementRuleAudit {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  movementId String @map("movement_id") @db.Uuid
+  ruleId String? @map("rule_id") @db.Uuid
+  reason String
+  before Json
+  after Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  movement Movement @relation(fields: [movementId, userId], references: [id, userId], onDelete: Restrict)
+  rule CategorizationRule? @relation(fields: [ruleId, userId], references: [id, userId], onDelete: Restrict)
+  @@index([movementId])
+  @@map("movement_rule_audits")
+}
+model RuleRevision {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ruleId String @map("rule_id") @db.Uuid
+  detail Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  rule CategorizationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  @@map("rule_revisions")
+}
+
+model ContactSettlement {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  contactId String @map("contact_id") @db.Uuid
+  accountId String? @map("account_id") @db.Uuid
+  currency Currency
+  amount Decimal @db.Decimal(18, 4)
+  direction String
+  clientMutationId String @map("client_mutation_id") @db.Uuid
+  request Json
+  detail Json
+  reversesId String? @unique @map("reverses_id") @db.Uuid
+  reversedAt DateTime? @map("reversed_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  contact Contact @relation(fields: [contactId, userId], references: [id, userId], onDelete: Restrict)
+  entries ContactLedgerEntry[]
+  @@unique([id, userId])
+  @@unique([userId, clientMutationId])
+  @@index([userId, contactId])
+  @@map("contact_settlements")
+}
+model ContactMigration {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  movementId String @unique @map("movement_id") @db.Uuid
+  contactId String @map("contact_id") @db.Uuid
+  detail Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  @@map("contact_migrations")
 }
