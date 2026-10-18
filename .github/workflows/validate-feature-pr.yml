@@ -16,7 +16,7 @@ jobs:
           POSTGRES_DB: buckets_test
         ports: ['5432:5432']
         options: >-
-          --health-cmd 'pg_isready -U buckets -d buckets_test'
+          --health-cmd "pg_isready -U buckets -d buckets_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public
