@@ -10,6 +10,7 @@ export async function movementHistoryWhere(db: PrismaClient, userId: string, raw
   if (input.accountId) conditions.push({ OR: [{ accountFromId: input.accountId }, { accountToId: input.accountId }] });
   if (input.bucketId) conditions.push({ OR: [{ bucketId: input.bucketId }, { bucketFromId: input.bucketId }, { bucketToId: input.bucketId }] });
   if (input.currency) conditions.push({ OR: [{ currencyFrom: input.currency }, { currencyTo: input.currency }, { bucket: { currency: input.currency } }] });
+  if (input.installments) conditions.push({ installment: { isNot: null } });
   if (input.type) conditions.push({ type: input.type });
   if (input.source) conditions.push({ source: input.source });
   if (input.shared !== undefined) conditions.push(input.shared ? { sharedWith: { not: null } } : { sharedWith: null });
@@ -30,6 +31,7 @@ export async function movementHistoryWhere(db: PrismaClient, userId: string, raw
     conditions.push({ OR: [
       { description: { contains: q, mode: "insensitive" } }, { sharedWith: { contains: q, mode: "insensitive" } },
       { notes: { contains: q, mode: "insensitive" } },
+      ...(/^[a-f0-9-]{36}$/i.test(q) ? [{ id: q }] : []),
       ...(amount ? [{ amountFrom: amount }, { amountTo: amount }, { aRecuperar: amount }] : []),
     ] });
   }

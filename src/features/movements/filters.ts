@@ -1,5 +1,5 @@
 import { z } from "zod";
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+export const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const parsed = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }, "Fecha inválida");
@@ -8,8 +8,8 @@ export const historyFilters = z.object({
   accountId: z.string().uuid().optional(), bucketId: z.string().uuid().optional(),
   currency: z.enum(["ARS", "USD"]).optional(),
   type: z.enum(["income", "expense", "credit_expense", "credit_payment", "contact_expense", "transfer", "exchange", "bucket_transfer", "bucket_exchange", "adjustment"]).optional(),
-  start: date.optional(), end: date.optional(), source: z.string().max(80).optional(),
-  shared: z.boolean().optional(), pendingRecovery: z.boolean().optional(), uncategorized: z.boolean().optional(),
+  start: dateOnly.optional(), end: dateOnly.optional(), source: z.string().max(80).optional(),
+  installments: z.boolean().optional(), shared: z.boolean().optional(), pendingRecovery: z.boolean().optional(), uncategorized: z.boolean().optional(),
   page: z.number().int().min(0).max(100000).default(0),
 }).refine((v) => !v.start || !v.end || v.start <= v.end, "El inicio debe preceder al fin");
 export type HistoryFilters = z.input<typeof historyFilters>;
@@ -20,7 +20,7 @@ export function historyQuery(filters: HistoryFilters) {
 }
 export function filtersFromUrl(search: string): HistoryFilters {
   const values: Record<string, unknown> = Object.fromEntries(new URLSearchParams(search));
-  for (const key of ["shared", "pendingRecovery", "uncategorized"]) if (key in values) values[key] = values[key] === "true";
+  for (const key of ["shared", "pendingRecovery", "uncategorized", "installments"]) if (key in values) values[key] = values[key] === "true";
   if (values.page) values.page = Number(values.page);
   return historyFilters.safeParse(values).success ? historyFilters.parse(values) : { page: 0 };
 }

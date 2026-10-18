@@ -92,6 +92,7 @@ model User {
   mobileRefreshSessions   MobileRefreshSession[]
   recoveries              Recovery[]
   contacts                Contact[]
+  installmentSeries InstallmentSeries[]
 
   @@map("users")
 }
@@ -116,6 +117,7 @@ model Account {
 
   user                    User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
   paymentBucket           Bucket?                 @relation("AccountPaymentBucket", fields: [paymentBucketId], references: [id], onDelete: Restrict)
+  installmentSeries InstallmentSeries[]
   movementsFrom           Movement[]              @relation("MovementAccountFrom")
   movementsTo             Movement[]              @relation("MovementAccountTo")
   recurrentRules          RecurrentRule[]
@@ -169,6 +171,7 @@ model Bucket {
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  installmentSeries InstallmentSeries[]
   periods            BucketPeriod[]
   paymentForAccounts Account[]       @relation("AccountPaymentBucket")
   movements          Movement[]      @relation("MovementBucket")
@@ -266,6 +269,7 @@ model Movement {
   parentMovement       Movement?            @relation("ExchangeBucketAllocations", fields: [parentMovementId], references: [id], onDelete: Cascade)
   bucketAllocations    Movement[]           @relation("ExchangeBucketAllocations")
   contactLedgerEntries ContactLedgerEntry[] @relation("ContactLedgerEntrySourceMovement")
+  installment Installment?
 
   @@unique([id, userId], map: "movements_id_user_key")
   @@unique([userId, clientMutationId], map: "movements_user_client_mutation_key")
@@ -520,4 +524,50 @@ model OAuthRefreshToken {
   @@index([grantId], map: "oauth_refresh_tokens_grant_idx")
   @@index([expiresAt], map: "oauth_refresh_tokens_expires_at_idx")
   @@map("oauth_refresh_tokens")
+}
+
+model InstallmentSeries {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  cardId String @map("card_id") @db.Uuid
+  bucketId String @map("bucket_id") @db.Uuid
+  currency Currency
+  description String
+  total Decimal @db.Decimal(18, 4)
+  count Int
+  firstNumber Int @default(1) @map("first_number")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  card Account @relation(fields: [cardId], references: [id], onDelete: Restrict)
+  bucket Bucket @relation(fields: [bucketId], references: [id], onDelete: Restrict)
+  items Installment[]
+  events InstallmentEvent[]
+  @@unique([id, userId])
+  @@index([userId])
+  @@map("installment_series")
+}
+model Installment {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  seriesId String @map("series_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  number Int
+  amount Decimal @db.Decimal(18, 4)
+  dueDate DateTime @map("due_date") @db.Date
+  status String @default("planned")
+  movementId String? @unique @map("movement_id") @db.Uuid
+  series InstallmentSeries @relation(fields: [seriesId, userId], references: [id, userId], onDelete: Cascade)
+  movement Movement? @relation(fields: [movementId, userId], references: [id, userId], onDelete: Restrict)
+  @@unique([movementId, userId])
+  @@unique([seriesId, number])
+  @@index([userId, dueDate])
+  @@map("installments")
+}
+model InstallmentEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  seriesId String @map("series_id") @db.Uuid
+  kind String
+  detail Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  series InstallmentSeries @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  @@map("installment_events")
 }

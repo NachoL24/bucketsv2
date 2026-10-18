@@ -231,7 +231,7 @@ export async function createMovement(
   db: DbClient,
   userId: string,
   input: CreateMovementInput,
-  metadata?: { source: string; recurrentRuleId: string; reminderId: string },
+  metadata?: { source: string; recurrentRuleId?: string; reminderId?: string },
 ): Promise<Movement> {
   if (
     (input.type === "contact_expense" ||

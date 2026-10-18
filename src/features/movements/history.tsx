@@ -39,7 +39,7 @@ export function MovementHistory({ client = webFeatures }: { client?: FeatureClie
       <label>Desde<input className="w-full rounded border p-2" type="date" value={filters.start ?? ""} onChange={(e) => change("start", e.target.value)} /></label>
       <label>Hasta<input className="w-full rounded border p-2" type="date" value={filters.end ?? ""} onChange={(e) => change("end", e.target.value)} /></label>
       <label>Fuente<input className="w-full rounded border p-2" value={filters.source ?? ""} onChange={(e) => change("source", e.target.value)} placeholder="web, mcp…" /></label>
-      {([["shared", "Compartidos"], ["pendingRecovery", "A recuperar pendiente"], ["uncategorized", "Sin categorizar"]] as const).map(([key, text]) => <label key={key}><input type="checkbox" checked={Boolean(filters[key])} onChange={(e) => change(key, e.target.checked || undefined)} /> {text}</label>)}
+      {([["installments", "Cuotas"], ["shared", "Compartidos"], ["pendingRecovery", "A recuperar pendiente"], ["uncategorized", "Sin categorizar"]] as const).map(([key, text]) => <label key={key}><input type="checkbox" checked={Boolean(filters[key])} onChange={(e) => change(key, e.target.checked || undefined)} /> {text}</label>)}
       <button className="rounded border p-2" type="button" onClick={() => setFilters({})}>Limpiar filtros</button>
     </form>
     {error && <p role="alert">{error}</p>}
