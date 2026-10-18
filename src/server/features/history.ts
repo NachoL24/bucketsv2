@@ -1,3 +1,4 @@
+import { personalCost, neutralFinancialSources } from "./personal-cost";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import Decimal from "decimal.js";
@@ -11,6 +12,7 @@ export async function movementHistoryWhere(db: PrismaClient, userId: string, raw
   if (input.bucketId) conditions.push({ OR: [{ bucketId: input.bucketId }, { bucketFromId: input.bucketId }, { bucketToId: input.bucketId }] });
   if (input.currency) conditions.push({ OR: [{ currencyFrom: input.currency }, { currencyTo: input.currency }, { bucket: { currency: input.currency } }] });
   if (input.installments) conditions.push({ installment: { isNot: null } });
+  if (input.financialFlow) conditions.push({ type: input.financialFlow === "income" ? "income" : { in: ["expense", "credit_expense", "contact_expense"] }, source: { notIn: [...neutralFinancialSources] } });
   if (input.type) conditions.push({ type: input.type });
   if (input.source) conditions.push({ source: input.source });
   if (input.shared !== undefined) conditions.push(input.shared ? { sharedWith: { not: null } } : { sharedWith: null });
@@ -31,16 +33,17 @@ export async function movementHistoryWhere(db: PrismaClient, userId: string, raw
     conditions.push({ OR: [
       { description: { contains: q, mode: "insensitive" } }, { sharedWith: { contains: q, mode: "insensitive" } },
       { notes: { contains: q, mode: "insensitive" } },
-      ...(/^[a-f0-9-]{36}$/i.test(q) ? [{ id: q }] : []),
+      ...(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(q) ? [{ id: q }] : []),
       ...(amount ? [{ amountFrom: amount }, { amountTo: amount }, { aRecuperar: amount }] : []),
     ] });
   }
   return { input, where: { userId, AND: conditions } satisfies Prisma.MovementWhereInput };
 }
-const include = { ruleAudits: { take: 1, orderBy: { createdAt: "desc" }, select: { reason: true, rule: { select: { name: true } } } }, accountFrom: { select: { name: true } }, accountTo: { select: { name: true } }, bucket: { select: { name: true } } } satisfies Prisma.MovementInclude;
+const include = { ruleAudits: { take: 1, orderBy: { createdAt: "desc" }, select: { reason: true, rule: { select: { name: true } } } }, accountFrom: { select: { name: true } }, accountTo: { select: { name: true } }, bucket: { select: { name: true, currency: true } } } satisfies Prisma.MovementInclude;
 type Row = Prisma.MovementGetPayload<{ include: typeof include }>;
 function dto(row: Row) {
-  return { id: row.id, type: row.type, occurredAt: row.occurredAt.toISOString(), description: row.description,
+  const cost = personalCost(row);
+  return { ownAmount: cost?.amount.toString() ?? null, ownCurrency: cost?.currency ?? null, id: row.id, type: row.type, occurredAt: row.occurredAt.toISOString(), description: row.description,
     ruleInfo: row.ruleAudits[0] ? { name: row.ruleAudits[0].rule?.name ?? "Corrección manual", reason: row.ruleAudits[0].reason } : null,
     accountFromId: row.accountFromId, accountToId: row.accountToId, bucketId: row.bucketId,
     accountFrom: row.accountFrom?.name ?? null, accountTo: row.accountTo?.name ?? null, bucket: row.bucket?.name ?? null,
@@ -74,6 +77,6 @@ export async function exportMovements(db: PrismaClient, userId: string, input: H
   const rows = await db.movement.findMany({ where, include, orderBy: [{ occurredAt: "desc" }, { id: "desc" }], take: 10001 });
   if (rows.length > 10000) throw new TRPCError({ code: "BAD_REQUEST", message: "Filtrá un período más corto: máximo 10000 movimientos por exportación." });
   const values = rows.map(dto);
-  const columns = ["id", "occurredAt", "type", "description", "accountFromId", "accountToId", "bucketId", "accountFrom", "accountTo", "bucket", "amountFrom", "currencyFrom", "amountTo", "currencyTo", "sharedWith", "aRecuperar", "source"] as const;
+  const columns = ["id", "occurredAt", "type", "ownAmount", "ownCurrency", "description", "accountFromId", "accountToId", "bucketId", "accountFrom", "accountTo", "bucket", "amountFrom", "currencyFrom", "amountTo", "currencyTo", "sharedWith", "aRecuperar", "source"] as const;
   return { csv: "\uFEFF" + [columns.map(csvCell).join(","), ...values.map((row) => columns.map((key) => csvCell(row[key])).join(","))].join("\r\n"), count: rows.length };
 }

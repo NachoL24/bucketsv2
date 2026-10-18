@@ -1,3 +1,4 @@
+import { financialReports, reportInput } from "./reports";
 import { contactWorkspace, settleContact, contactSettlementInput, reverseContactSettlement, contactReversalInput, migrateContactRecovery, migrationInput, reverseContactOpening } from "./contact-settlements";
 import { createContact, appendContactLedgerEntry } from "@/server/services/contacts";
 import { amountInput, currencyInput, reasonInput } from "@/features/shared/validation";
@@ -10,6 +11,7 @@ import { exportMovements, searchMovements } from "./history";
 import { historyFilters } from "@/features/movements/filters";
 export function featureHandlers(db: PrismaClient, userId: string) {
   return {
+    reports: (input: unknown) => financialReports(db, userId, reportInput.parse(input)),
     contactsWorkspace: (input: unknown) => contactWorkspace(db, userId, z.object({ contactId: z.string().uuid().optional() }).parse(input).contactId),
     contactsCreate: (input: unknown) => { const parsed = z.object({ name: z.string().trim().min(1).max(120) }).parse(input); return createContact(db, userId, parsed.name).then((r) => ({ id: r.id })); },
     contactsSettle: (input: unknown) => settleContact(db, userId, contactSettlementInput.parse(input)),

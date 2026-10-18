@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef, useMemo, type ReactNode } from "rea
 import { useNotificationCapture } from "@/lib/offline/use-notification-capture";
 import { isCapacitorClient } from "@/lib/offline/submit";
 import { SecureSession } from "@/lib/mobile/secure-session";
+import { ReportsPage } from "@/features/reports/page";
 import { ContactsWorkspace } from "@/features/contacts/page";
 import { RulesPage } from "@/features/rules/page";
 import { InstallmentsPage } from "@/features/installments/page";
@@ -19,6 +20,7 @@ export type MobileShellRoute =
   | "buckets"
   | "movements"
   | "notifications"
+  | "reports"
   | "contacts"
   | "rules"
   | "installments"
@@ -37,6 +39,7 @@ const TABS: { route: MobileShellRoute; label: string }[] = [
   { route: "installments", label: "Cuotas" },
   { route: "rules", label: "Reglas" },
   { route: "contacts", label: "Contactos" },
+  { route: "reports", label: "Reportes" },
 ];
 
 /**
@@ -202,7 +205,15 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
           {isLoggingOut ? "Cerrando sesión..." : "Cerrar sesión"}
         </button>
       </header>
-      <main>
+      <main onClick={(event) => {
+        const target = event.target instanceof Element ? event.target.closest("a") : null;
+        if (!target) return;
+        const url = new URL(target.getAttribute("href") ?? "", window.location.href);
+        const routes: Record<string, MobileShellRoute> = { "/historial": "movements", "/cuotas": "installments", "/reglas": "rules", "/cuenta-corriente": "contacts", "/reportes": "reports" };
+        const route = routes[url.pathname];
+        if (url.origin === window.location.origin && route) { event.preventDefault(); window.history.replaceState(null, "", url.search || window.location.pathname); setCurrentRoute(route); }
+      }}>
+        {currentRoute === "reports" && <ReportsPage client={featureClient} />}
         {currentRoute === "contacts" && <ContactsWorkspace client={featureClient} />}
         {currentRoute === "rules" && <RulesPage client={featureClient} />}
         {currentRoute === "installments" && <InstallmentsPage client={featureClient} />}
@@ -215,7 +226,7 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
           <div data-testid="route-notifications">Notifications</div>
         )}
       </main>
-      <nav role="tablist" aria-label="Bottom Navigation">
+      <nav role="tablist" aria-label="Bottom Navigation" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
         {TABS.map((tab) => (
           <button
             key={tab.route}

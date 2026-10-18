@@ -4,6 +4,7 @@ export const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) =
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }, "Fecha inválida");
 export const historyFilters = z.object({
+  financialFlow: z.enum(["income", "expense"]).optional(),
   q: z.string().trim().max(200).optional(),
   accountId: z.string().uuid().optional(), bucketId: z.string().uuid().optional(),
   currency: z.enum(["ARS", "USD"]).optional(),
