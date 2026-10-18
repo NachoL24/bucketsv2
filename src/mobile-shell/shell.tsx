@@ -209,15 +209,15 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
         const target = event.target instanceof Element ? event.target.closest("a") : null;
         if (!target) return;
         const url = new URL(target.getAttribute("href") ?? "", window.location.href);
-        const routes: Record<string, MobileShellRoute> = { "/historial": "movements", "/cuotas": "installments", "/reglas": "rules", "/cuenta-corriente": "contacts", "/reportes": "reports" };
-        const route = routes[url.pathname];
+        const routes: Record<string, MobileShellRoute> = { "/historial": "movements", "/cuotas": "installments", "/reglas": "rules", "/cuenta-corriente": "contacts", "/reportes": "reports", "/cuentas": "accounts", "/buckets": "buckets", "/movimientos": "movements" };
+        const route = routes[url.pathname] ?? (url.pathname.startsWith("/accounts/") ? "accounts" : url.pathname.startsWith("/buckets/") ? "buckets" : undefined);
         if (url.origin === window.location.origin && route) { event.preventDefault(); window.history.replaceState(null, "", url.search || window.location.pathname); setCurrentRoute(route); }
       }}>
         {currentRoute === "reports" && <ReportsPage client={featureClient} />}
         {currentRoute === "contacts" && <ContactsWorkspace client={featureClient} />}
         {currentRoute === "rules" && <RulesPage client={featureClient} />}
         {currentRoute === "installments" && <InstallmentsPage client={featureClient} />}
-        {localSession && ["summary", "accounts", "buckets"].includes(currentRoute) && <MobileOverview userId={localSession.user.id} route={currentRoute} />}
+        {localSession && ["summary", "accounts", "buckets"].includes(currentRoute) && <MobileOverview client={featureClient} userId={localSession.user.id} route={currentRoute} />}
         {currentRoute === "summary" && <div data-testid="route-summary">Summary</div>}
         {currentRoute === "accounts" && <div data-testid="route-accounts">Accounts</div>}
         {currentRoute === "buckets" && <div data-testid="route-buckets">Buckets</div>}

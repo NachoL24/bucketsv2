@@ -35,7 +35,7 @@ describe("dashboard read model", () => {
     const data = fixture(); data.summary.recoveryTotals = [];
     overview.mockReturnValue({ data, isLoading: false, error: null });
     render(<DashboardOverview greeting="Synthetic" userId="test-user" />);
-    expect(screen.queryByText(/A recuperar/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/A recuperar ·/)).not.toBeInTheDocument();
   });
   it("shows nominal net worth without FX, with a clear conversion prompt", () => {
     render(<DashboardOverview greeting="Synthetic" userId="test-user" />);

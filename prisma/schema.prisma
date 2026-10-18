@@ -79,6 +79,8 @@ model User {
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
+  dashboardPreferences Json? @map("dashboard_preferences")
+
   googleIdentity          GoogleIdentity?
   googleLinkIntents        GoogleLinkIntent[]
   accounts                Account[]

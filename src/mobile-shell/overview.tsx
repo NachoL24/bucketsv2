@@ -1,3 +1,6 @@
+import { DashboardSettings } from "@/features/dashboard/settings";
+import { DashboardContent } from "@/features/dashboard/content";
+import type { FeatureClient } from "@/features/shared/client";
 import React, { useEffect, useState } from "react";
 import type { getOverview } from "@/server/services/overview";
 import { IndexedDbOverviewSnapshotRepository } from "@/lib/offline/overview-snapshot-repository";
@@ -9,7 +12,7 @@ import { refreshSession } from "./session-lifecycle";
 type Overview = Awaited<ReturnType<typeof getOverview>>;
 const repository = new IndexedDbOverviewSnapshotRepository();
 
-export function MobileOverview({ userId, route }: { userId: string; route: string }) {
+export function MobileOverview({ userId, route, client }: { userId: string; route: string; client: FeatureClient }) {
   const [snapshot, setSnapshot] = useState<{ userId: string; data: Overview; capturedAt: string; cached: boolean }>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -51,12 +54,12 @@ export function MobileOverview({ userId, route }: { userId: string; route: strin
   const current = snapshot?.userId === userId ? snapshot : undefined;
   const retry = <button type="button" onClick={() => setAttempt((value) => value + 1)}>Actualizar resumen</button>;
   if (!current) return <div><p role="status">{failed ? "No hay un resumen guardado. Conectate para cargarlo." : "Cargando resumen..."}</p>{retry}</div>;
-  const { accounts, buckets, toAssign } = current.data;
+  const { accounts, buckets } = current.data;
   return <section aria-label="Resumen local">
     {retry}
     <p role="status">{current.cached ? "Último resumen guardado" : "Resumen actualizado"} · {new Date(current.capturedAt).toLocaleString("es-AR")}</p>
-    {route === "summary" && <div>{toAssign.map((row) => <p key={row.currency}>Para asignar · {formatCurrency(row.amount, row.currency)}</p>)}</div>}
-    {(route === "summary" || route === "accounts") && <div><h2>Cuentas</h2>{accounts.map((a) => <p key={a.id}>{a.name} · {formatCurrency(a.balance, a.currency)}</p>)}</div>}
-    {(route === "summary" || route === "buckets") && <div><h2>Buckets</h2>{buckets.map((b) => <p key={b.id}>{b.name} · {formatCurrency(b.available, b.currency)}</p>)}</div>}
+    {route === "summary" && <DashboardSettings key={userId} userId={userId} client={client}>{(preferences) => <DashboardContent data={current.data} preferences={preferences} />}</DashboardSettings>}
+    {route === "accounts" && <div><h2>Cuentas</h2>{accounts.map((a) => <p key={a.id}>{a.name} · {formatCurrency(a.balance, a.currency)}</p>)}</div>}
+    {route === "buckets" && <div><h2>Buckets</h2>{buckets.map((b) => <p key={b.id}>{b.name} · {formatCurrency(b.available, b.currency)}</p>)}</div>}
   </section>;
 }
