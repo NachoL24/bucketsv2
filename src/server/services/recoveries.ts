@@ -1,7 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import Decimal from "decimal.js";
 import { z } from "zod";
-import type { PrismaClient, RecoveryStatus } from "@prisma/client";
+import type { PrismaClient, Prisma, RecoveryStatus } from "@prisma/client";
 import { money } from "@/lib/money";
 import { positiveMoneyString } from "@/lib/validators";
 import { accountBalanceFor, bucketSlicesFor } from "./bucket-queries";
@@ -24,15 +24,16 @@ export async function listRecoveries(
 }
 
 export async function settleRecovery(
-  db: PrismaClient,
+  db: PrismaClient | Prisma.TransactionClient,
   userId: string,
   input: z.infer<typeof recoverySettlementInput>,
+  options?: { contactSettlementId: string },
 ) {
   input = recoverySettlementInput.parse(input);
   const requested = money(input.amount);
   if (requested.lte(0)) badRequest("El importe a recuperar debe ser mayor a cero.");
 
-  return db.$transaction(async (tx) => {
+  const run = async (tx: Prisma.TransactionClient) => {
     // Serialize collections across this user's recoveries, including retry keys
     // and recoveries sharing a card. Read the latest balances after taking the lock.
     await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
@@ -125,6 +126,7 @@ export async function settleRecovery(
           amount: requested.negated().toString(),
           description: input.description?.trim() || `Cobro de ${recovery.movement.sharedWith}`,
           sourceMovementId: movement.id,
+          kind: "receipt", settlementId: options?.contactSettlementId,
         },
       });
     }
@@ -133,7 +135,7 @@ export async function settleRecovery(
     if (remaining.isZero()) {
       await tx.recovery.update({
         where: { id: recovery.id },
-        data: { status: "settled", settlementMovementId: movement.id, settledAt: new Date() },
+        data: { status: "settled", settlementKind: "cash", settlementMovementId: movement.id, settledAt: new Date() },
       });
     } else {
       await tx.recovery.update({ where: { id: recovery.id }, data: { amount: remaining } });
@@ -143,7 +145,7 @@ export async function settleRecovery(
           movementId: recovery.movementId,
           amount: requested,
           currency: recovery.currency,
-          status: "settled",
+          status: "settled", settlementKind: "cash",
           settlementMovementId: movement.id,
           settledAt: new Date(),
         },
@@ -157,7 +159,8 @@ export async function settleRecovery(
     };
     await tx.movement.update({ where: { id: movement.id }, data: { notes: JSON.stringify({ request, result }) } });
     return result;
-  });
+  };
+  return typeof (db as PrismaClient).$transaction === "function" ? (db as PrismaClient).$transaction(run) : run(db as Prisma.TransactionClient);
 }
 
 export const recoverySettlementInput = z.object({

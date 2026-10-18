@@ -12,6 +12,7 @@ export async function deleteMovement(db: PrismaClient, userId: string, id: strin
     if (!movement) throw new TRPCError({ code: "NOT_FOUND", message: "Movimiento no encontrado." });
     if (movement.ruleAudits.length) throw new TRPCError({ code: "BAD_REQUEST", message: "El gasto tiene auditoría de reglas; usá Corregir clasificación desde el historial." });
     if (movement.installment) throw new TRPCError({ code: "BAD_REQUEST", message: "La cuota registrada se conserva para auditoría; cancelar proyecciones no elimina cargos existentes." });
+    if (["contact_settlement", "contact_reversal"].includes(movement.source)) throw new TRPCError({ code: "BAD_REQUEST", message: "La liquidación se revierte desde la cuenta corriente, conservando su auditoría." });
     if (movement.source === "recovery" || movement.settledRecoveries.length || movement.recoveries.length) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "No se puede borrar un cobro de recupero, su reserva ni el gasto ya cobrado." });
     }

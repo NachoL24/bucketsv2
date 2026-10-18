@@ -140,6 +140,7 @@ async function recordSharedExpenseContactEntry(
       amount: input.amount,
       description: input.description,
       sourceMovementId: input.sourceMovementId,
+      kind: "expense_credit",
     },
   });
 }
@@ -395,7 +396,7 @@ async function createMovementCore(
           currency: bucket.currency,
           amount: myShare.neg().toString(),
           description: input.description,
-          sourceMovementId: movement.id,
+          kind: "expense_debt", sourceMovementId: movement.id,
         },
       });
       return movement;

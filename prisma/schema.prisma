@@ -391,6 +391,7 @@ model Contact {
   archivedAt     DateTime? @map("archived_at") @db.Timestamptz
 
   user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  settlements ContactSettlement[]
   ledgerEntries ContactLedgerEntry[]
 
   @@unique([id, userId], map: "contacts_id_user_key")
@@ -409,6 +410,12 @@ model ContactLedgerEntry {
   amount           Decimal  @db.Decimal(18, 4)
   description      String?
   sourceMovementId String?  @map("source_movement_id") @db.Uuid
+  kind String @default("adjustment")
+  settlementId String? @map("settlement_id") @db.Uuid
+  reversesEntryId String? @unique @map("reverses_entry_id") @db.Uuid
+  settlement ContactSettlement? @relation(fields: [settlementId, userId], references: [id, userId], onDelete: Restrict)
+  reversesEntry ContactLedgerEntry? @relation("ContactEntryReversal", fields: [reversesEntryId], references: [id], onDelete: Restrict)
+  reversal ContactLedgerEntry? @relation("ContactEntryReversal")
   // Monotonic append order for audit timelines. Timestamps can collide inside one DB transaction.
   sequence         BigInt   @unique @default(autoincrement())
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
@@ -430,6 +437,7 @@ model Recovery {
   currency             Currency
   status               RecoveryStatus @default(open)
   settlementMovementId String?        @map("settlement_movement_id") @db.Uuid
+  settlementKind String? @map("settlement_kind")
   createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz
   settledAt            DateTime?      @map("settled_at") @db.Timestamptz
 
@@ -613,4 +621,35 @@ model RuleRevision {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   rule CategorizationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
   @@map("rule_revisions")
+}
+
+model ContactSettlement {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  contactId String @map("contact_id") @db.Uuid
+  accountId String? @map("account_id") @db.Uuid
+  currency Currency
+  amount Decimal @db.Decimal(18, 4)
+  direction String
+  clientMutationId String @map("client_mutation_id") @db.Uuid
+  request Json
+  detail Json
+  reversesId String? @unique @map("reverses_id") @db.Uuid
+  reversedAt DateTime? @map("reversed_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  contact Contact @relation(fields: [contactId, userId], references: [id, userId], onDelete: Restrict)
+  entries ContactLedgerEntry[]
+  @@unique([id, userId])
+  @@unique([userId, clientMutationId])
+  @@index([userId, contactId])
+  @@map("contact_settlements")
+}
+model ContactMigration {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  movementId String @unique @map("movement_id") @db.Uuid
+  contactId String @map("contact_id") @db.Uuid
+  detail Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  @@map("contact_migrations")
 }

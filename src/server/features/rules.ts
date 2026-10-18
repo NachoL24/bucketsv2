@@ -91,12 +91,12 @@ export async function correctClassification(db: PrismaClient, userId: string, ra
       const key = `${entry.contactId}|${entry.currency}`; const previous = debts.get(key);
       debts.set(key, { contactId: entry.contactId, currency: entry.currency, amount: (previous?.amount ?? new Decimal(0)).plus(entry.amount.toString()) });
     }
-    for (const entry of debts.values()) if (!entry.amount.isZero()) await tx.contactLedgerEntry.create({ data: { userId, contactId: entry.contactId, currency: entry.currency, amount: entry.amount.negated().toString(), sourceMovementId: movement.id, description: `Corrección: ${input.reason}` } });
+    for (const entry of debts.values()) if (!entry.amount.isZero()) await tx.contactLedgerEntry.create({ data: { userId, contactId: entry.contactId, currency: entry.currency, amount: entry.amount.negated().toString(), sourceMovementId: movement.id, kind: "credit_adjustment", description: `Corrección: ${input.reason}` } });
     await tx.recovery.deleteMany({ where: { movementId: movement.id, userId, status: "open" } });
     if (own.lt(total)) {
       const amount = total.minus(own).toString(); const currency = (movement.currencyFrom ?? movement.currencyTo)!;
       await tx.recovery.create({ data: { userId, movementId: movement.id, amount, currency } });
-      await tx.contactLedgerEntry.create({ data: { userId, contactId: contact!.id, currency, amount, sourceMovementId: movement.id, description: `Clasificación corregida: ${input.reason}` } });
+      await tx.contactLedgerEntry.create({ data: { userId, contactId: contact!.id, currency, amount, sourceMovementId: movement.id, kind: "credit_adjustment", description: `Clasificación corregida: ${input.reason}` } });
     }
     await tx.movementRuleAudit.create({ data: { userId, movementId: movement.id, reason: input.reason, before, after } });
     return { id: movement.id };

@@ -2,6 +2,7 @@ import React, { useEffect, useState, useRef, useMemo, type ReactNode } from "rea
 import { useNotificationCapture } from "@/lib/offline/use-notification-capture";
 import { isCapacitorClient } from "@/lib/offline/submit";
 import { SecureSession } from "@/lib/mobile/secure-session";
+import { ContactsWorkspace } from "@/features/contacts/page";
 import { RulesPage } from "@/features/rules/page";
 import { InstallmentsPage } from "@/features/installments/page";
 import { MovementHistory } from "@/features/movements/history";
@@ -18,6 +19,7 @@ export type MobileShellRoute =
   | "buckets"
   | "movements"
   | "notifications"
+  | "contacts"
   | "rules"
   | "installments"
   | "login";
@@ -34,6 +36,7 @@ const TABS: { route: MobileShellRoute; label: string }[] = [
   { route: "notifications", label: "Notifications" },
   { route: "installments", label: "Cuotas" },
   { route: "rules", label: "Reglas" },
+  { route: "contacts", label: "Contactos" },
 ];
 
 /**
@@ -200,6 +203,7 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
         </button>
       </header>
       <main>
+        {currentRoute === "contacts" && <ContactsWorkspace client={featureClient} />}
         {currentRoute === "rules" && <RulesPage client={featureClient} />}
         {currentRoute === "installments" && <InstallmentsPage client={featureClient} />}
         {localSession && ["summary", "accounts", "buckets"].includes(currentRoute) && <MobileOverview userId={localSession.user.id} route={currentRoute} />}

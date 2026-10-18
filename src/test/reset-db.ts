@@ -14,6 +14,8 @@ export async function resetDb() {
   // Ledger history is immutable through a DB trigger; TRUNCATE is the test-only
   // reset primitive and does not model a product delete/correction.
   await db.$executeRawUnsafe('TRUNCATE TABLE "contact_ledger_entries"');
+  await db.contactSettlement.deleteMany();
+  await db.contactMigration.deleteMany();
   await db.contact.deleteMany();
   await db.mobileRefreshSession.deleteMany();
   await db.movement.deleteMany();
