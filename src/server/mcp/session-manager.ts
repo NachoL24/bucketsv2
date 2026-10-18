@@ -2,6 +2,7 @@ import type { PrismaClient } from "@prisma/client";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { createMcpServer } from "./server";
+import { logger } from "@/lib/logger";
 
 export interface CustomTransport extends Transport {
   start: () => Promise<void>;
@@ -43,8 +44,8 @@ export async function createSession(
       try {
         const payload = `event: message\ndata: ${JSON.stringify(message)}\n\n`;
         controller.enqueue(encoder.encode(payload));
-      } catch (err) {
-        console.error("Error sending SSE message:", err);
+      } catch {
+        logger.error({ event: "mcp_send_failed", outcome: "failed" });
       }
     },
   };

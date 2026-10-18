@@ -18,7 +18,6 @@ import java.util.Set;
 
 public class BucketsNotificationListenerService extends NotificationListenerService {
     private static final String PREFS = "buckets-notification-capture";
-    private static final String KEY_QUEUE = "queue";
 
     @Override
     public void onNotificationPosted(StatusBarNotification notification) {
@@ -58,7 +57,8 @@ public class BucketsNotificationListenerService extends NotificationListenerServ
         }
         CharSequence ticker = notification.getNotification().tickerText;
         if (ticker != null) content.append(' ').append(ticker);
-        return content.toString().trim();
+        String text = content.toString().trim();
+        return text.substring(0, Math.min(text.length(), 8192));
     }
 
     private String isoDate(long timestamp) {
@@ -90,18 +90,16 @@ public class BucketsNotificationListenerService extends NotificationListenerServ
         return packageName.contains("galicia") ? "Galicia" : packageName;
     }
 
-    private synchronized void append(JSONObject candidate) throws Exception {
-        String existing = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_QUEUE, "[]");
-        JSONArray queue = new JSONArray(existing);
-        queue.put(candidate);
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_QUEUE, queue.toString()).apply();
+    private void append(JSONObject candidate) throws Exception {
+        NotificationQueue.append(this, candidate);
         sendBroadcast(new Intent(BucketsNotificationCapturePlugin.ACTION_CAPTURED));
     }
 
     static JSONArray drain(android.content.Context context) throws Exception {
-        android.content.SharedPreferences preferences = context.getSharedPreferences(PREFS, MODE_PRIVATE);
-        JSONArray queue = new JSONArray(preferences.getString(KEY_QUEUE, "[]"));
-        preferences.edit().remove(KEY_QUEUE).apply();
-        return queue;
+        return NotificationQueue.drain(context);
     }
+
+    static JSONArray readPending(android.content.Context context) throws Exception { return NotificationQueue.read(context); }
+
+    static void acknowledge(android.content.Context context, JSONArray ids) throws Exception { NotificationQueue.acknowledge(context, ids); }
 }

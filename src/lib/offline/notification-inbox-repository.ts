@@ -1,5 +1,6 @@
 
 import { type NotificationCandidate } from "@/lib/offline/notifications";
+import { canRetainNotificationText, notificationTextProtection, type NotificationTextProtection } from "./notification-text-protection";
 
 const INBOX_DB_NAME = "buckets-offline";
 const INBOX_STORE_NAME = "notification-inbox";
@@ -89,15 +90,34 @@ async function withInboxTransaction<T>(
 }
 
 export class IndexedDbNotificationInboxRepository implements NotificationInboxRepository {
+  constructor(private readonly protection: NotificationTextProtection = notificationTextProtection) {}
+
   async save(candidate: NotificationCandidate): Promise<void> {
+    const { rawText, ...metadata } = redactCompletedCandidate(candidate);
+    const stored: StoredCandidate = { ...metadata };
+    if (rawText && canRetainNotificationText(candidate.occurredAt)) {
+      const ciphertext = await this.protection.seal(candidate.id, rawText);
+      if (ciphertext) stored.rawTextCiphertext = ciphertext;
+    }
     await withInboxTransaction<void>("readwrite", (store) => {
-      store.put(redactCompletedCandidate(candidate));
+      const request = store.get(candidate.id);
+      request.onsuccess = () => {
+        const existing = request.result as StoredCandidate | undefined;
+        // Native acknowledgement can fail after IDB commits. Re-reading that
+        // notification must not resurrect a candidate already reviewed.
+        if (existing && (existing.status === "confirmed" || existing.status === "ignored")) {
+          store.put(sanitizeStoredCandidate(existing));
+        } else {
+          const status = existing?.status === "deferred" && stored.status === "needs_review" ? "deferred" : stored.status;
+          store.put(sanitizeStoredCandidate({ ...stored, status }));
+        }
+      };
     });
   }
 
   async listActionable(): Promise<NotificationCandidate[]> {
-    return withInboxTransaction<NotificationCandidate[]>("readwrite", (store, setResult) => {
-      const actionable: NotificationCandidate[] = [];
+    const stored = await withInboxTransaction<StoredCandidate[]>("readwrite", (store, setResult) => {
+      const actionable: StoredCandidate[] = [];
       const request = store.openCursor();
       request.onsuccess = () => {
         const cursor = request.result;
@@ -108,15 +128,28 @@ export class IndexedDbNotificationInboxRepository implements NotificationInboxRe
           ));
           return;
         }
-        const candidate = cursor.value as NotificationCandidate;
+        const original = cursor.value as StoredCandidate;
+        const candidate = sanitizeStoredCandidate(original);
         if (candidate.status === "needs_review") actionable.push(candidate);
-        // Also clean legacy terminal records without changing the shared DB version.
-        if ((candidate.status === "confirmed" || candidate.status === "ignored") && "rawText" in candidate) {
-          cursor.update(redactCompletedCandidate(candidate));
+        // Remove legacy plaintext, including pending rows; do not leave a
+        // plaintext migration copy while awaiting asynchronous native crypto.
+        if ("rawText" in original || original.rawTextCiphertext !== candidate.rawTextCiphertext) {
+          cursor.update(candidate);
         }
         cursor.continue();
       };
     });
+    return Promise.all(stored.map(async ({ rawTextCiphertext, ...candidate }) => {
+      if (!rawTextCiphertext || !canRetainNotificationText(candidate.occurredAt)) return candidate;
+      try {
+        const rawText = await this.protection.open(candidate.id, rawTextCiphertext);
+        return { ...candidate, rawText };
+      } catch {
+        // A temporarily unavailable key must not block derived-field review or
+        // cause a plaintext fallback. Keep the ciphertext for a later retry.
+        return candidate;
+      }
+    }));
   }
 
   async updateStatus(
@@ -127,11 +160,22 @@ export class IndexedDbNotificationInboxRepository implements NotificationInboxRe
     await withInboxTransaction<void>("readwrite", (store) => {
       const request = store.get(id);
       request.onsuccess = () => {
-        const candidate = request.result as NotificationCandidate | undefined;
+        const candidate = request.result as StoredCandidate | undefined;
         if (!candidate) { missing = true; return; }
-        store.put(redactCompletedCandidate({ ...candidate, status }));
+        store.put(sanitizeStoredCandidate({ ...candidate, status }));
       };
     });
     if (missing) throw new Error(`Notification candidate not found: ${id}`);
   }
+}
+
+type StoredCandidate = NotificationCandidate & { rawTextCiphertext?: string };
+
+function sanitizeStoredCandidate(candidate: StoredCandidate): StoredCandidate {
+  const sanitized = { ...candidate };
+  delete sanitized.rawText;
+  if (candidate.status === "confirmed" || candidate.status === "ignored" || !canRetainNotificationText(candidate.occurredAt)) {
+    delete sanitized.rawTextCiphertext;
+  }
+  return sanitized;
 }

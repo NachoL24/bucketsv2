@@ -15,11 +15,13 @@ export function useNotificationCapture(enabled: boolean) {
       if (draining || stopped) return;
       draining = true;
       try {
-        const response = await NotificationCapture.drain();
+        const response = await NotificationCapture.readPending();
         const items: unknown = JSON.parse(response.items);
-        if (!Array.isArray(items)) return;
+        if (!Array.isArray(items) || items.length === 0) return;
         const grouped = groupNotificationCandidates(await parseCapturedNotifications(items as NativeNotification[]));
-        if (!stopped) await Promise.all(grouped.map((candidate) => inbox.save(candidate)));
+        if (stopped) return;
+        await Promise.all(grouped.map((candidate) => inbox.save(candidate)));
+        await NotificationCapture.acknowledge({ ids: (items as NativeNotification[]).map((item) => item.id) });
       } catch { /* Optional native capture must not block the application. */ }
       finally { draining = false; }
     };

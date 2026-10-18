@@ -1,3 +1,4 @@
+import { logger } from "@/lib/logger";
 import type { NextAuthConfig } from "next-auth";
 import Google from "next-auth/providers/google";
 import { googleEnabled, resolveGoogleUser } from "./google";
@@ -17,6 +18,11 @@ const credentialsSchema = z.object({
 // Sin middleware: el guard de rutas vive en (dashboard)/layout.tsx (Server Component,
 // runtime Node) para que argon2 nativo pueda correr. Ver spec §4.1.
 export const authConfig = {
+  logger: {
+    error: () => logger.error({ event: "auth_error", outcome: "failed" }),
+    warn: () => logger.warn({ event: "auth_warning" }),
+    debug: () => {},
+  },
   session: { strategy: "jwt" },
   pages: { signIn: "/login" },
   providers: [

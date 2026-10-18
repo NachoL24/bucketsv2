@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/server/mcp/session-manager";
+import { logger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -25,9 +26,8 @@ export async function POST(request: Request) {
     }
 
     return new NextResponse("Accepted", { status: 202 });
-  } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : String(error);
-    console.error("Error processing MCP message:", error);
-    return new NextResponse(`Internal Error: ${msg}`, { status: 500 });
+  } catch {
+    logger.error({ event: "mcp_message_failed", outcome: "failed" });
+    return new NextResponse("Internal Error", { status: 500 });
   }
 }

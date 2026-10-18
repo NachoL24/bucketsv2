@@ -78,7 +78,7 @@ public class SecureSessionPlugin extends Plugin {
             }
             call.resolve();
         } catch (Exception error) {
-            call.reject("Could not securely save mobile session", error);
+            call.reject("Could not securely save mobile session");
         }
     }
 
@@ -114,7 +114,7 @@ public class SecureSessionPlugin extends Plugin {
             result.put("session", session);
             call.resolve(result);
         } catch (Exception error) {
-            call.reject("Could not securely read mobile session", error);
+            call.reject("Could not securely read mobile session");
         }
     }
 
@@ -127,7 +127,7 @@ public class SecureSessionPlugin extends Plugin {
             }
             call.resolve();
         } catch (Exception error) {
-            call.reject("Could not clear mobile session", error);
+            call.reject("Could not clear mobile session");
         }
     }
 }
