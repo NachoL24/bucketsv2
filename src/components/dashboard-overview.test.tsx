@@ -1,179 +1,62 @@
-/**
- * @vitest-environment jsdom
- */
+/** @vitest-environment jsdom */
 import React from "react";
 Object.assign(globalThis, { React });
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
-
+import { render, screen, within } from "@testing-library/react";
 import { DashboardOverview } from "./dashboard-overview";
 import { formatCurrency } from "@/lib/format";
-
-const overviewQueryMock = vi.fn();
-const movementListQueryMock = vi.fn();
-const recoveryListQueryMock = vi.fn();
-
-vi.mock("@/trpc/react", () => ({
-  api: {
-    useUtils: () => ({
-      overview: { get: { invalidate: vi.fn() } },
-      movement: { list: { invalidate: vi.fn() } },
-      recovery: { list: { invalidate: vi.fn() } },
-    }),
-    overview: {
-      get: {
-        useQuery: (...args: unknown[]) => overviewQueryMock(...args),
-      },
-    },
-    movement: {
-      list: {
-        useQuery: (...args: unknown[]) => movementListQueryMock(...args),
-      },
-    },
-    recovery: {
-      list: {
-        useQuery: (...args: unknown[]) => recoveryListQueryMock(...args),
-      },
-    },
+const { overview, history, recoveries } = vi.hoisted(() => ({ overview: vi.fn(), history: vi.fn(), recoveries: vi.fn() }));
+vi.mock("@/trpc/react", () => ({ api: {
+  overview: { get: { useQuery: overview } },
+  movement: { list: { useQuery: history } }, recovery: { list: { useQuery: recoveries } },
+} }));
+const fixture = () => ({
+  accounts: [{ id: "a", name: "Synthetic account", type: "bank", currency: "ARS", balance: "100000", paymentBucketId: null }],
+  buckets: [], toAssign: [{ currency: "ARS", amount: "100000" }], reconciliation: [], fxRateUsdArs: null,
+  netWorth: { netWorthArs: null, netWorthUsd: null, assetsByCurrency: [{ currency: "ARS", amount: "100000" }], cardDebtByCurrency: [], netWorthByCurrency: [{ currency: "ARS", amount: "100000" }] },
+  summary: {
+    totals: [], overspentBucketIds: [], reconciliationIssues: [], recentMovements: [],
+    recoveryTotals: [{ currency: "ARS", total: "54801.466", count: 2 }],
   },
-}));
-
-const mockOverviewData = {
-  accounts: [
-    { id: "acc-1", name: "Banco Galicia", type: "bank", currency: "ARS", balance: "100000" },
-  ],
-  buckets: [
-    { id: "bkt-1", name: "Supermercado", currency: "ARS", available: "50000", isPaymentBucket: false },
-  ],
-  toAssign: [
-    { currency: "ARS", amount: "50000" },
-  ],
-  reconciliation: [
-    { currency: "ARS", isReconciled: true, realBalance: "100000", allocations: "50000", toAssign: "50000", unexplainedDifference: "0" },
-  ],
-  netWorth: {
-    netWorthArs: "100000",
-    netWorthUsd: null,
-    assetsByCurrency: [{ currency: "ARS", amount: "100000" }],
-    cardDebtByCurrency: [],
-  },
-  fxRateUsdArs: null,
-};
-
-describe("DashboardOverview - A recuperar attention amount (Issue #98 regression)", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    overviewQueryMock.mockReturnValue({
-      data: mockOverviewData,
-      isLoading: false,
-      error: null,
-    });
-  });
-
-  it("derives the 'A recuperar' attention amount exclusively from open recoveries (54801.466 ARS) and not from historical movement aRecuperar (194138.80 ARS)", () => {
-    // Historical movements with aRecuperar totaling 194138.80 ARS (settled or partially settled in the past)
-    movementListQueryMock.mockReturnValue({
-      data: [
-        {
-          id: "mov-historical-1",
-          type: "expense",
-          description: "Gasto grupal histórico 1",
-          occurredAt: "2026-08-01T12:00:00.000Z",
-          currencyFrom: "ARS",
-          currencyTo: null,
-          amountFrom: "150000.00",
-          amountTo: null,
-          aRecuperar: "100000.00",
-        },
-        {
-          id: "mov-historical-2",
-          type: "expense",
-          description: "Gasto grupal histórico 2",
-          occurredAt: "2026-08-15T12:00:00.000Z",
-          currencyFrom: "ARS",
-          currencyTo: null,
-          amountFrom: "120000.00",
-          amountTo: null,
-          aRecuperar: "94138.80",
-        },
-      ],
-      isLoading: false,
-    });
-
-    // Open recoveries currently pending totaling 54801.466 ARS
-    recoveryListQueryMock.mockReturnValue({
-      data: [
-        {
-          id: "rec-open-1",
-          userId: "user-1",
-          movementId: "mov-historical-1",
-          amount: "30000",
-          currency: "ARS",
-          status: "open",
-          movement: {
-            id: "mov-historical-1",
-            description: "Gasto grupal histórico 1",
-            sharedWith: "Juan",
-            occurredAt: "2026-08-01T12:00:00.000Z",
-          },
-        },
-        {
-          id: "rec-open-2",
-          userId: "user-1",
-          movementId: "mov-historical-2",
-          amount: "24801.466",
-          currency: "ARS",
-          status: "open",
-          movement: {
-            id: "mov-historical-2",
-            description: "Gasto grupal histórico 2",
-            sharedWith: "Ana",
-            occurredAt: "2026-08-15T12:00:00.000Z",
-          },
-        },
-      ],
-      isLoading: false,
-    });
-
-    render(<DashboardOverview greeting="Nacho" userId="user-1" />);
-
-    const expectedOpenFormatted = formatCurrency("54801.466", "ARS");
-    const unexpectedHistoricalFormatted = formatCurrency("194138.80", "ARS");
-
-    // Rendered card must show exactly the open total
+});
+beforeEach(() => {
+  vi.clearAllMocks(); overview.mockReturnValue({ data: fixture(), isLoading: false, error: null });
+  history.mockImplementation(() => { throw new Error("Dashboard must not fetch full history"); });
+  recoveries.mockImplementation(() => { throw new Error("Dashboard must not fetch recovery lists"); });
+});
+describe("dashboard read model", () => {
+  it("uses backend recovery totals without requesting history or recovery lists", () => {
+    render(<DashboardOverview greeting="Synthetic" userId="test-user" />);
     expect(screen.getByText("A recuperar · ARS")).toBeInTheDocument();
-    expect(screen.getByText(expectedOpenFormatted)).toBeInTheDocument();
-    expect(screen.queryByText(unexpectedHistoricalFormatted)).not.toBeInTheDocument();
+    expect(screen.getByText(formatCurrency("54801.466", "ARS"))).toBeInTheDocument();
+    expect(history).not.toHaveBeenCalled(); expect(recoveries).not.toHaveBeenCalled();
   });
-
-  it("hides the 'A recuperar' item when recoveries are empty even if historic movements have aRecuperar", () => {
-    // Historical movements with aRecuperar totaling 194138.80 ARS
-    movementListQueryMock.mockReturnValue({
-      data: [
-        {
-          id: "mov-historical-1",
-          type: "expense",
-          description: "Gasto grupal histórico",
-          occurredAt: "2026-08-01T12:00:00.000Z",
-          currencyFrom: "ARS",
-          currencyTo: null,
-          amountFrom: "250000.00",
-          amountTo: null,
-          aRecuperar: "194138.80",
-        },
-      ],
-      isLoading: false,
-    });
-
-    // All recoveries settled, open recoveries list is empty
-    recoveryListQueryMock.mockReturnValue({
-      data: [],
-      isLoading: false,
-    });
-
-    render(<DashboardOverview greeting="Nacho" userId="user-1" />);
-
-    // Item must be hidden
-    expect(screen.queryByText(/A recuperar/i)).not.toBeInTheDocument();
+  it("hides recoveries when the backend reports none", () => {
+    const data = fixture(); data.summary.recoveryTotals = [];
+    overview.mockReturnValue({ data, isLoading: false, error: null });
+    render(<DashboardOverview greeting="Synthetic" userId="test-user" />);
+    expect(screen.queryByText(/A recuperar/)).not.toBeInTheDocument();
+  });
+  it("shows nominal net worth without FX, with a clear conversion prompt", () => {
+    render(<DashboardOverview greeting="Synthetic" userId="test-user" />);
+    const section = screen.getByRole("region", { name: "Patrimonio neto" });
+    expect(within(section).getByText("Patrimonio nominal · ARS")).toBeInTheDocument();
+    expect(within(section).getAllByText(formatCurrency("100000", "ARS")).length).toBeGreaterThan(0);
+    expect(within(section).getByText(/Configurá una tasa/)).toBeInTheDocument();
+  });
+  it("explains the empty net-worth state", () => {
+    const data = fixture(); data.accounts = [];
+    overview.mockReturnValue({ data, isLoading: false, error: null });
+    render(<DashboardOverview greeting="Synthetic" userId="test-user" />);
+    expect(screen.getByText(/Agregá una cuenta para empezar/)).toBeInTheDocument();
+  });
+  it("displays both conversions and the explicit rate", () => {
+    const data = { ...fixture(), fxRateUsdArs: "1000", netWorth: { ...fixture().netWorth, netWorthArs: "100000", netWorthUsd: "100" } };
+    overview.mockReturnValue({ data, isLoading: false, error: null });
+    render(<DashboardOverview greeting="Synthetic" userId="test-user" />);
+    const section = screen.getByRole("region", { name: "Patrimonio neto" });
+    expect(within(section).getByText(formatCurrency("100", "USD"))).toBeInTheDocument();
+    expect(within(section).getByText(/Tasa usada:/)).toHaveTextContent(formatCurrency("1000", "ARS"));
+    expect(within(section).queryByText(/Configurá una tasa/)).not.toBeInTheDocument();
   });
 });
