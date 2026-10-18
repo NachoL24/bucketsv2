@@ -1,3 +1,4 @@
+vi.mock("@/server/security/auth-rate-limit", () => ({ checkAuthRateLimit: vi.fn().mockResolvedValue({ allowed: true }) }));
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({

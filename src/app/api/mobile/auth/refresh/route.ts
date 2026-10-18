@@ -4,7 +4,8 @@ import { rotateMobileRefreshToken } from "@/server/auth/mobile-sessions";
 import { db } from "@/server/db";
 import { handleMobileAuthOptions, withMobileAuthCors } from "../cors";
 import { readMobileAuthJsonBody } from "../json-body";
-import { isWellFormedRefreshToken, refreshRateLimitKey, refreshRateLimiter } from "../rate-limit";
+import { isWellFormedRefreshToken, refreshRateLimitKey } from "../rate-limit";
+import { checkAuthRateLimit } from "@/server/security/auth-rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -25,10 +26,10 @@ async function handlePost(request: Request) {
     );
   }
   const { refreshToken } = parsedBody.body;
-  const rateLimit = refreshRateLimiter.consume(refreshRateLimitKey(refreshToken));
+  const rateLimit = await checkAuthRateLimit("refresh", request.headers, refreshRateLimitKey(refreshToken));
   if (!rateLimit.allowed) {
-    return NextResponse.json({ error: "Too many requests" }, {
-      status: 429,
+    return NextResponse.json({ error: rateLimit.reason === "limited" ? "Too many requests" : "Temporarily unavailable" }, {
+      status: rateLimit.reason === "limited" ? 429 : 503,
       headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
     });
   }

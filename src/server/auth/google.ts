@@ -3,21 +3,19 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { verifyPassword } from "./password";
-import { FixedWindowRateLimiter } from "@/server/security/rate-limit";
+import { checkAuthRateLimit } from "@/server/security/auth-rate-limit";
 
 export const googleEnabled = () => Boolean(process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET);
 export const linkCookie = process.env.NODE_ENV === "production" ? "__Host-buckets-google-link" : "buckets-google-link";
 const ttl = 5 * 60 * 1000;
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
-const limiter = new FixedWindowRateLimiter({ limit: 5, windowMs: 15 * 60 * 1000 });
-const globalLimiter = new FixedWindowRateLimiter({ limit: 100, windowMs: 15 * 60 * 1000 });
 const credentials = z.object({ email: z.string().email().max(254), password: z.string().min(8).max(1024) });
 const googleProfile = z.object({ sub: z.string().min(1).max(255), email: z.string().email().max(254), email_verified: z.literal(true) });
 
-export async function verifyLinkCredentials(email: unknown, password: unknown) {
+export async function verifyLinkCredentials(email: unknown, password: unknown, headers: Headers) {
   const parsed = credentials.safeParse({ email, password });
-  if (!parsed.success || !globalLimiter.consume("all").allowed) return null;
-  if (!limiter.consume(digest(parsed.data.email.toLowerCase())).allowed) return null;
+  if (!parsed.success) return null;
+  if (!(await checkAuthRateLimit("google-link", headers, parsed.data.email.toLowerCase())).allowed) return null;
   // Preserve the existing password login's exact email lookup semantics.
   const user = await db.user.findUnique({ where: { email: parsed.data.email } });
   if (!user || !(await verifyPassword(user.passwordHash, parsed.data.password))) return null;

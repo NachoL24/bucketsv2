@@ -1,3 +1,4 @@
+vi.mock("@/server/security/auth-rate-limit", () => ({ checkAuthRateLimit: vi.fn().mockResolvedValue({ allowed: true }) }));
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -80,9 +81,9 @@ describe("secure Google identity binding", () => {
   });
   it("requires the existing password", async () => {
     mocks.db.user.findUnique.mockResolvedValue(user); mocks.verify.mockResolvedValue(false);
-    expect(await verifyLinkCredentials(user.email, "wrong-pass")).toBeNull();
+    expect(await verifyLinkCredentials(user.email, "wrong-pass", new Headers())).toBeNull();
     mocks.verify.mockResolvedValue(true);
-    expect(await verifyLinkCredentials(user.email, "right-pass")).toEqual(user);
+    expect(await verifyLinkCredentials(user.email, "right-pass", new Headers())).toEqual(user);
   });
   it("clears proof cookies with Secure in production", async () => {
     vi.stubEnv("NODE_ENV", "production"); await clearGoogleLinkIntentCookie();

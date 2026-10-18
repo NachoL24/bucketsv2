@@ -5,7 +5,7 @@ import { issueMobileSession } from "@/server/auth/mobile-sessions";
 import { verifyPassword } from "@/server/auth/password";
 import { handleMobileAuthOptions, withMobileAuthCors } from "../cors";
 import { readMobileAuthJsonBody } from "../json-body";
-import { loginRateLimiter } from "../rate-limit";
+import { checkAuthRateLimit } from "@/server/security/auth-rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -38,12 +38,10 @@ async function handlePost(request: Request) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
 
-  // The origin is exposed, so request IP headers are client-controlled. The
-  // normalized account identifier is the only safe login-rate-limit key.
-  const rateLimit = loginRateLimiter.consume(email);
+  const rateLimit = await checkAuthRateLimit("login", request.headers, email);
   if (!rateLimit.allowed) {
-    return NextResponse.json({ error: "Too many requests" }, {
-      status: 429,
+    return NextResponse.json({ error: rateLimit.reason === "limited" ? "Too many requests" : "Temporarily unavailable" }, {
+      status: rateLimit.reason === "limited" ? 429 : 503,
       headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
     });
   }

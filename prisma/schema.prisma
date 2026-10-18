@@ -12,6 +12,15 @@ datasource db {
   directUrl = env("DATABASE_DIRECT_URL")
 }
 
+model AuthRateLimit {
+  keyHash   String   @id @map("key_hash") @db.VarChar(64)
+  attempts  Int
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("auth_rate_limits")
+}
+
 enum SubscriptionTier {
   free
   // plus  -- futuro (freemium V1.1/V2)
