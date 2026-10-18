@@ -4,7 +4,6 @@ import { db } from "@/server/db";
 import { hashPassword } from "@/server/auth/password";
 import { validateMobileAccessToken } from "@/server/auth/mobile-sessions";
 import { resetDb } from "@/test/reset-db";
-import { resetMobileAuthRateLimitersForTests } from "../rate-limit";
 import { POST as login } from "../login/route";
 import { POST } from "./route";
 
@@ -19,7 +18,6 @@ async function loginForRefreshToken() {
 
 describe("POST /api/mobile/auth/refresh", () => {
   beforeEach(async () => {
-    resetMobileAuthRateLimitersForTests();
     await resetDb();
     await db.user.create({
       data: {

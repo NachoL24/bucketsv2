@@ -15,6 +15,8 @@ export default defineConfig({
     // Los tests corren contra una DB de test AISLADA, nunca contra buckets_dev.
     // Ver docs/tech/02-hito-0-bootstrap.md (Bloque 3) y §7.0 del spec.
     env: {
+      AUTH_SECRET: "isolated-test-only-auth-secret-not-for-deployment",
+      AUTH_RATE_LIMIT_PROXY_SECRET: "",
       DATABASE_URL:
         "postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public",
       DATABASE_DIRECT_URL:

@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/server/db";
 import { hashPassword } from "@/server/auth/password";
 import { resetDb } from "@/test/reset-db";
-import { resetMobileAuthRateLimitersForTests } from "../rate-limit";
 import * as loginRoute from "./route";
 
 const ALLOWED_ORIGIN = "https://localhost";
@@ -11,7 +10,6 @@ const FOREIGN_ORIGIN = "https://evil.com";
 
 describe("CORS behavior for Capacitor Android static shell (/api/mobile/auth/login)", () => {
   beforeEach(async () => {
-    resetMobileAuthRateLimitersForTests();
     await resetDb();
     await db.user.create({
       data: {

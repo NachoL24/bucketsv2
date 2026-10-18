@@ -1,3 +1,4 @@
+vi.mock("@/server/security/auth-rate-limit", () => ({ checkAuthRateLimit: vi.fn().mockResolvedValue({ allowed: true }) }));
 import { Auth, customFetch, raw, skipCSRFCheck, type AuthConfig } from "@auth/core";
 import { decode } from "@auth/core/jwt";
 import type { ResponseInternal } from "@auth/core/types";
@@ -17,6 +18,7 @@ vi.mock("@/server/db", () => ({ db: { user: { findUnique: mocks.findUser } } }))
 vi.mock("./password", () => ({ verifyPassword: mocks.verifyPassword }));
 
 import { authConfig } from "./config";
+import { checkAuthRateLimit } from "@/server/security/auth-rate-limit";
 
 const origin = "https://buckets.example";
 const issuer = "https://accounts.google.com";
@@ -166,5 +168,12 @@ describe("existing password sign-in remains available", () => {
     mocks.verifyPassword.mockResolvedValue(false);
     await expect(passwordSignIn("incorrect-password")).rejects.toThrow();
     expect(mocks.resolveGoogleUser).not.toHaveBeenCalled();
+  });
+
+  it("does not query credentials or create a session when the shared quota denies login", async () => {
+    vi.mocked(checkAuthRateLimit).mockResolvedValueOnce({ allowed: false, reason: "limited", retryAfterSeconds: 60 });
+    await expect(passwordSignIn("existing-password")).rejects.toThrow();
+    expect(mocks.findUser).not.toHaveBeenCalled();
+    expect(mocks.verifyPassword).not.toHaveBeenCalled();
   });
 });

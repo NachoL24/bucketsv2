@@ -6,10 +6,11 @@ import { z } from "zod";
 
 import { db } from "@/server/db";
 import { verifyPassword } from "./password";
+import { checkAuthRateLimit } from "@/server/security/auth-rate-limit";
 
 const credentialsSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8),
+  email: z.string().email().max(254),
+  password: z.string().min(8).max(1024),
 });
 
 // Credentials + JWT: NO usamos @auth/prisma-adapter (es para OAuth/sesiones en DB).
@@ -30,11 +31,12 @@ export const authConfig = {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
       },
-      authorize: async (raw) => {
+      authorize: async (raw, request) => {
         const parsed = credentialsSchema.safeParse(raw);
         if (!parsed.success) return null;
 
         const { email, password } = parsed.data;
+        if (!(await checkAuthRateLimit("login", request.headers, email.toLowerCase())).allowed) return null;
         const user = await db.user.findUnique({ where: { email } });
         if (!user) return null;
 
