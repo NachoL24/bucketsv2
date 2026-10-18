@@ -55,7 +55,50 @@ public class BucketsNotificationCapturePlugin extends Plugin {
             result.put("items", queue.toString());
             call.resolve(result);
         } catch (Exception error) {
-            call.reject("Could not read notification queue", error);
+            call.reject("Could not read notification queue");
         }
+    }
+
+    @com.getcapacitor.PluginMethod
+    public void readPending(PluginCall call) {
+        try {
+            JSObject result = new JSObject();
+            result.put("items", BucketsNotificationListenerService.readPending(getContext()).toString());
+            call.resolve(result);
+        } catch (Exception error) { call.reject("Could not read notification queue"); }
+    }
+
+    @com.getcapacitor.PluginMethod
+    public void acknowledge(PluginCall call) {
+        try {
+            JSONArray ids = call.getArray("ids");
+            if (ids == null || ids.length() > 100) throw new IllegalArgumentException();
+            BucketsNotificationListenerService.acknowledge(getContext(), ids);
+            call.resolve();
+        } catch (Exception error) { call.reject("Could not acknowledge notifications"); }
+    }
+
+    @com.getcapacitor.PluginMethod
+    public void sealText(PluginCall call) {
+        try {
+            String id = call.getString("id");
+            String text = call.getString("text");
+            if (id == null || id.isEmpty() || id.length() > 256 || text == null || text.length() > 65536) throw new IllegalArgumentException();
+            JSObject result = new JSObject();
+            result.put("ciphertext", NotificationPrivacy.seal(id, text));
+            call.resolve(result);
+        } catch (Exception error) { call.reject("Could not protect notification text"); }
+    }
+
+    @com.getcapacitor.PluginMethod
+    public void openText(PluginCall call) {
+        try {
+            String id = call.getString("id");
+            String ciphertext = call.getString("ciphertext");
+            if (id == null || id.isEmpty() || id.length() > 256 || ciphertext == null || ciphertext.length() > 100000) throw new IllegalArgumentException();
+            JSObject result = new JSObject();
+            result.put("text", NotificationPrivacy.open(id, ciphertext));
+            call.resolve(result);
+        } catch (Exception error) { call.reject("Could not read protected notification text"); }
     }
 }

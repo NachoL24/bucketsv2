@@ -177,7 +177,7 @@ export default function NotificacionesPage() {
                 <div className="space-y-1 text-xs text-muted-foreground">
                   <p>Fuentes: {candidate.sources.join(" + ")}</p>
                   <p>{new Date(candidate.occurredAt).toLocaleString("es-AR")}</p>
-                  <p className="whitespace-pre-line break-words">{candidate.rawText}</p>
+                  <p className="whitespace-pre-line break-words">{candidate.rawText ?? "El texto original ya no está disponible. Podés revisar y completar los datos del movimiento."}</p>
                   {candidate.confidence === "low" && <p className="text-sm text-amber-600">Revisá los datos detectados antes de confirmar.</p>}
                 </div>
                 {reviewing?.id === candidate.id ? (
