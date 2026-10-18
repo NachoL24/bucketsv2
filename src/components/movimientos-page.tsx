@@ -673,7 +673,7 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
           </section>
         )}
 
-        <h2 className="text-sm font-medium text-muted-foreground">Últimos movimientos</h2>
+        <div className="flex justify-between"><h2 className="text-sm font-medium text-muted-foreground">Últimos movimientos</h2><Link href="/historial" className="text-sm text-primary underline">Buscar y exportar historial</Link></div>
         {(recent.data ?? []).length === 0 && pendingOffline.length === 0 && (
           <p className="text-sm text-muted-foreground">Sin movimientos todavía.</p>
         )}

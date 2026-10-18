@@ -1,7 +1,10 @@
-import React, { useEffect, useState, useRef, type ReactNode } from "react";
+import React, { useEffect, useState, useRef, useMemo, type ReactNode } from "react";
 import { useNotificationCapture } from "@/lib/offline/use-notification-capture";
 import { isCapacitorClient } from "@/lib/offline/submit";
 import { SecureSession } from "@/lib/mobile/secure-session";
+import { MovementHistory } from "@/features/movements/history";
+import { createFeatureClient } from "@/features/shared/client";
+import { getMobileApiBaseUrl } from "./auth-client";
 import { MobileOverview } from "./overview";
 import type { MobileSecureSession } from "@/lib/mobile/secure-session";
 import { mobileAuthClient } from "./auth-client";
@@ -43,6 +46,10 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const featureClient = useMemo(() => createFeatureClient(async () => {
+    if (!localSession) throw new Error("Iniciá sesión para continuar.");
+    return { baseUrl: getMobileApiBaseUrl(), accessToken: localSession.accessToken };
+  }), [localSession]);
   useNotificationCapture(isAuthenticated === true && isCapacitorClient());
 
   useEffect(() => {
@@ -191,7 +198,7 @@ export function MobileShell({ initialRoute = "summary" }: MobileShellProps): Rea
         {currentRoute === "summary" && <div data-testid="route-summary">Summary</div>}
         {currentRoute === "accounts" && <div data-testid="route-accounts">Accounts</div>}
         {currentRoute === "buckets" && <div data-testid="route-buckets">Buckets</div>}
-        {currentRoute === "movements" && <div data-testid="route-movements">Movements</div>}
+        {currentRoute === "movements" && <div data-testid="route-movements">Movements<MovementHistory client={featureClient} /></div>}
         {currentRoute === "notifications" && (
           <div data-testid="route-notifications">Notifications</div>
         )}

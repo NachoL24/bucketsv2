@@ -193,7 +193,7 @@ export function BucketDetail({ id }: { id: string }) {
         Bucket no encontrado.{" "}
         <Link href="/buckets" className="underline">
           Volver
-        </Link>
+        </Link> <Link href={`/historial?bucketId=${id}`} className="text-sm text-primary underline">Ver movimientos</Link>
       </p>
     );
   }
