@@ -7,7 +7,7 @@ export function useFeatureQuery<K extends keyof FeatureClient>(
   input: unknown = {},
 ) {
   type Data = Awaited<ReturnType<FeatureClient[K]>>;
-  const [data, setData] = useState<Data | null>(null);
+  const [result, setResult] = useState<{ client: FeatureClient; operation: K; key: string; value: Data } | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [version, setVersion] = useState(0);
@@ -18,7 +18,7 @@ export function useFeatureQuery<K extends keyof FeatureClient>(
     setError("");
     (client[operation](JSON.parse(key)) as Promise<Data>)
       .then((value) => {
-        if (active) setData(value);
+        if (active) setResult({ client, operation, key, value });
       })
       .catch((err) => {
         if (active)
@@ -31,5 +31,6 @@ export function useFeatureQuery<K extends keyof FeatureClient>(
       active = false;
     };
   }, [client, operation, key, version]);
+  const data = result?.client === client && result.operation === operation && result.key === key ? result.value : null;
   return { data, error, loading, reload: () => setVersion((old) => old + 1) };
 }
