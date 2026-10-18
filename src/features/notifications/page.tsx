@@ -246,7 +246,7 @@ export function NotificacionesPage() {
                     {new Date(candidate.occurredAt).toLocaleString("es-AR")}
                   </p>
                   <p className="whitespace-pre-line break-words">
-                    {candidate.rawText}
+                    {candidate.rawText ?? "El texto original ya no está disponible. Podés revisar y completar los datos del movimiento."}
                   </p>
                   {candidate.confidence === "low" && (
                     <p className="text-sm text-amber-600">
