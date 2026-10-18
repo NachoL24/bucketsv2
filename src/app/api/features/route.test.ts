@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TRPCError } from "@trpc/server";
 const mocks = vi.hoisted(() => ({
   context: vi.fn(),
@@ -24,6 +24,8 @@ const request = (
   });
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.stubEnv("AUTH_URL", "");
+  vi.stubEnv("NEXTAUTH_URL", "");
   mocks.context.mockResolvedValue({
     db: "database",
     session: { user: { id: "owner" } },
@@ -94,4 +96,14 @@ it("returns reviewable domain errors and redacts unexpected auth/database failur
   const failed = await POST(request({ origin: "https://app.test" }));
   expect(failed.status).toBe(500);
   expect(await failed.text()).not.toContain("secret-password");
+});
+
+afterEach(() => vi.unstubAllEnvs());
+it("uses configured public origin behind standalone/proxy and ignores forged forwarded hosts", async () => {
+  vi.stubEnv("NEXTAUTH_URL", "https://app.test");
+  const body = JSON.stringify({ operation: "history" });
+  const reply = await POST(new Request("http://0.0.0.0:3000/api/features", { method: "POST", headers: { origin: "https://app.test", "Content-Type": "application/json" }, body }));
+  expect(reply.status).toBe(200);
+  const forged = await POST(new Request("http://0.0.0.0:3000/api/features", { method: "POST", headers: { origin: "https://evil.test", "x-forwarded-host": "evil.test", "Content-Type": "application/json" }, body }));
+  expect(forged.status).toBe(403);
 });

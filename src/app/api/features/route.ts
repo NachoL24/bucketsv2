@@ -27,11 +27,13 @@ export async function POST(request: Request) {
       return reply({ error: "Sesión inválida." }, 401);
     // Cookie writes require same origin. Native clients authenticate with Bearer;
     // their localhost Origin is handled by the narrow mobile CORS allowlist.
-    if (
-      readMobileAccessBearer(request.headers.get("authorization")) === null &&
-      request.headers.get("origin") !== new URL(request.url).origin
-    )
-      return reply({ error: "Origen inválido." }, 403);
+    if (readMobileAccessBearer(request.headers.get("authorization")) === null) {
+      // Next standalone can use its container bind address for request.url.
+      // Use the configured public origin; forwarded host headers are not authority.
+      const publicUrl = process.env.AUTH_URL || process.env.NEXTAUTH_URL || request.url;
+      if (request.headers.get("origin") !== new URL(publicUrl).origin)
+        return reply({ error: "Origen inválido." }, 403);
+    }
     const parsed = await readMobileAuthJsonBody(request);
     if (!parsed.ok)
       return reply({ error: "Solicitud inválida." }, parsed.status);
