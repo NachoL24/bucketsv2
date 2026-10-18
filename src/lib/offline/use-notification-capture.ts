@@ -17,7 +17,7 @@ export function useNotificationCapture(enabled: boolean) {
       try {
         const response = await NotificationCapture.readPending();
         const items: unknown = JSON.parse(response.items);
-        if (!Array.isArray(items)) return;
+        if (!Array.isArray(items) || items.length === 0) return;
         const grouped = groupNotificationCandidates(await parseCapturedNotifications(items as NativeNotification[]));
         if (stopped) return;
         await Promise.all(grouped.map((candidate) => inbox.save(candidate)));

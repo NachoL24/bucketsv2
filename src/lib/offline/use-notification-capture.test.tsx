@@ -49,4 +49,11 @@ describe("durable notification handoff", () => {
     await act(async () => {});
     expect(mocks.readPending).not.toHaveBeenCalled();
   });
+  it("does not rewrite the native queue when a poll returns no notifications", async () => {
+    mocks.readPending.mockResolvedValue({ items: "[]" });
+    renderHook(() => useNotificationCapture(true));
+    await act(async () => {});
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.acknowledge).not.toHaveBeenCalled();
+  });
 });

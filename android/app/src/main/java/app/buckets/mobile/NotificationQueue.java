@@ -48,7 +48,7 @@ final class NotificationQueue {
         }
         JSONArray retained = new JSONArray();
         for (int index = Math.max(0, merged.length() - 100); index < merged.length(); index++) retained.put(merged.get(index));
-        persist(encrypted, retained);
+        if (legacy.contains(KEY) || !retained.toString().equals(current.toString())) persist(encrypted, retained);
         // Remove plaintext only after the encrypted copy is committed. A failed
         // cleanup is retried on the next read; IDs make the migration idempotent.
         if (legacy.contains(KEY) && !legacy.edit().remove(KEY).commit()) throw new IllegalStateException();
