@@ -11,7 +11,7 @@ const clientMutationId = z.string().uuid().optional();
 
 // Input discriminado por tipo. Los 5 tipos simples de Hito 1; credit_expense /
 // credit_payment entran en el slice de tarjeta.
-const createInput = z.discriminatedUnion("type", [
+const coreInput = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("income"),
     accountToId: z.string().uuid(),
@@ -98,6 +98,8 @@ const createInput = z.discriminatedUnion("type", [
     clientMutationId,
   }),
 ]);
+
+export const createInput = coreInput.and(z.object({ ruleMode: z.literal("bypass").optional(), confirmedRuleId: z.string().uuid().optional(), confirmedRuleVersion: z.string().datetime().optional(), origin: z.enum(["web", "mobile", "notification"]).optional() }));
 
 export const movementRouter = router({
   create: protectedProcedure

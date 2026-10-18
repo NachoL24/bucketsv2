@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { previewRules } from "@/server/features/rules";
+import { createInput } from "@/server/trpc/routers/movement";
 import Decimal from "decimal.js";
 import type { PrismaClient, Currency } from "@prisma/client";
 import { assertToolScope } from "./scopes";
@@ -21,6 +23,7 @@ import { deleteMovement } from "../services/movement-delete";
 // ─── Tool Definitions & Schemas ──────────────────────────────────────────────
 
 export const toolDefinitions = [
+  { name: "preview_movement_rules", description: "Preview matching categorization rules without creating a movement. A proposal/ignore rule requires explicit confirmedRuleId or ruleMode=bypass on create_movement.", inputSchema: { type: "object", properties: { movement: { type: "object", description: "The complete create_movement payload to preview" } }, required: ["movement"] } },
   {
     name: "get_overview",
     description: "Get full financial overview: account balances, credit card debts, bucket budgets and available balances, 'Para asignar' unallocated funds in ARS and USD, and the reference USD/ARS exchange rate.",
@@ -311,6 +314,9 @@ export const toolDefinitions = [
     inputSchema: {
       type: "object",
       properties: {
+        confirmedRuleVersion: { type: "string", description: "Exact chosen.version timestamp returned by preview_movement_rules" },
+        confirmedRuleId: { type: "string", description: "Explicitly accept the rule returned by preview_movement_rules" },
+        ruleMode: { type: "string", enum: ["bypass"], description: "Explicitly retain caller values instead of a rule" },
         type: {
           type: "string",
           enum: ["income", "expense", "contact_expense", "transfer", "exchange", "bucket_transfer", "credit_expense", "credit_payment"],
@@ -483,6 +489,7 @@ export async function handleToolCall(
 ): Promise<any> {
   assertToolScope(toolName, scopes);
   switch (toolName) {
+    case "preview_movement_rules": return previewRules(db, userId, createInput.parse(args.movement), "mcp");
     case "get_overview": {
       return getOverview(db, userId);
     }
@@ -982,7 +989,7 @@ export async function handleToolCall(
     // ── Movements ────────────────────────────────────────────────────────────
 
     case "create_movement": {
-      return createMovement(db, userId, args as unknown as CreateMovementInput);
+      return createMovement(db, userId, args as unknown as CreateMovementInput, { source: "mcp" });
     }
 
     case "list_movements": {

@@ -1,5 +1,7 @@
 "use client";
 
+import { webFeatures } from "@/features/shared/client";
+import { RuleReview } from "@/features/rules/review";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -72,6 +74,7 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
   const recurringRules = api.recurrentRule.list.useQuery();
   const recurringReminders = api.recurrentRule.listReminders.useQuery({ status: "pending" });
 
+  const [ruleReview, setRuleReview] = useState<{ input: Parameters<typeof webFeatures.rulesPreview>[0]; decision: Awaited<ReturnType<typeof webFeatures.rulesPreview>> } | null>(null);
   const [type, setType] = useState<MovementType>("expense");
   const [accountFromId, setAccountFromId] = useState("");
   const [accountToId, setAccountToId] = useState("");
@@ -167,8 +170,22 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
         toast.success("Guardado localmente; se sincroniza al volver internet.");
         return;
       }
+      if (message.includes("Regla pendiente de revisión")) {
+        try { setRuleReview({ input: payload, decision: await webFeatures.rulesPreview(payload) }); } catch { toast.error(message); }
+        return;
+      }
       toast.error(message);
     }
+  }
+
+  async function finishRuleReview(bypass: boolean) {
+    if (!ruleReview) return;
+    try {
+      const payload = ruleReview.input as CreateInput;
+      await create.mutateAsync({ ...payload, ...(bypass ? { ruleMode: "bypass" as const } : { confirmedRuleId: ruleReview.decision.chosen?.id, confirmedRuleVersion: ruleReview.decision.chosen?.version }) });
+      if (payload.clientMutationId) { try { await outbox.markSynced(payload.clientMutationId); } catch { /* Online commands need not exist in the outbox. */ } }
+      setRuleReview(null);
+    } catch (err) { toast.error(err instanceof Error ? err.message : "No se pudo registrar."); }
   }
 
   const del = api.movement.delete.useMutation({
@@ -403,6 +420,8 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
 
   return (
     <div className="flex flex-col gap-6">
+      {ruleReview && <RuleReview decision={ruleReview.decision} onApply={() => void finishRuleReview(false)} onBypass={() => void finishRuleReview(true)} onCancel={() => setRuleReview(null)} />}
+
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-sm font-medium text-primary">{createMode ? "Nueva carga" : "Registro financiero"}</p>
@@ -659,6 +678,7 @@ export function MovimientosPage({ dedicated = false }: { dedicated?: boolean }) 
                         {MOVEMENT_LABELS[payload.type] ?? payload.type}
                         {typeof payload.description === "string" ? ` · ${payload.description}` : ""}
                       </p>
+                      {entry.lastError?.includes("Regla pendiente de revisión") && <button type="button" onClick={() => void webFeatures.rulesPreview(payload).then((decision) => setRuleReview({ input: payload, decision })).catch(() => toast.error("Conectate para revisar la regla."))}>Revisar regla pendiente</button>}
                       <p className="text-xs text-primary">{status} · {new Date(occurredAt).toLocaleDateString("es-AR")}</p>
                     </div>
                     {amount && (

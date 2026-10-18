@@ -37,10 +37,11 @@ export async function movementHistoryWhere(db: PrismaClient, userId: string, raw
   }
   return { input, where: { userId, AND: conditions } satisfies Prisma.MovementWhereInput };
 }
-const include = { accountFrom: { select: { name: true } }, accountTo: { select: { name: true } }, bucket: { select: { name: true } } } satisfies Prisma.MovementInclude;
+const include = { ruleAudits: { take: 1, orderBy: { createdAt: "desc" }, select: { reason: true, rule: { select: { name: true } } } }, accountFrom: { select: { name: true } }, accountTo: { select: { name: true } }, bucket: { select: { name: true } } } satisfies Prisma.MovementInclude;
 type Row = Prisma.MovementGetPayload<{ include: typeof include }>;
 function dto(row: Row) {
   return { id: row.id, type: row.type, occurredAt: row.occurredAt.toISOString(), description: row.description,
+    ruleInfo: row.ruleAudits[0] ? { name: row.ruleAudits[0].rule?.name ?? "Corrección manual", reason: row.ruleAudits[0].reason } : null,
     accountFromId: row.accountFromId, accountToId: row.accountToId, bucketId: row.bucketId,
     accountFrom: row.accountFrom?.name ?? null, accountTo: row.accountTo?.name ?? null, bucket: row.bucket?.name ?? null,
     currencyFrom: row.currencyFrom, currencyTo: row.currencyTo, amountFrom: row.amountFrom?.toString() ?? null,

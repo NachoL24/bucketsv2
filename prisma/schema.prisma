@@ -93,6 +93,7 @@ model User {
   recoveries              Recovery[]
   contacts                Contact[]
   installmentSeries InstallmentSeries[]
+  categorizationRules CategorizationRule[]
 
   @@map("users")
 }
@@ -270,6 +271,7 @@ model Movement {
   bucketAllocations    Movement[]           @relation("ExchangeBucketAllocations")
   contactLedgerEntries ContactLedgerEntry[] @relation("ContactLedgerEntrySourceMovement")
   installment Installment?
+  ruleAudits MovementRuleAudit[]
 
   @@unique([id, userId], map: "movements_id_user_key")
   @@unique([userId, clientMutationId], map: "movements_user_client_mutation_key")
@@ -570,4 +572,45 @@ model InstallmentEvent {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   series InstallmentSeries @relation(fields: [seriesId], references: [id], onDelete: Cascade)
   @@map("installment_events")
+}
+
+model CategorizationRule {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  name String
+  priority Int @default(100)
+  mode String
+  enabled Boolean @default(true)
+  conditions Json
+  actions Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  audits MovementRuleAudit[]
+  revisions RuleRevision[]
+  @@unique([id, userId])
+  @@index([userId, enabled, priority])
+  @@map("categorization_rules")
+}
+model MovementRuleAudit {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  movementId String @map("movement_id") @db.Uuid
+  ruleId String? @map("rule_id") @db.Uuid
+  reason String
+  before Json
+  after Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  movement Movement @relation(fields: [movementId, userId], references: [id, userId], onDelete: Restrict)
+  rule CategorizationRule? @relation(fields: [ruleId, userId], references: [id, userId], onDelete: Restrict)
+  @@index([movementId])
+  @@map("movement_rule_audits")
+}
+model RuleRevision {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ruleId String @map("rule_id") @db.Uuid
+  detail Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  rule CategorizationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  @@map("rule_revisions")
 }

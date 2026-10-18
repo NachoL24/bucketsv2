@@ -1,6 +1,6 @@
 /** Explicit allow-list: new/unknown tools fail closed as write operations. */
 export const READ_ONLY_TOOLS = new Set([
-  "get_overview", "list_accounts", "get_account_detail", "list_buckets",
+  "preview_movement_rules", "get_overview", "list_accounts", "get_account_detail", "list_buckets",
   "get_bucket_detail", "list_movements", "list_recoveries", "list_recurrent_rules",
   "list_reminders",
 ]);

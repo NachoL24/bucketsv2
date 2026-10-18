@@ -57,7 +57,7 @@ export async function confirmInstallment(db: PrismaClient, userId: string, raw: 
     if (item.status === "confirmed") return { movementId: item.movementId! };
     if (item.status !== "planned") return bad("La cuota está cancelada.");
     const movement = input.existingMovementId ? await tx.movement.findFirst({ where: { id: input.existingMovementId, userId } }) : await createMovement(tx, userId, {
-      type: "credit_expense", accountToId: item.series.cardId, bucketId: item.series.bucketId, amountTo: item.amount.toString(), clientMutationId: item.id,
+      type: "credit_expense", ruleMode: "bypass", accountToId: item.series.cardId, bucketId: item.series.bucketId, amountTo: item.amount.toString(), clientMutationId: item.id,
       rate: input.rate, description: `${item.series.description} · cuota ${item.number}/${item.series.count}`, occurredAt: input.occurredAt ?? new Date().toISOString(),
     }, { source: "installments" });
     if (!movement || movement.type !== "credit_expense" || movement.accountToId !== item.series.cardId || movement.bucketId !== item.series.bucketId || movement.currencyTo !== item.series.currency || !movement.amountTo?.equals(item.amount)) return bad("El movimiento no coincide con la tarjeta, categoría e importe de la cuota.");

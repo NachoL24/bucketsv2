@@ -4,10 +4,10 @@ import { handleToolCall, toolDefinitions } from "./tools";
 import type { PrismaClient } from "@prisma/client";
 
 describe("MCP OAuth scope boundary", () => {
-  it("explicitly classifies the existing nine reads and denies every write before DB access", async () => {
+  it("explicitly classifies the declared read tools and denies every write before DB access", async () => {
     const reads = toolDefinitions.filter((tool) => requiredToolScope(tool.name) === "buckets:read");
     expect(reads.map((tool) => tool.name).sort()).toEqual([...READ_ONLY_TOOLS].sort());
-    expect(reads).toHaveLength(9);
+    expect(reads).toHaveLength(10);
     const writes = toolDefinitions.filter((tool) => requiredToolScope(tool.name) === "buckets:write");
     expect(writes).toHaveLength(25);
     const db = new Proxy({}, { get() { throw new Error("DB must not be accessed"); } }) as PrismaClient;

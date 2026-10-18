@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { webFeatures } from "@/features/shared/client";
+import { RuleReview } from "@/features/rules/review";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { Bell, Clock3, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 
@@ -24,6 +26,8 @@ const inbox = new IndexedDbNotificationInboxRepository();
 export default function NotificacionesPage() {
   const overview = api.overview.get.useQuery();
   const create = api.movement.create.useMutation();
+  const reviewRequests = useRef(new Map<string, string>());
+  const [ruleDecision, setRuleDecision] = useState<Awaited<ReturnType<typeof webFeatures.rulesPreview>> | null>(null);
   const [candidates, setCandidates] = useState<NotificationCandidate[]>([]);
   const [loading, setLoading] = useState(true);
   const [reviewing, setReviewing] = useState<NotificationCandidate | null>(null);
@@ -59,7 +63,7 @@ export default function NotificacionesPage() {
     }
   }
 
-  async function confirmReview() {
+  async function confirmReview(ruleChoice?: "apply" | "bypass") {
     if (!reviewing) return;
     try {
       if (!reviewCurrency) throw new Error("Elegí la moneda del movimiento");
@@ -85,11 +89,16 @@ export default function NotificacionesPage() {
         sharedWith: movementType === "expense" && sharedExpense ? sharedWith.trim() || undefined : undefined,
         bucketAmount: movementType === "expense" && sharedExpense ? myShare.trim() || undefined : undefined,
       });
-      const clientMutationId = crypto.randomUUID();
-      const payload = { ...reviewed, clientMutationId };
+      const clientMutationId = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(reviewing.id) ? reviewing.id : reviewRequests.current.get(reviewing.id) ?? crypto.randomUUID();
+      reviewRequests.current.set(reviewing.id, clientMutationId);
+      const payload = { ...reviewed, origin: "notification" as const, clientMutationId, ...(ruleChoice === "bypass" ? { ruleMode: "bypass" as const } : ruleChoice === "apply" ? { confirmedRuleId: ruleDecision?.chosen?.id, confirmedRuleVersion: ruleDecision?.chosen?.version } : {}) };
       const online = typeof navigator === "undefined" || navigator.onLine;
       if (online) {
-        await create.mutateAsync(payload as Parameters<typeof create.mutateAsync>[0]);
+        try { await create.mutateAsync(payload as Parameters<typeof create.mutateAsync>[0]); }
+        catch (err) {
+          if (err instanceof Error && err.message.includes("Regla pendiente de revisión")) { setRuleDecision(await webFeatures.rulesPreview(payload)); return; }
+          throw err;
+        }
       } else {
         await new IndexedDbOutboxRepository().enqueue({
           clientMutationId,
@@ -99,6 +108,7 @@ export default function NotificacionesPage() {
       }
       await inbox.updateStatus(reviewing.id, "confirmed");
       setReviewing(null);
+      setRuleDecision(null);
       setDescription("");
       setSharedExpense(false);
       setSharedWith("");
@@ -112,6 +122,7 @@ export default function NotificacionesPage() {
 
   function startReview(candidate: NotificationCandidate) {
     setReviewing(candidate);
+    setRuleDecision(null);
     setReviewAmount(candidate.amount);
     setReviewCurrency(candidate.currency ?? "");
     setMovementType(candidate.direction === "income" || candidate.direction === "transfer" ? candidate.direction : "expense");
@@ -131,6 +142,7 @@ export default function NotificacionesPage() {
 
   return (
     <div className="flex flex-col gap-6">
+      {ruleDecision && <RuleReview decision={ruleDecision} onApply={() => void confirmReview("apply")} onBypass={() => void confirmReview("bypass")} onCancel={() => setRuleDecision(null)} />}
       <div>
         <p className="text-sm font-medium text-primary">Revisión inteligente</p>
         <h1 className="mt-1 flex items-center gap-2 text-2xl font-semibold tracking-tight">
