@@ -883,4 +883,3 @@ export function BucketDetail({ id }: { id: string }) {
     </div>
   );
 }
-
