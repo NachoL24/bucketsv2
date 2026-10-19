@@ -21,10 +21,15 @@ export function DashboardSettings({
   userId,
   client,
   children,
+  settingsPanelPlacement = "before-children",
 }: {
   userId: string;
   client: FeatureClient;
-  children: (preferences: DashboardPreferences) => ReactNode;
+  children: (
+    preferences: DashboardPreferences,
+    controls: { openSettings: () => void; settingsPanel: ReactNode },
+  ) => ReactNode;
+  settingsPanelPlacement?: "before-children" | "caller";
 }) {
   const cacheKey = `buckets:dashboard:${userId}:v1`;
   const [saved, setSaved] = useState(
@@ -34,6 +39,7 @@ export function DashboardSettings({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     let active = true;
     client
@@ -82,9 +88,13 @@ export function DashboardSettings({
       setBusy(false);
     }
   };
-  return (
-    <>
-      <details className="rounded-xl border p-4">
+  const settingsPanel = (
+      <details
+        id="dashboard-settings"
+        open={settingsOpen}
+        onToggle={(event) => setSettingsOpen(event.currentTarget.open)}
+        className="rounded-xl border p-4"
+      >
         <summary className="cursor-pointer font-medium">
           Personalizar resumen
         </summary>
@@ -163,7 +173,10 @@ export function DashboardSettings({
         </fieldset>
         <p role="status">{loading ? "Cargando preferencias…" : message}</p>
       </details>
-      {children(saved)}
-    </>
   );
+  const content = children(saved, {
+    openSettings: () => setSettingsOpen(true),
+    settingsPanel,
+  });
+  return settingsPanelPlacement === "caller" ? content : <>{settingsPanel}{content}</>;
 }

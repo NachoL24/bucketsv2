@@ -2,7 +2,7 @@
 import React from "react";
 Object.assign(globalThis, { React });
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { DashboardOverview } from "./dashboard-overview";
 import { formatCurrency } from "@/lib/format";
 const { overview, history, recoveries } = vi.hoisted(() => ({ overview: vi.fn(), history: vi.fn(), recoveries: vi.fn() }));
@@ -25,6 +25,13 @@ beforeEach(() => {
   recoveries.mockImplementation(() => { throw new Error("Dashboard must not fetch recovery lists"); });
 });
 describe("dashboard read model", () => {
+  it("keeps registration, personalization, and notices in the summary header", () => {
+    render(<DashboardOverview greeting="Synthetic" userId="test-user" />);
+    expect(screen.getByRole("link", { name: "Registrar" })).toHaveAttribute("href", "/movimientos");
+    fireEvent.click(screen.getByRole("button", { name: "Personalizar" }));
+    expect(screen.getByText("Las alertas de integridad y reconciliación siempre se muestran.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Avisos" })).toHaveAttribute("href", "/notificaciones");
+  });
   it("uses backend recovery totals without requesting history or recovery lists", () => {
     render(<DashboardOverview greeting="Synthetic" userId="test-user" />);
     expect(screen.getByText("A recuperar · ARS")).toBeInTheDocument();

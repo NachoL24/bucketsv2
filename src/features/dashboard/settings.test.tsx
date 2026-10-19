@@ -7,7 +7,19 @@ import { DashboardSettings } from "./settings";
 import { DashboardContent } from "./content";
 import { preset, moduleIds } from "./preferences";
 import { getOverview } from "@/server/services/overview";
-beforeEach(() => localStorage.clear());
+const cachedPreferences = new Map<string, string>();
+beforeEach(() => {
+  cachedPreferences.clear();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => cachedPreferences.get(key) ?? null,
+      setItem: (key: string, value: string) => cachedPreferences.set(key, value),
+      removeItem: (key: string) => cachedPreferences.delete(key),
+      clear: () => cachedPreferences.clear(),
+    },
+  });
+});
 it("saves accessible ordering/visibility controls and isolates cached preferences by user", async () => {
   const get = vi.fn().mockResolvedValue(preset("budget"));
   const save = vi.fn().mockImplementation(async (v) => v);
@@ -32,6 +44,7 @@ it("saves accessible ordering/visibility controls and isolates cached preference
   );
   fireEvent.click(screen.getByRole("button", { name: "Subir Patrimonio" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Actividad reciente" }));
+  expect(screen.getByText("money,worth,distribution,health,cards,activity,accounts,recoveries")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Guardar resumen" }));
   await screen.findByText(/Preferencias guardadas para todos/);
   expect(save.mock.calls[0][0].order[0]).toBe("worth");
