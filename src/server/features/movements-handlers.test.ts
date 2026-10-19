@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ createMovement: vi.fn() }));
+const mocks = vi.hoisted(() => ({ createMovement: vi.fn(), deleteMovement: vi.fn() }));
 vi.mock("@/server/services/movements", () => ({ createMovement: mocks.createMovement }));
+vi.mock("@/server/services/movement-delete", () => ({ deleteMovement: mocks.deleteMovement }));
 
 import { movementHandlers } from "./movements-handlers";
 
@@ -18,6 +19,7 @@ const input = {
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.createMovement.mockResolvedValue({ id, type: "income" });
+  mocks.deleteMovement.mockResolvedValue({ id });
 });
 
 it("validates a shared movement command and delegates identity, UUID and source to the canonical service", async () => {
@@ -36,4 +38,14 @@ it("defaults the canonical source to web and preserves rule decision fields", as
   await handlers.movementCreate(command);
   expect(mocks.createMovement.mock.calls[0]?.[2]).toEqual(command);
   expect(mocks.createMovement.mock.calls[0]?.[3]).toEqual({ source: "web" });
+});
+
+it("validates movement deletion IDs and delegates to the authenticated user's canonical delete service", async () => {
+  const db = { canonical: true } as never;
+  const handlers = movementHandlers(db, "authenticated-user");
+
+  await expect(handlers.movementDelete({ id })).resolves.toEqual({ id });
+  expect(mocks.deleteMovement).toHaveBeenCalledWith(db, "authenticated-user", id);
+  await expect(handlers.movementDelete({ id: "not-a-uuid" })).rejects.toThrow();
+  expect(mocks.deleteMovement).toHaveBeenCalledTimes(1);
 });
