@@ -1,19 +1,21 @@
 import type { PrismaClient } from "@prisma/client";
+import { getOverview } from "@/server/services/overview";
 export function optionsHandlers(db: PrismaClient, userId: string) {
   return {
-    featureOptions: async () => ({
-      contacts: await db.contact.findMany({
-        where: { userId, archivedAt: null },
-        select: { id: true, name: true },
-      }),
-      accounts: await db.account.findMany({
-        where: { userId, archivedAt: null },
-        select: { id: true, name: true, type: true, currency: true },
-      }),
-      buckets: await db.bucket.findMany({
-        where: { userId, archivedAt: null, paymentForAccounts: { none: {} } },
-        select: { id: true, name: true, currency: true },
-      }),
-    }),
+    featureOptions: async () => {
+      const [overview, contacts] = await Promise.all([
+        getOverview(db, userId),
+        db.contact.findMany({
+          where: { userId, archivedAt: null },
+          select: { id: true, name: true },
+        }),
+      ]);
+      return {
+        contacts,
+        accounts: overview.accounts.map(({ id, name, type, currency }) => ({ id, name, type, currency })),
+        buckets: overview.buckets,
+        fxRateUsdArs: overview.fxRateUsdArs,
+      };
+    },
   };
 }
