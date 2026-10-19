@@ -45,6 +45,7 @@ export function NativeNotificationsPage({
       )}
       <NotificationReviewPage
         allowOfflineQueue={false}
+        ownerUserId={userId}
         client={client}
         overview={{ data }}
         create={{

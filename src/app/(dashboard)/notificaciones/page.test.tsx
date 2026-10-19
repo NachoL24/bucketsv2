@@ -71,7 +71,7 @@ vi.mock("sonner", () => ({
 
 import { NativeNotificationsPage } from "@/features/notifications/native-page";
 import type { FeatureClient } from "@/features/shared/client";
-import NotificacionesPage from "./page";
+import { NotificacionesPage } from "@/features/notifications/web-page";
 import { toast } from "sonner";
 
 const mockCandidate: NotificationCandidate = {
@@ -265,7 +265,7 @@ describe("NotificacionesPage shared expense review (Issue #98)", () => {
   it.each([true, false])("confirms offline only after durable enqueue (success=%s)", async (success) => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     if (!success) enqueueMock.mockRejectedValueOnce(new Error("Synthetic outbox failure"));
-    render(<NotificacionesPage />);
+    render(<NotificacionesPage ownerUserId="notification-test-user" />);
     await screen.findByText("Restaurante");
     fireEvent.click(screen.getByRole("button", { name: /completar movimiento/i }));
     fireEvent.change(screen.getByLabelText(/cuenta \/ tarjeta/i), {
@@ -282,6 +282,21 @@ describe("NotificacionesPage shared expense review (Issue #98)", () => {
     }
     expect(enqueueMock.mock.calls[0]?.[0].payload).not.toHaveProperty("rawText");
     expect(mutateAsyncMock).not.toHaveBeenCalled();
+  });
+
+  it("does not queue or confirm an offline notification without an authenticated owner id", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    render(<NotificacionesPage />);
+    await screen.findByText("Restaurante");
+    fireEvent.click(screen.getByRole("button", { name: /completar movimiento/i }));
+    fireEvent.change(screen.getByLabelText(/cuenta \/ tarjeta/i), {
+      target: { value: "acc-card-1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /confirmar movimiento/i }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/autenticad/i)));
+    expect(enqueueMock).not.toHaveBeenCalled();
+    expect(updateStatusMock).not.toHaveBeenCalledWith("notif-1", "confirmed");
   });
 
   it("keeps native offline candidates actionable until online confirmation", async () => {
