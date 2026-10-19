@@ -129,7 +129,12 @@ const DB_VERSION = 2;
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
+    let settled = false;
     request.onupgradeneeded = () => {
+      if (settled) {
+        request.transaction?.abort();
+        return;
+      }
       const db = request.result;
       const transaction = request.transaction!;
       if (db.objectStoreNames.contains(STORE_NAME)) {
@@ -151,8 +156,26 @@ function openDatabase(): Promise<IDBDatabase> {
         });
       }
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("IndexedDB unavailable"));
+    request.onblocked = () => {
+      if (settled) return;
+      settled = true;
+      reject(new Error("Offline outbox upgrade is blocked by another open tab. Close other tabs and retry."));
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => db.close();
+      if (settled) {
+        db.close();
+        return;
+      }
+      settled = true;
+      resolve(db);
+    };
+    request.onerror = () => {
+      if (settled) return;
+      settled = true;
+      reject(request.error ?? new Error("IndexedDB unavailable"));
+    };
   });
 }
 
