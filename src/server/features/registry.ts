@@ -8,6 +8,8 @@ import { optionsHandlers } from "./options-handlers";
 import { installmentsHandlers } from "./installments-handlers";
 import { historyHandlers } from "./history-handlers";
 import { movementHandlers } from "./movements-handlers";
+import { accountBucketDetailsHandlers } from "./account-bucket-details-handlers";
+import { accountHandlers } from "./account-handlers";
 export function featureHandlers(db: PrismaClient, userId: string) {
   return {
     ...notificationHandlers(db, userId),
@@ -19,6 +21,8 @@ export function featureHandlers(db: PrismaClient, userId: string) {
     ...installmentsHandlers(db, userId),
     ...historyHandlers(db, userId),
     ...movementHandlers(db, userId),
+    ...accountBucketDetailsHandlers(db, userId),
+    ...accountHandlers(db, userId),
   };
 }
 export type FeatureHandlers = ReturnType<typeof featureHandlers>;
