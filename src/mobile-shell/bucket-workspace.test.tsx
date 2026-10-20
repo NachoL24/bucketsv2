@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { NativeBucketCreate, NativeBucketDetail } from "./bucket-workspace";
@@ -135,6 +135,165 @@ describe("NativeBucketDetail", () => {
       goalTarget: bucket.goalTarget,
       goalDeadline: null,
     }));
+  });
+
+  it("submits the displayed default funding currency when returning funds", async () => {
+    const client = makeClient();
+    const fundedBucket = {
+      ...bucket,
+      funding: [
+        { sourceCurrency: "ARS" as const, amount: "180" },
+        { sourceCurrency: "USD" as const, amount: "10" },
+      ],
+    };
+    client.bucketDetail.mockResolvedValue(fundedBucket);
+    render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
+
+    await screen.findByRole("heading", { name: "Travel" });
+    fireEvent.click(screen.getByRole("button", { name: "Devolver a Para asignar" }));
+    expect(screen.getByLabelText("Moneda de origen")).toHaveValue("ARS");
+    fireEvent.change(screen.getByLabelText("Monto a devolver"), { target: { value: "12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Devolver" }));
+
+    await waitFor(() => expect(client.bucketWithdraw).toHaveBeenCalledWith({
+      bucketId: bucket.id,
+      sourceCurrency: "ARS",
+      amount: "12",
+    }));
+  });
+
+  it("submits displayed default reservation currency and account choices without reselection", async () => {
+    const client = makeClient();
+    client.bucketDetail.mockResolvedValue({
+      ...bucket,
+      funding: [{ sourceCurrency: "USD", amount: "25" }],
+    });
+    const accounts = [
+      { id: "usd-account", name: "Dólares", currency: "USD" as const, type: "checking" },
+      { id: "ars-account", name: "Pesos", currency: "ARS" as const, type: "checking" },
+    ];
+    render(<NativeBucketDetail client={client} id={bucket.id} accounts={accounts} buckets={[]} />);
+
+    await screen.findByRole("heading", { name: "Travel" });
+    fireEvent.click(screen.getByRole("button", { name: "Convertir reserva" }));
+    expect(screen.getByLabelText("Moneda reservada")).toHaveValue("USD");
+    expect(screen.getByLabelText("Cuenta de origen")).toHaveValue("usd-account");
+    expect(screen.getByLabelText("Cuenta de destino")).toHaveValue("ars-account");
+    fireEvent.change(screen.getByLabelText("Monto a convertir"), { target: { value: "10" } });
+    fireEvent.change(screen.getByLabelText(/Cotización/), { target: { value: "1200" } });
+    const submit = screen.getAllByRole("button", { name: "Convertir reserva" })[1];
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(client.bucketConvert).toHaveBeenCalledWith({
+      bucketId: bucket.id,
+      sourceCurrency: "USD",
+      amount: "10",
+      rate: "1200",
+      fromAccountId: "usd-account",
+      toAccountId: "ars-account",
+    }));
+  });
+
+  it("isolates detail edits and in-flight action completion when the bucket ID changes", async () => {
+    const client = makeClient();
+    let finishOldUpdate!: (value: { id: string }) => void;
+    client.bucketDetail.mockImplementation(async ({ id }) => ({
+      ...bucket,
+      id,
+      name: id === bucket.id ? "Travel" : "New bucket",
+    }));
+    client.bucketUpdate.mockImplementation(() => new Promise((resolve) => { finishOldUpdate = resolve; }));
+    const onRefresh = vi.fn();
+    const view = render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} onRefresh={onRefresh} />);
+
+    await screen.findByRole("heading", { name: "Travel" });
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    fireEvent.change(screen.getByLabelText("Nombre del bucket"), { target: { value: "Old bucket edit" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar bucket" }));
+    await waitFor(() => expect(client.bucketUpdate).toHaveBeenCalledWith(expect.objectContaining({ id: bucket.id })));
+
+    view.rerender(<NativeBucketDetail client={client} id="bucket-2" accounts={[]} buckets={[]} onRefresh={onRefresh} />);
+    await screen.findByRole("heading", { name: "New bucket" });
+    // The old edit panel may still be open; reopen it so it is seeded from bucket 2.
+    if (screen.queryByLabelText("Nombre del bucket")) {
+      fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    expect(screen.getByLabelText("Nombre del bucket")).toHaveValue("New bucket");
+
+    await act(async () => finishOldUpdate({ id: bucket.id }));
+    await waitFor(() => expect(client.bucketDetail).toHaveBeenCalledWith({ id: "bucket-2" }));
+    expect(screen.getByLabelText("Nombre del bucket")).toHaveValue("New bucket");
+    expect(screen.getByRole("button", { name: "Guardar bucket" })).toBeInTheDocument();
+    expect(onRefresh).not.toHaveBeenCalled();
+  });
+
+  it("resets the open action and form values when switching to another bucket", async () => {
+    const client = makeClient();
+    client.bucketDetail.mockImplementation(async ({ id }) => ({
+      ...bucket,
+      id,
+      name: id === bucket.id ? "Travel" : "New bucket",
+    }));
+    const view = render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
+
+    await screen.findByRole("heading", { name: "Travel" });
+    fireEvent.click(screen.getByRole("button", { name: "Devolver a Para asignar" }));
+    fireEvent.change(screen.getByLabelText("Monto a devolver"), { target: { value: "99" } });
+
+    view.rerender(<NativeBucketDetail client={client} id="bucket-2" accounts={[]} buckets={[]} />);
+    await screen.findByRole("heading", { name: "New bucket" });
+    expect(screen.queryByLabelText("Monto a devolver")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Devolver a Para asignar" }));
+    expect(screen.getByLabelText("Monto a devolver")).toHaveValue("");
+  });
+
+  it("hides the previous bucket while the new detail loads and ignores its late response", async () => {
+    const client = makeClient();
+    let finishFirstLoad!: (result: typeof bucket) => void;
+    let finishSecondLoad!: (result: typeof bucket) => void;
+    client.bucketDetail.mockImplementation(({ id }) => new Promise((resolve) => {
+      if (id === bucket.id) finishFirstLoad = resolve;
+      else finishSecondLoad = resolve;
+    }));
+    const view = render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
+    await waitFor(() => expect(client.bucketDetail).toHaveBeenCalledWith({ id: bucket.id }));
+
+    view.rerender(<NativeBucketDetail client={client} id="bucket-2" accounts={[]} buckets={[]} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando bucket");
+    expect(screen.queryByRole("heading", { name: "Travel" })).not.toBeInTheDocument();
+
+    await act(async () => finishSecondLoad({ ...bucket, id: "bucket-2", name: "New bucket" }));
+    expect(await screen.findByRole("heading", { name: "New bucket" })).toBeInTheDocument();
+    await act(async () => finishFirstLoad({ ...bucket, name: "Stale response" }));
+    expect(screen.getByRole("heading", { name: "New bucket" })).toBeInTheDocument();
+  });
+
+  it("does not show an old bucket action error on the newly selected bucket", async () => {
+    const client = makeClient();
+    let rejectOldUpdate!: (cause: Error) => void;
+    client.bucketDetail.mockImplementation(async ({ id }) => ({
+      ...bucket,
+      id,
+      name: id === bucket.id ? "Travel" : "New bucket",
+    }));
+    client.bucketUpdate.mockImplementation(() => new Promise((_resolve, reject) => { rejectOldUpdate = reject; }));
+    const view = render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
+
+    await screen.findByRole("heading", { name: "Travel" });
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Guardar bucket" }));
+    await waitFor(() => expect(client.bucketUpdate).toHaveBeenCalled());
+
+    view.rerender(<NativeBucketDetail client={client} id="bucket-2" accounts={[]} buckets={[]} />);
+    await screen.findByRole("heading", { name: "New bucket" });
+    fireEvent.click(screen.getByRole("button", { name: "Editar" }));
+    fireEvent.change(screen.getByLabelText("Nombre del bucket"), { target: { value: "New bucket draft" } });
+    await act(async () => rejectOldUpdate(new Error("Old bucket update failed")));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Nombre del bucket")).toHaveValue("New bucket draft");
   });
 });
 
