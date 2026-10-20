@@ -34,6 +34,19 @@ function renderNavigation(pathname = "/cuentas", noticeCount = 0) {
   return { navigate, signOut };
 }
 
+function renderNavigationWithFilter(itemFilter: (item: { href: string; label: string; group: string }) => boolean) {
+  render(
+    <AppNavigation
+      pathname="/"
+      onSignOut={() => undefined}
+      itemFilter={itemFilter}
+      renderLink={({ href, children, className, onClick, ...props }) => (
+        <a href={href} className={className} onClick={onClick} {...props}>{children}</a>
+      )}
+    />,
+  );
+}
+
 describe("AppNavigation shared presentation", () => {
   it("marks the current route without owning a router", () => {
     renderNavigation("/cuentas/123");
@@ -77,5 +90,22 @@ describe("AppNavigation shared presentation", () => {
     expect(noticeLinks.length).toBeGreaterThan(0);
     noticeLinks.forEach((link) => expect(link).toHaveAttribute("href", "/notificaciones"));
     expect(screen.getAllByText("3").length).toBeGreaterThan(0);
+  });
+
+  it("filters navigation by explicit href, label, and group metadata", () => {
+    const seen: Array<{ href: string; label: string; group: string }> = [];
+    renderNavigationWithFilter((item) => {
+      seen.push(item);
+      return item.label !== "Vincular Google" && item.label !== "Conexiones";
+    });
+    fireEvent.click(screen.getByRole("button", { name: /más/i }));
+    const moreMenu = within(screen.getByRole("region", { name: "Más opciones" }));
+
+    expect(moreMenu.getByRole("link", { name: "Recurrentes" })).toBeInTheDocument();
+    expect(moreMenu.getByRole("link", { name: "Recuperos" })).toBeInTheDocument();
+    expect(moreMenu.queryByRole("link", { name: "Vincular Google" })).not.toBeInTheDocument();
+    expect(seen).toContainEqual({ href: "/movimientos", label: "Registrar", group: "primary" });
+    expect(seen).toContainEqual({ href: "/movimientos", label: "Recuperos", group: "more" });
+    expect(seen).toContainEqual({ href: "/notificaciones", label: "Avisos", group: "notice" });
   });
 });

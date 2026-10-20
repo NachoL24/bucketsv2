@@ -13,7 +13,7 @@ vi.mock("./session-lifecycle", () => ({ refreshSession: mocks.refresh }));
 const client = { dashboardGet: vi.fn().mockResolvedValue(preset("budget")) } as unknown as FeatureClient;
 const data = {
   accounts: [{ id: "a", name: "Synthetic cash", type: "cash", currency: "ARS", paymentBucketId: null, balance: "123" }],
-  buckets: [], toAssign: [{ currency: "ARS", amount: "123" }], reconciliation: [], fxRateUsdArs: null,
+  buckets: [{ id: "b-1", name: "Travel", currency: "USD", available: "54", monthlyTarget: null, goalTarget: null, isPaymentBucket: false }], toAssign: [{ currency: "ARS", amount: "123" }], reconciliation: [], fxRateUsdArs: null,
   netWorth: { assetsByCurrency: [], cardDebtByCurrency: [], netWorthByCurrency: [], netWorthArs: null, netWorthUsd: null },
 };
 beforeEach(() => {
@@ -25,6 +25,28 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 describe("local overview", () => {
+  it("opens the selected real account or bucket detail from its summary row", async () => {
+    mocks.refresh.mockImplementation(() => new Promise(() => {}));
+    const onSelectAccount = vi.fn();
+    const onSelectBucket = vi.fn();
+    const view = render(<MobileOverview client={client} userId="user-a" route="accounts" onSelectAccount={onSelectAccount} onSelectBucket={onSelectBucket} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir cuenta Synthetic cash" }));
+    expect(onSelectAccount).toHaveBeenCalledWith("a");
+    view.rerender(<MobileOverview client={client} userId="user-a" route="buckets" onSelectAccount={onSelectAccount} onSelectBucket={onSelectBucket} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Abrir bucket Travel" }));
+    expect(onSelectBucket).toHaveBeenCalledWith("b-1");
+  });
+
+  it("publishes the current authenticated overview so detail workflows can use matching account choices", async () => {
+    mocks.refresh.mockImplementation(() => new Promise(() => {}));
+    const onOverview = vi.fn();
+    render(<MobileOverview client={client} userId="user-a" route="buckets" onOverview={onOverview} />);
+
+    await screen.findByRole("button", { name: "Abrir bucket Travel" });
+    expect(onOverview).toHaveBeenCalledWith(expect.objectContaining({ accounts: data.accounts, buckets: data.buckets }));
+  });
+
   it("renders the scoped snapshot before refresh or network completes and keeps it on local navigation", async () => {
     mocks.refresh.mockImplementation(() => new Promise(() => {}));
     const fetch = vi.spyOn(globalThis, "fetch");

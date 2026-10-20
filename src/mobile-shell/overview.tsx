@@ -13,17 +13,26 @@ import { formatCurrency } from "@/lib/format";
 import { getMobileApiBaseUrl } from "./auth-client";
 import { refreshSession } from "./session-lifecycle";
 
-type Overview = Awaited<ReturnType<typeof getOverview>>;
+export type MobileOverviewData = Awaited<ReturnType<typeof getOverview>>;
+type Overview = MobileOverviewData;
 const repository = new IndexedDbOverviewSnapshotRepository();
 
 export function MobileOverview({
   userId,
   route,
   client,
+  onSelectAccount,
+  onSelectBucket,
+  onOverview,
+  refreshVersion = 0,
 }: {
   userId: string;
   route: string;
   client: FeatureClient;
+  onSelectAccount?: (id: string) => void;
+  onSelectBucket?: (id: string) => void;
+  onOverview?: (data: Overview) => void;
+  refreshVersion?: number;
 }) {
   const [snapshot, setSnapshot] = useState<{
     userId: string;
@@ -55,6 +64,7 @@ export function MobileOverview({
           capturedAt: cached.capturedAt,
           cached: true,
         });
+      if (cached) onOverview?.(cached.data as Overview);
       const session = await refreshSession();
       if (!session || session.user.id !== userId || cancelled) return;
       const timeout = setTimeout(() => controller.abort(), 10_000);
@@ -77,6 +87,7 @@ export function MobileOverview({
           capturedAt,
           cached: false,
         });
+        onOverview?.(data as Overview);
         try {
           await repository.save({
             userId,
@@ -99,7 +110,7 @@ export function MobileOverview({
       cancelled = true;
       controller.abort();
     };
-  }, [userId, attempt]);
+  }, [userId, attempt, refreshVersion, onOverview]);
   // Do not display an earlier account's data during a user change.
   const current = snapshot?.userId === userId ? snapshot : undefined;
   const retry = (
@@ -137,9 +148,16 @@ export function MobileOverview({
         <div>
           <h2>Cuentas</h2>
           {accounts.map((a) => (
-            <p key={a.id}>
-              {a.name} · {formatCurrency(a.balance, a.currency)}
-            </p>
+            <button
+              type="button"
+              key={a.id}
+              aria-label={`Abrir cuenta ${a.name}`}
+              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3 text-left"
+              onClick={() => onSelectAccount?.(a.id)}
+            >
+              <span>{a.name}</span>
+              <span className="shrink-0 tabular-nums">{formatCurrency(a.balance, a.currency)}</span>
+            </button>
           ))}
         </div>
       )}
@@ -147,9 +165,16 @@ export function MobileOverview({
         <div>
           <h2>Buckets</h2>
           {buckets.map((b) => (
-            <p key={b.id}>
-              {b.name} · {formatCurrency(b.available, b.currency)}
-            </p>
+            <button
+              type="button"
+              key={b.id}
+              aria-label={`Abrir bucket ${b.name}`}
+              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3 text-left"
+              onClick={() => onSelectBucket?.(b.id)}
+            >
+              <span>{b.name}</span>
+              <span className="shrink-0 tabular-nums">{formatCurrency(b.available, b.currency)}</span>
+            </button>
           ))}
         </div>
       )}

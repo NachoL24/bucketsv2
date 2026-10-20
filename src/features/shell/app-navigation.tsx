@@ -19,6 +19,8 @@ import {
 
 type LinkProps = {
   href: string;
+  label: string;
+  group: "primary" | "more" | "notice";
   children: ReactNode;
   className: string;
   onClick?: () => void;
@@ -26,11 +28,14 @@ type LinkProps = {
   "aria-label"?: string;
 };
 
+export type NavigationItem = Pick<LinkProps, "href" | "label" | "group">;
+
 export type AppNavigationProps = {
   pathname: string;
   renderLink: (props: LinkProps) => ReactNode;
   onSignOut: () => void;
   noticeCount?: number;
+  itemFilter?: (item: NavigationItem) => boolean;
 };
 
 const primaryItems = [
@@ -62,12 +67,20 @@ export function AppNavigation({
   renderLink,
   onSignOut,
   noticeCount = 0,
+  itemFilter,
 }: AppNavigationProps) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const visiblePrimaryItems = primaryItems.filter((item) =>
+    itemFilter?.({ href: item.href, label: item.label, group: "primary" }) ?? true,
+  );
+  const visibleMoreItems = moreItems.filter((item) =>
+    itemFilter?.({ href: item.href, label: item.label, group: "more" }) ?? true,
+  );
+  const showNotice = itemFilter?.({ href: "/notificaciones", label: "Avisos", group: "notice" }) ?? true;
   const moreIsActive =
-    moreItems.some(
+    visibleMoreItems.some(
       ({ href }) => href !== "/movimientos" && isActive(pathname, href),
-    ) || isActive(pathname, "/notificaciones");
+    ) || (showNotice && isActive(pathname, "/notificaciones"));
   const itemClass = (href: string, mobile = false) =>
     [
       "flex min-h-11 items-center rounded-xl font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -79,9 +92,11 @@ export function AppNavigation({
         : "text-muted-foreground hover:bg-muted hover:text-foreground",
     ].join(" ");
 
-  const link = (href: string, label: string, Icon: typeof House, mobile = false) =>
+  const link = (href: string, label: string, Icon: typeof House, group: NavigationItem["group"], mobile = false) =>
     renderLink({
       href,
+      label,
+      group,
       className: itemClass(href, mobile),
       onClick: () => setMoreOpen(false),
       "aria-current": isActive(pathname, href) ? "page" : undefined,
@@ -114,21 +129,22 @@ export function AppNavigation({
             <p className="px-3 pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Principal
             </p>
-            {link("/", "Resumen", House)}
-            {link("/cuentas", "Cuentas", WalletCards)}
-            {link("/buckets", "Buckets", FolderKanban)}
-            {link("/movimientos", "Registrar", CircleDollarSign)}
+            {visiblePrimaryItems.map(({ href, label, icon }) =>
+              <Fragment key={href}>{link(href, label, icon, "primary")}</Fragment>,
+            )}
           </div>
 
           <div className="hidden space-y-1 border-t pt-4 md:mt-5 md:block">
             <p className="px-3 pb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               Herramientas
             </p>
-            {moreItems.map(({ href, label, icon }) =>
-              <Fragment key={href}>{link(href, label, icon)}</Fragment>,
+            {visibleMoreItems.map(({ href, label, icon }) =>
+              <Fragment key={`${href}-${label}`}>{link(href, label, icon, "more")}</Fragment>,
             )}
-            {renderLink({
+            {showNotice && renderLink({
               href: "/notificaciones",
+              label: "Avisos",
+              group: "notice",
               className: `${itemClass("/notificaciones")} relative`,
               onClick: () => setMoreOpen(false),
               "aria-current": isActive(pathname, "/notificaciones")
@@ -162,8 +178,8 @@ export function AppNavigation({
         </div>
 
         <nav aria-label="Navegación móvil" className="flex md:hidden">
-          {primaryItems.map(({ href, label, icon }) =>
-            <Fragment key={href}>{link(href, label, icon, true)}</Fragment>,
+          {visiblePrimaryItems.map(({ href, label, icon }) =>
+            <Fragment key={href}>{link(href, label, icon, "primary", true)}</Fragment>,
           )}
           <button
             type="button"
@@ -185,11 +201,13 @@ export function AppNavigation({
           className="fixed inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-[60] max-h-[min(70vh,32rem)] overflow-y-auto rounded-2xl border bg-popover p-2 shadow-xl md:hidden"
         >
           <div className="grid grid-cols-2 gap-1">
-            {moreItems.map(({ href, label, icon }) =>
-              <Fragment key={href}>{link(href, label, icon)}</Fragment>,
+            {visibleMoreItems.map(({ href, label, icon }) =>
+              <Fragment key={`${href}-${label}`}>{link(href, label, icon, "more")}</Fragment>,
             )}
-            {renderLink({
+            {showNotice && renderLink({
               href: "/notificaciones",
+              label: "Avisos",
+              group: "notice",
               className: itemClass("/notificaciones"),
               onClick: () => setMoreOpen(false),
               "aria-current": isActive(pathname, "/notificaciones")
@@ -221,8 +239,10 @@ export function AppNavigation({
       )}
 
       <header className="app-header fixed right-0 top-0 z-40 hidden h-16 items-center justify-end border-b bg-background px-6 md:flex">
-        {renderLink({
+        {showNotice && renderLink({
           href: "/notificaciones",
+          label: "Avisos",
+          group: "notice",
           className:
             "relative flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground",
           onClick: () => setMoreOpen(false),
