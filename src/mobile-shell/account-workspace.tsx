@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { ACCOUNT_TYPE_LABELS, formatCurrency, MOVEMENT_TYPE_LABELS } from "@/lib/format";
 import { money } from "@/lib/money";
@@ -146,7 +146,7 @@ export function NativeAccountDetail({
   onArchive?: () => void;
 }) {
   const [detail, setDetail] = useState<NativeAccountDetailDto | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<{ accountId: string; message: string } | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [action, setAction] = useState<"rename" | "adjust" | "reconcile" | null>(null);
   const [name, setName] = useState("");
@@ -154,19 +154,50 @@ export function NativeAccountDetail({
   const [observedBalance, setObservedBalance] = useState("");
   const [notes, setNotes] = useState("");
   const [reconciliation, setReconciliation] = useState<NativeReconciliationDto | null>(null);
-  const [reconciliationError, setReconciliationError] = useState<string | null>(null);
+  const [reconciliationError, setReconciliationError] = useState<{ accountId: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<{ accountId: string; message: string } | null>(null);
+  const currentAccountId = useRef(id);
+  currentAccountId.current = id;
+  const currentClient = useRef(client);
+  currentClient.current = client;
+  const accountIdentityVersion = useRef(0);
+  const detailRequestVersion = useRef(0);
+  const reconciliationRequest = useRef(0);
 
   useEffect(() => {
+    accountIdentityVersion.current += 1;
+    detailRequestVersion.current += 1;
+    reconciliationRequest.current += 1;
+    setDetail(null);
+    setLoadError(null);
+    setAction(null);
+    setName("");
+    setTargetBalance("");
+    setObservedBalance("");
+    setNotes("");
+    setReconciliation(null);
+    setReconciliationError(null);
+    setActionError(null);
+    setBusy(false);
+  }, [client, id]);
+
+  useEffect(() => {
+    const currentIdentityVersion = accountIdentityVersion.current;
+    const requestVersion = ++detailRequestVersion.current;
     let active = true;
     setLoadError(null);
     void client.accountDetail({ id }).then((result) => {
-      if (active) setDetail(result);
+      if (active && currentAccountId.current === id && currentClient.current === client && accountIdentityVersion.current === currentIdentityVersion && detailRequestVersion.current === requestVersion) setDetail(result);
     }).catch((error: unknown) => {
-      if (active) setLoadError(error instanceof Error ? error.message : "No se pudo cargar la cuenta.");
+      if (active && currentAccountId.current === id && currentClient.current === client && accountIdentityVersion.current === currentIdentityVersion && detailRequestVersion.current === requestVersion) {
+        setLoadError({ accountId: id, message: error instanceof Error ? error.message : "No se pudo cargar la cuenta." });
+      }
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      if (detailRequestVersion.current === requestVersion) detailRequestVersion.current += 1;
+    };
   }, [client, id, refreshVersion]);
 
   const reload = async () => {
@@ -176,21 +207,24 @@ export function NativeAccountDetail({
 
   const submitAction = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!detail || !action) return;
+    if (!detail || detail.id !== id || detail.id !== currentAccountId.current || currentClient.current !== client || !action) return;
+    const requestVersion = accountIdentityVersion.current;
+    const accountId = detail.id;
     setBusy(true);
     setActionError(null);
     try {
       if (action === "rename") {
-        await client.accountUpdate({ id: detail.id, name: name.trim() });
+        await client.accountUpdate({ id: accountId, name: name.trim() });
       } else if (action === "adjust") {
-        await client.accountSetBalance({ id: detail.id, targetBalance: targetBalance.trim() });
+        await client.accountSetBalance({ id: accountId, targetBalance: targetBalance.trim() });
       } else {
         await client.accountReconcile({
-          id: detail.id,
+          id: accountId,
           observedBalance: observedBalance.trim(),
           notes: notes.trim() || undefined,
         });
       }
+      if (currentAccountId.current !== accountId || currentClient.current !== client || accountIdentityVersion.current !== requestVersion) return;
       setAction(null);
       setName("");
       setTargetBalance("");
@@ -198,42 +232,55 @@ export function NativeAccountDetail({
       setNotes("");
       await reload();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "No se pudo guardar el cambio.");
+      if (currentAccountId.current === accountId && currentClient.current === client && accountIdentityVersion.current === requestVersion) {
+        setActionError({ accountId, message: error instanceof Error ? error.message : "No se pudo guardar el cambio." });
+      }
     } finally {
-      setBusy(false);
+      if (currentAccountId.current === accountId && currentClient.current === client && accountIdentityVersion.current === requestVersion) setBusy(false);
     }
   };
 
   const openReconciliation = async () => {
-    if (!detail) return;
+    if (!detail || detail.id !== id || detail.id !== currentAccountId.current || currentClient.current !== client) return;
+    const accountId = detail.id;
+    const currentIdentityVersion = accountIdentityVersion.current;
+    const requestVersion = ++reconciliationRequest.current;
     setAction("reconcile");
     setReconciliation(null);
     setReconciliationError(null);
     try {
-      setReconciliation(await client.accountGetReconciliation({ id: detail.id }));
+      const result = await client.accountGetReconciliation({ id: accountId });
+      if (currentAccountId.current === accountId && currentClient.current === client && accountIdentityVersion.current === currentIdentityVersion && reconciliationRequest.current === requestVersion) setReconciliation(result);
     } catch (error) {
-      setReconciliationError(error instanceof Error ? error.message : "No se pudo cargar la conciliación.");
+      if (currentAccountId.current === accountId && currentClient.current === client && accountIdentityVersion.current === currentIdentityVersion && reconciliationRequest.current === requestVersion) {
+        setReconciliationError({ accountId, message: error instanceof Error ? error.message : "No se pudo cargar la conciliación." });
+      }
     }
   };
 
   const archive = async () => {
-    if (!detail || !window.confirm(`¿Archivar ${detail.name}?`)) return;
+    if (!detail || detail.id !== id || detail.id !== currentAccountId.current || currentClient.current !== client || !window.confirm(`¿Archivar ${detail.name}?`)) return;
+    const accountId = detail.id;
+    const requestVersion = accountIdentityVersion.current;
     setBusy(true);
     setActionError(null);
     try {
-      await client.accountArchive({ id: detail.id });
-      onArchive?.();
+      await client.accountArchive({ id: accountId });
+      if (currentAccountId.current === accountId && currentClient.current === client && accountIdentityVersion.current === requestVersion) onArchive?.();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "No se pudo archivar la cuenta.");
+      if (currentAccountId.current === accountId && currentClient.current === client && accountIdentityVersion.current === requestVersion) {
+        setActionError({ accountId, message: error instanceof Error ? error.message : "No se pudo archivar la cuenta." });
+      }
     } finally {
-      setBusy(false);
+      if (currentAccountId.current === accountId && currentClient.current === client && accountIdentityVersion.current === requestVersion) setBusy(false);
     }
   };
 
-  if (loadError) return <section role="alert" className="space-y-3"><p>{loadError}</p><button type="button" onClick={() => setRefreshVersion((value) => value + 1)}>Reintentar</button></section>;
-  if (!detail) return <p role="status">Cargando cuenta…</p>;
+  if (loadError?.accountId === id) return <section role="alert" className="space-y-3"><p>{loadError.message}</p><button type="button" onClick={() => setRefreshVersion((value) => value + 1)}>Reintentar</button></section>;
+  const currentDetail = detail?.id === id ? detail : null;
+  if (!currentDetail) return <p role="status">Cargando cuenta…</p>;
 
-  const isRealAccount = detail.type !== "credit_card";
+  const isRealAccount = currentDetail.type !== "credit_card";
   let previewDifference: ReturnType<typeof money> | null = null;
   if (reconciliation && observedBalance.trim()) {
     try {
@@ -243,27 +290,29 @@ export function NativeAccountDetail({
     }
   }
   return (
-    <section className="space-y-5" aria-label={`Detalle de ${detail.name}`}>
+    <section className="space-y-5" aria-label={`Detalle de ${currentDetail.name}`}>
       <div className="space-y-2">
         {onBack && <button type="button" className="min-h-11 underline" onClick={onBack}>← Cuentas</button>}
-        <h1 className="text-2xl font-semibold">{detail.name}</h1>
-        <p className="text-sm text-muted-foreground">{ACCOUNT_TYPE_LABELS[detail.type]} · {detail.currency}</p>
-        <p className="text-2xl font-semibold tabular-nums">{formatCurrency(detail.balance, detail.currency)}</p>
+        <h1 className="text-2xl font-semibold">{currentDetail.name}</h1>
+        <p className="text-sm text-muted-foreground">{ACCOUNT_TYPE_LABELS[currentDetail.type]} · {currentDetail.currency}</p>
+        <p className="text-2xl font-semibold tabular-nums">{formatCurrency(currentDetail.balance, currentDetail.currency)}</p>
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => { setAction("rename"); setName(detail.name); }}>Renombrar</button>
-        {isRealAccount && <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => { setAction("adjust"); setTargetBalance(detail.balance); }}>Ajustar saldo</button>}
+        <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => { setAction("rename"); setName(currentDetail.name); }}>Renombrar</button>
+        {isRealAccount && <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => { setAction("adjust"); setTargetBalance(currentDetail.balance); }}>Ajustar saldo</button>}
         {isRealAccount && <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => void openReconciliation()}>Reconciliar</button>}
         <button type="button" className="min-h-11 rounded-xl border px-3" disabled={busy} onClick={() => void archive()}>Archivar</button>
       </div>
+
+      {actionError?.accountId === id && <p role="alert">{actionError.message}</p>}
 
       {action && (
         <form className="space-y-3 rounded-2xl border p-4" onSubmit={submitAction}>
           {action === "rename" && <div className="space-y-1"><label htmlFor="account-name">Nombre</label><input id="account-name" className="min-h-11 w-full rounded-xl border bg-background px-3" value={name} onChange={(event) => setName(event.target.value)} required /></div>}
           {action === "adjust" && <div className="space-y-1"><label htmlFor="account-target-balance">Saldo real</label><input id="account-target-balance" className="min-h-11 w-full rounded-xl border bg-background px-3 text-base" inputMode="decimal" value={targetBalance} onChange={(event) => setTargetBalance(event.target.value)} required /><p className="text-sm text-muted-foreground">Se registra el ajuste necesario para llegar a ese saldo.</p></div>}
           {action === "reconcile" && <>
-            {reconciliationError && <p role="alert">{reconciliationError}</p>}
+            {reconciliationError?.accountId === id && <p role="alert">{reconciliationError.message}</p>}
             {!reconciliation && !reconciliationError && <p role="status">Cargando conciliación…</p>}
             {reconciliation && <div className="space-y-1 rounded-xl bg-muted/40 p-3 text-sm" aria-live="polite">
               <p>Saldo calculado: {formatCurrency(reconciliation.computedBalance, reconciliation.currency)}</p>
@@ -283,15 +332,14 @@ export function NativeAccountDetail({
             <div className="space-y-1"><label htmlFor="account-observed-balance">Saldo del banco</label><input id="account-observed-balance" className="min-h-11 w-full rounded-xl border bg-background px-3 text-base" inputMode="decimal" value={observedBalance} onChange={(event) => setObservedBalance(event.target.value)} required /></div>
             <div className="space-y-1"><label htmlFor="account-reconciliation-notes">Notas</label><textarea id="account-reconciliation-notes" className="min-h-20 w-full rounded-xl border bg-background px-3 py-2 text-base" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={500} /></div>
           </>}
-          {actionError && <p role="alert">{actionError}</p>}
           <div className="flex gap-2"><button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => setAction(null)}>Cancelar</button><button type="submit" className="min-h-11 rounded-xl bg-primary px-3 text-primary-foreground" disabled={busy || (action === "reconcile" && !reconciliation)}>{busy ? "Guardando…" : action === "adjust" ? "Guardar ajuste" : action === "reconcile" ? "Guardar conciliación" : "Guardar nombre"}</button></div>
         </form>
       )}
 
       <div className="space-y-3">
         <h2 className="text-lg font-semibold">Movimientos de la cuenta</h2>
-        {detail.movements.length === 0 && <p className="text-sm text-muted-foreground">Todavía no hay movimientos.</p>}
-        {detail.movements.map((movement) => (
+        {currentDetail.movements.length === 0 && <p className="text-sm text-muted-foreground">Todavía no hay movimientos.</p>}
+        {currentDetail.movements.map((movement) => (
           <article key={movement.id} className="rounded-2xl border p-3">
             <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="font-medium">{movement.description || MOVEMENT_TYPE_LABELS[movement.type] || movement.type}</p><p className="text-sm text-muted-foreground">{MOVEMENT_TYPE_LABELS[movement.type] || movement.type} · {new Date(movement.occurredAt).toLocaleDateString("es-AR")}</p>{(movement.counterpartAccountName || movement.counterpartBucketName) && <p className="text-xs text-muted-foreground">{movement.counterpartAccountName ?? movement.counterpartBucketName}</p>}</div><p className="shrink-0 font-semibold tabular-nums">{formatCurrency(movement.amount, movement.currency)}</p></div>
           </article>

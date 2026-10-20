@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { FeatureClient } from "@/features/shared/client";
 import { formatCurrency } from "@/lib/format";
 
@@ -25,31 +25,55 @@ export function NativeRecentMovements({ client }: { client: RecentClient }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const requestGeneration = useRef(0);
+  const clientGeneration = useRef(0);
+  const currentClient = useRef(client);
+  currentClient.current = client;
 
   const load = useCallback(async () => {
+    if (currentClient.current !== client) return;
+    const generation = ++requestGeneration.current;
     setLoadError(null);
+    setLoading(true);
     try {
       const result = await client.history({ page: 0 });
-      setRows(result.rows);
+      if (currentClient.current === client && requestGeneration.current === generation) setRows(result.rows);
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : "No se pudieron cargar los movimientos recientes.");
+      if (currentClient.current === client && requestGeneration.current === generation) {
+        setLoadError(error instanceof Error ? error.message : "No se pudieron cargar los movimientos recientes.");
+      }
     } finally {
-      setLoading(false);
+      if (currentClient.current === client && requestGeneration.current === generation) setLoading(false);
     }
   }, [client]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    clientGeneration.current += 1;
+    requestGeneration.current += 1;
+    setRows([]);
+    setLoadError(null);
+    setActionError(null);
+    setBusyId(null);
+    setLoading(true);
+    void load();
+    return () => { requestGeneration.current += 1; };
+  }, [load]);
 
   const remove = async (id: string) => {
+    const clientGenerationAtStart = clientGeneration.current;
+    const requestClient = client;
     setBusyId(id);
     setActionError(null);
     try {
       await client.movementDelete({ id });
+      if (currentClient.current !== requestClient || clientGeneration.current !== clientGenerationAtStart) return;
       await load();
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "No se pudo borrar el movimiento.");
+      if (currentClient.current === requestClient && clientGeneration.current === clientGenerationAtStart) {
+        setActionError(error instanceof Error ? error.message : "No se pudo borrar el movimiento.");
+      }
     } finally {
-      setBusyId(null);
+      if (currentClient.current === requestClient && clientGeneration.current === clientGenerationAtStart) setBusyId(null);
     }
   };
 

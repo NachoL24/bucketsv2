@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { NativeAccountCreate, NativeAccountDetail } from "./account-workspace";
@@ -24,6 +24,18 @@ const detail = {
     counterpartBucketName: null,
   }],
 };
+
+const otherDetail = { ...detail, id: "account-2", name: "Savings" };
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
 
 function makeClient() {
   return {
@@ -121,6 +133,158 @@ describe("NativeAccountDetail", () => {
     expect(screen.getByText(/La diferencia queda registrada como abierta/i)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Saldo del banco"), { target: { value: "1250.50" } });
     expect(screen.getByText(/se va a marcar como resuelta/i)).toBeInTheDocument();
+  });
+
+  it("clears the previous account form while the next account is loading", async () => {
+    const client = makeClient();
+    const nextDetail = deferred<typeof detail>();
+    client.accountDetail.mockResolvedValueOnce(detail).mockReturnValueOnce(nextDetail.promise);
+    const view = render(<NativeAccountDetail client={client} id={detail.id} />);
+
+    await screen.findByRole("heading", { name: "Everyday" });
+    fireEvent.click(screen.getByRole("button", { name: "Renombrar" }));
+    view.rerender(<NativeAccountDetail client={client} id={otherDetail.id} />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Cargando cuenta");
+    expect(screen.queryByRole("heading", { name: "Everyday" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Nombre")).not.toBeInTheDocument();
+
+    nextDetail.resolve(otherDetail);
+    expect(await screen.findByRole("heading", { name: "Savings" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Nombre")).not.toBeInTheDocument();
+  });
+
+  it.each(["resolve", "reject"] as const)("ignores a stale account detail %s after switching ids", async (outcome) => {
+    const client = makeClient();
+    const oldRequest = deferred<typeof detail>();
+    client.accountDetail.mockReturnValueOnce(oldRequest.promise).mockResolvedValueOnce(otherDetail);
+    const view = render(<NativeAccountDetail client={client} id={detail.id} />);
+    view.rerender(<NativeAccountDetail client={client} id={otherDetail.id} />);
+
+    expect(await screen.findByRole("heading", { name: "Savings" })).toBeInTheDocument();
+    if (outcome === "resolve") oldRequest.resolve(detail);
+    else oldRequest.reject(new Error("Old account failed"));
+
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Savings" })).toBeInTheDocument());
+    expect(screen.queryByRole("heading", { name: "Everyday" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("ignores a late reconciliation result from the previously selected account", async () => {
+    const client = makeClient();
+    const oldReconciliation = deferred<Awaited<ReturnType<typeof client.accountGetReconciliation>>>();
+    client.accountDetail.mockResolvedValueOnce(detail).mockResolvedValueOnce(otherDetail);
+    client.accountGetReconciliation.mockReturnValueOnce(oldReconciliation.promise).mockResolvedValueOnce({
+      accountId: otherDetail.id,
+      currency: "ARS",
+      computedBalance: "2200",
+      lastAdjustment: null,
+      latestBankSnapshot: { id: "new-snapshot", observedBalance: "2200", computedBalance: "2200", difference: "0", status: "resolved", observedAt: "2026-10-19T12:00:00.000Z", notes: "Current account" },
+    });
+    const view = render(<NativeAccountDetail client={client} id={detail.id} />);
+
+    await screen.findByRole("heading", { name: "Everyday" });
+    fireEvent.click(screen.getByRole("button", { name: "Reconciliar" }));
+    view.rerender(<NativeAccountDetail client={client} id={otherDetail.id} />);
+    await screen.findByRole("heading", { name: "Savings" });
+    fireEvent.click(screen.getByRole("button", { name: "Reconciliar" }));
+    expect(await screen.findByText(/Current account/)).toBeInTheDocument();
+
+    oldReconciliation.resolve({
+      accountId: detail.id,
+      currency: "ARS",
+      computedBalance: "1250.50",
+      lastAdjustment: null,
+      latestBankSnapshot: { id: "old-snapshot", observedBalance: "1200", computedBalance: "1250.50", difference: "50.50", status: "open", observedAt: "2026-10-18T12:00:00.000Z", notes: "Old account" },
+    });
+
+    await waitFor(() => expect(screen.getByText(/Current account/)).toBeInTheDocument());
+    expect(screen.queryByText(/Old account/)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Savings" })).toBeInTheDocument();
+  });
+
+  it("does not let a previous account mutation completion refresh or alter the current account", async () => {
+    const client = makeClient();
+    const update = deferred<unknown>();
+    client.accountDetail.mockResolvedValueOnce(detail).mockResolvedValueOnce(otherDetail);
+    client.accountUpdate.mockReturnValueOnce(update.promise);
+    const onRefresh = vi.fn();
+    const view = render(<NativeAccountDetail client={client} id={detail.id} onRefresh={onRefresh} />);
+
+    await screen.findByRole("heading", { name: "Everyday" });
+    fireEvent.click(screen.getByRole("button", { name: "Renombrar" }));
+    fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "Everyday updated" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar nombre" }));
+    await waitFor(() => expect(client.accountUpdate).toHaveBeenCalledWith({ id: detail.id, name: "Everyday updated" }));
+
+    view.rerender(<NativeAccountDetail client={client} id={otherDetail.id} onRefresh={onRefresh} />);
+    expect(await screen.findByRole("heading", { name: "Savings" })).toBeInTheDocument();
+    await waitFor(() => expect(client.accountDetail).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      update.resolve({ id: detail.id });
+      await update.promise;
+    });
+
+    expect(onRefresh).not.toHaveBeenCalled();
+    expect(client.accountDetail).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows archive rejection in the default view without an action form", async () => {
+    const client = makeClient();
+    client.accountArchive.mockRejectedValue(new Error("No se pudo archivar la cuenta."));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const view = render(<NativeAccountDetail client={client} id={detail.id} />);
+
+    await screen.findByRole("heading", { name: "Everyday" });
+    fireEvent.click(screen.getByRole("button", { name: "Archivar" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo archivar la cuenta.");
+    expect(view.container.querySelector("form")).toBeNull();
+  });
+
+  it("does not run a previous account archive callback after switching accounts", async () => {
+    const client = makeClient();
+    const archive = deferred<unknown>();
+    client.accountArchive.mockReturnValueOnce(archive.promise);
+    client.accountDetail.mockResolvedValueOnce(detail).mockResolvedValueOnce(otherDetail);
+    const onArchive = vi.fn();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const view = render(<NativeAccountDetail client={client} id={detail.id} onArchive={onArchive} />);
+
+    await screen.findByRole("heading", { name: "Everyday" });
+    fireEvent.click(screen.getByRole("button", { name: "Archivar" }));
+    await waitFor(() => expect(client.accountArchive).toHaveBeenCalledWith({ id: detail.id }));
+    view.rerender(<NativeAccountDetail client={client} id={otherDetail.id} onArchive={onArchive} />);
+    await screen.findByRole("heading", { name: "Savings" });
+    archive.resolve({ id: detail.id });
+
+    await waitFor(() => expect(onArchive).not.toHaveBeenCalled());
+    expect(screen.getByRole("heading", { name: "Savings" })).toBeInTheDocument();
+  });
+
+  it("does not show a previous account mutation failure on the current account", async () => {
+    const client = makeClient();
+    const update = deferred<unknown>();
+    client.accountDetail.mockResolvedValueOnce(detail).mockResolvedValueOnce(otherDetail);
+    client.accountUpdate.mockReturnValueOnce(update.promise);
+    const view = render(<NativeAccountDetail client={client} id={detail.id} />);
+
+    await screen.findByRole("heading", { name: "Everyday" });
+    fireEvent.click(screen.getByRole("button", { name: "Renombrar" }));
+    fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "Everyday updated" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar nombre" }));
+    await waitFor(() => expect(client.accountUpdate).toHaveBeenCalled());
+
+    view.rerender(<NativeAccountDetail client={client} id={otherDetail.id} />);
+    expect(await screen.findByRole("heading", { name: "Savings" })).toBeInTheDocument();
+    await act(async () => {
+      update.reject(new Error("Old account update failed"));
+      await update.promise.catch(() => undefined);
+    });
+
+    expect(screen.getByRole("heading", { name: "Savings" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
 
