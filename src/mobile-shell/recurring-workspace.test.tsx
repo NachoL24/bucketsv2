@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NativeRecurringWorkspace, NativeRecoveryWorkspace } from "./recurring-workspace";
@@ -40,6 +40,16 @@ function makeRecurringClient() {
     recurrentRuleConfirmReminder: vi.fn().mockResolvedValue({ id: "movement-1" }),
     recurrentRuleSkipReminder: vi.fn().mockResolvedValue({ id: reminder.id }),
   };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (cause: Error) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
 }
 
 describe("NativeRecurringWorkspace", () => {
@@ -97,9 +107,244 @@ describe("NativeRecurringWorkspace", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Desactivar Rent" }));
     await waitFor(() => expect(client.recurrentRuleArchive).toHaveBeenCalledWith({ id: rule.id }));
   });
+
+  it("ignores an old client's late rules and reminder load after switching clients", async () => {
+    const oldRules = deferred<typeof rule[]>();
+    const oldReminders = deferred<typeof reminder[]>();
+    const oldClient = makeRecurringClient();
+    oldClient.recurrentRuleList.mockReturnValue(oldRules.promise);
+    oldClient.recurrentRuleListReminders.mockReturnValue(oldReminders.promise);
+    const newRule = { ...rule, id: "rule-new-client", name: "New client rule" };
+    const newClient = makeRecurringClient();
+    newClient.recurrentRuleList.mockResolvedValue([newRule]);
+    newClient.recurrentRuleListReminders.mockResolvedValue([]);
+    const view = render(<NativeRecurringWorkspace client={oldClient} accounts={accounts} buckets={buckets} />);
+    await waitFor(() => expect(oldClient.recurrentRuleList).toHaveBeenCalled());
+
+    view.rerender(<NativeRecurringWorkspace client={newClient} accounts={accounts} buckets={buckets} />);
+    expect(await screen.findByRole("heading", { name: "New client rule" })).toBeInTheDocument();
+    await act(async () => {
+      oldRules.resolve([{ ...rule, name: "Stale old-client rule" }]);
+      oldReminders.resolve([{ ...reminder, description: "Stale old reminder" }]);
+    });
+
+    expect(screen.getByRole("heading", { name: "New client rule" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Stale old-client rule" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Stale old reminder" })).not.toBeInTheDocument();
+  });
+
+  it("does not publish an old client's fetch error after switching clients", async () => {
+    const oldRules = deferred<typeof rule[]>();
+    const oldClient = makeRecurringClient();
+    oldClient.recurrentRuleList.mockReturnValue(oldRules.promise);
+    const newRule = { ...rule, id: "rule-new-client", name: "New client rule" };
+    const newClient = makeRecurringClient();
+    newClient.recurrentRuleList.mockResolvedValue([newRule]);
+    const view = render(<NativeRecurringWorkspace client={oldClient} accounts={accounts} buckets={buckets} />);
+    await waitFor(() => expect(oldClient.recurrentRuleList).toHaveBeenCalled());
+
+    view.rerender(<NativeRecurringWorkspace client={newClient} accounts={accounts} buckets={buckets} />);
+    expect(await screen.findByRole("heading", { name: "New client rule" })).toBeInTheDocument();
+    await act(async () => oldRules.reject(new Error("Old client failed")));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "New client rule" })).toBeInTheDocument();
+  });
+
+  it("clears client-specific edits when the recurring client changes", async () => {
+    const oldClient = makeRecurringClient();
+    const newClient = makeRecurringClient();
+    newClient.recurrentRuleList.mockResolvedValue([{ ...rule, id: "rule-new-client", name: "New client rule" }]);
+    const view = render(<NativeRecurringWorkspace client={oldClient} accounts={accounts} buckets={buckets} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Editar Rent" }));
+    fireEvent.change(screen.getByLabelText("Descripción"), { target: { value: "Private draft from old client" } });
+    expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeInTheDocument();
+
+    view.rerender(<NativeRecurringWorkspace client={newClient} accounts={accounts} buckets={buckets} />);
+    expect(await screen.findByRole("heading", { name: "New client rule" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Descripción")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Crear regla" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Guardar cambios" })).not.toBeInTheDocument();
+  });
+
+  it("does not let an old client's successful action replace or unblock the new client", async () => {
+    const oldArchive = deferred<{ id: string }>();
+    const newArchive = deferred<{ id: string }>();
+    const oldClient = makeRecurringClient();
+    oldClient.recurrentRuleArchive.mockReturnValue(oldArchive.promise);
+    const newRule = { ...rule, id: "rule-new-client", name: "New client rule" };
+    const newClient = makeRecurringClient();
+    newClient.recurrentRuleList.mockResolvedValue([newRule]);
+    newClient.recurrentRuleListReminders.mockResolvedValue([]);
+    newClient.recurrentRuleArchive.mockReturnValue(newArchive.promise);
+    const onRefresh = vi.fn();
+    const view = render(<NativeRecurringWorkspace client={oldClient} accounts={accounts} buckets={buckets} onRefresh={onRefresh} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Desactivar Rent" }));
+    view.rerender(<NativeRecurringWorkspace client={newClient} accounts={accounts} buckets={buckets} onRefresh={onRefresh} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Desactivar New client rule" }));
+    expect(screen.getByRole("button", { name: "Desactivar New client rule" })).toBeDisabled();
+
+    await act(async () => oldArchive.resolve({ id: rule.id }));
+    expect(screen.getByRole("heading", { name: "New client rule" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Desactivar New client rule" })).toBeDisabled();
+    expect(onRefresh).not.toHaveBeenCalled();
+    await act(async () => newArchive.resolve({ id: newRule.id }));
+  });
+
+  it("does not show an old client's action error after switching clients", async () => {
+    const oldArchive = deferred<{ id: string }>();
+    const oldClient = makeRecurringClient();
+    oldClient.recurrentRuleArchive.mockReturnValue(oldArchive.promise);
+    const newClient = makeRecurringClient();
+    newClient.recurrentRuleList.mockResolvedValue([{ ...rule, id: "rule-new-client", name: "New client rule" }]);
+    const view = render(<NativeRecurringWorkspace client={oldClient} accounts={accounts} buckets={buckets} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Desactivar Rent" }));
+    view.rerender(<NativeRecurringWorkspace client={newClient} accounts={accounts} buckets={buckets} />);
+    expect(await screen.findByRole("heading", { name: "New client rule" })).toBeInTheDocument();
+    await act(async () => oldArchive.reject(new Error("Old client action failed")));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "New client rule" })).toBeInTheDocument();
+  });
 });
 
 describe("NativeRecoveryWorkspace", () => {
+  const recovery = {
+    id: "recovery-1", amount: "2500", currency: "ARS" as const,
+    movement: { sharedWith: "Alex", description: "Dinner" },
+  };
+  const settlementResult = {
+    remaining: "1000", settledAmount: "1500", currency: "ARS", paymentBucketId: null,
+    reservedAmount: "0", unallocatedAmount: "1500", allocationReason: "cash_expense" as const,
+  };
+
+  it("ignores old recovery-list responses after switching clients", async () => {
+    const oldRows = deferred<typeof recovery[]>();
+    const oldClient = { recoveryList: vi.fn().mockReturnValue(oldRows.promise), recoverySettle: vi.fn() };
+    const newClient = { recoveryList: vi.fn().mockResolvedValue([{ ...recovery, id: "recovery-new", movement: { sharedWith: "New client", description: "New" } }]), recoverySettle: vi.fn() };
+    const view = render(<NativeRecoveryWorkspace client={oldClient} userId="user-1" accounts={accounts} />);
+    await waitFor(() => expect(oldClient.recoveryList).toHaveBeenCalled());
+
+    view.rerender(<NativeRecoveryWorkspace client={newClient} userId="user-1" accounts={accounts} />);
+    expect(await screen.findByText("New client")).toBeInTheDocument();
+    await act(async () => oldRows.resolve([recovery]));
+
+    expect(screen.getByText("New client")).toBeInTheDocument();
+    expect(screen.queryByText("Alex")).not.toBeInTheDocument();
+  });
+
+  it("does not publish an old recovery-list error after switching clients", async () => {
+    const oldRows = deferred<typeof recovery[]>();
+    const oldClient = { recoveryList: vi.fn().mockReturnValue(oldRows.promise), recoverySettle: vi.fn() };
+    const newClient = { recoveryList: vi.fn().mockResolvedValue([{ ...recovery, id: "recovery-new" }]), recoverySettle: vi.fn() };
+    const view = render(<NativeRecoveryWorkspace client={oldClient} userId="user-1" accounts={accounts} />);
+    await waitFor(() => expect(oldClient.recoveryList).toHaveBeenCalled());
+    view.rerender(<NativeRecoveryWorkspace client={newClient} userId="user-1" accounts={accounts} />);
+    expect(await screen.findByText("Alex")).toBeInTheDocument();
+    await act(async () => oldRows.reject(new Error("Old recovery client failed")));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("Alex")).toBeInTheDocument();
+  });
+
+  it("does not let a stale recovery settlement replace or refresh the new client", async () => {
+    const oldSettle = deferred<typeof settlementResult>();
+    const oldClient = { recoveryList: vi.fn().mockResolvedValue([recovery]), recoverySettle: vi.fn().mockReturnValue(oldSettle.promise) };
+    const newRecovery = { ...recovery, id: "recovery-new", movement: { sharedWith: "New client", description: "New" } };
+    const newSettle = deferred<typeof settlementResult>();
+    const newClient = { recoveryList: vi.fn().mockResolvedValue([newRecovery]), recoverySettle: vi.fn().mockReturnValue(newSettle.promise) };
+    const onRefresh = vi.fn();
+    const view = render(<NativeRecoveryWorkspace client={oldClient} userId="user-1" accounts={accounts} onRefresh={onRefresh} />);
+    fireEvent.change(await screen.findByLabelText("Ingresó en"), { target: { value: "account-ars" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+    await waitFor(() => expect(oldClient.recoverySettle).toHaveBeenCalled());
+
+    view.rerender(<NativeRecoveryWorkspace client={newClient} userId="user-1" accounts={accounts} onRefresh={onRefresh} />);
+    expect(await screen.findByText("New client")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Ingresó en"), { target: { value: "account-ars" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+    await waitFor(() => expect(newClient.recoverySettle).toHaveBeenCalled());
+    await act(async () => oldSettle.resolve(settlementResult));
+
+    expect(screen.getByText("New client")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Registrando…" })).toBeDisabled();
+    expect(screen.queryByText(/Cobro registrado/)).not.toBeInTheDocument();
+    expect(onRefresh).not.toHaveBeenCalled();
+    await act(async () => newSettle.resolve(settlementResult));
+  });
+
+  it("does not show an old recovery settlement error after switching clients", async () => {
+    const oldSettle = deferred<typeof settlementResult>();
+    const oldClient = { recoveryList: vi.fn().mockResolvedValue([recovery]), recoverySettle: vi.fn().mockReturnValue(oldSettle.promise) };
+    const newClient = { recoveryList: vi.fn().mockResolvedValue([{ ...recovery, id: "recovery-new" }]), recoverySettle: vi.fn() };
+    const view = render(<NativeRecoveryWorkspace client={oldClient} userId="user-1" accounts={accounts} />);
+    fireEvent.change(await screen.findByLabelText("Ingresó en"), { target: { value: "account-ars" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+    await waitFor(() => expect(oldClient.recoverySettle).toHaveBeenCalled());
+
+    view.rerender(<NativeRecoveryWorkspace client={newClient} userId="user-1" accounts={accounts} />);
+    expect(await screen.findByText("Alex")).toBeInTheDocument();
+    await act(async () => oldSettle.reject(new Error("Old settlement failed")));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText("Alex")).toBeInTheDocument();
+  });
+
+  it.each(["getItem", "setItem"] as const)("settles and retries with the same UUID when sessionStorage.%s throws", async (method) => {
+    const client = {
+      recoveryList: vi.fn().mockResolvedValue([recovery]),
+      recoverySettle: vi.fn().mockRejectedValueOnce(new Error("Temporary network failure")).mockResolvedValueOnce(settlementResult),
+    };
+    const mutationId = "00000000-0000-4000-8000-000000000004";
+    const storage = {
+      getItem: method === "getItem" ? vi.fn(() => { throw new Error("Storage unavailable"); }) : vi.fn(() => null),
+      setItem: method === "setItem" ? vi.fn(() => { throw new Error("Storage unavailable"); }) : vi.fn(),
+      removeItem: vi.fn(),
+    };
+    vi.stubGlobal("sessionStorage", storage);
+    vi.stubGlobal("crypto", { randomUUID: vi.fn().mockReturnValue(mutationId) });
+    render(<NativeRecoveryWorkspace client={client} userId="user-1" accounts={accounts} />);
+
+    fireEvent.change(await screen.findByLabelText("Ingresó en"), { target: { value: "account-ars" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+    await screen.findByRole("alert");
+    expect(client.recoverySettle).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+    await waitFor(() => expect(client.recoverySettle).toHaveBeenCalledTimes(2));
+
+    expect(client.recoverySettle.mock.calls.map(([input]) => input.clientMutationId)).toEqual([mutationId, mutationId]);
+  });
+
+  it("keeps a successful settlement successful when storage cleanup fails and does not reuse its UUID", async () => {
+    const client = {
+      recoveryList: vi.fn().mockResolvedValue([recovery]),
+      recoverySettle: vi.fn().mockResolvedValue(settlementResult),
+    };
+    const ids = ["00000000-0000-4000-8000-000000000005", "00000000-0000-4000-8000-000000000006"];
+    const storage = { getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn(() => { throw new Error("Storage unavailable"); }) };
+    vi.stubGlobal("sessionStorage", storage);
+    vi.stubGlobal("crypto", { randomUUID: vi.fn(() => ids.shift()!) });
+    render(<NativeRecoveryWorkspace client={client} userId="user-1" accounts={accounts} />);
+
+    fireEvent.change(await screen.findByLabelText("Importe recibido"), { target: { value: "1500" } });
+    fireEvent.change(screen.getByLabelText("Ingresó en"), { target: { value: "account-ars" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+    expect(await screen.findByText(/Cobro registrado/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Importe recibido"), { target: { value: "500" } });
+    fireEvent.change(screen.getByLabelText("Ingresó en"), { target: { value: "account-ars" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+    await waitFor(() => expect(client.recoverySettle).toHaveBeenCalledTimes(2));
+    expect(client.recoverySettle.mock.calls.map(([input]) => input.clientMutationId)).toEqual([
+      "00000000-0000-4000-8000-000000000005",
+      "00000000-0000-4000-8000-000000000006",
+    ]);
+  });
+
   it("settles a partial recovery into a matching real account with stable idempotency key", async () => {
     const recovery = {
       id: "recovery-1", amount: "2500", currency: "ARS" as const,

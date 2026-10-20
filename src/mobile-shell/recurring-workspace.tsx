@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { formatCurrency } from "@/lib/format";
 import { money } from "@/lib/money";
@@ -90,6 +90,11 @@ export function NativeRecurringWorkspace({
   buckets: BucketOption[];
   onRefresh?: () => void;
 }) {
+  const identity = useRef({ client, generation: 0 });
+  if (identity.current.client !== client) {
+    identity.current = { client, generation: identity.current.generation + 1 };
+  }
+  const generation = identity.current.generation;
   const [rules, setRules] = useState<Rule[]>([]);
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -108,6 +113,7 @@ export function NativeRecurringWorkspace({
   const [actualAmount, setActualAmount] = useState("");
 
   const reload = useCallback(async () => {
+    const isCurrent = () => identity.current.generation === generation;
     setLoading(true);
     setError(null);
     try {
@@ -115,31 +121,44 @@ export function NativeRecurringWorkspace({
         client.recurrentRuleList({}),
         client.recurrentRuleListReminders({ status: "pending" }),
       ]);
-      setRules(nextRules);
-      setReminders(nextReminders);
+      if (isCurrent()) {
+        setRules(nextRules);
+        setReminders(nextReminders);
+      }
     } catch (cause) {
-      setError(errorMessage(cause, "No se pudieron cargar las reglas recurrentes."));
+      if (isCurrent()) setError(errorMessage(cause, "No se pudieron cargar las reglas recurrentes."));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [client]);
+  }, [client, generation]);
 
   useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    setRules([]); setReminders([]); setLoading(true); setError(null); setBusy(false);
+    setName(""); setAmountExpected(""); setCurrency("ARS"); setAccountId(""); setBucketId("");
+    setFrequency("monthly"); setDayOfMonth("1"); setDayOfWeek("1"); setEditingId(null);
+    setConfirmingReminder(null); setActualAmount("");
+  }, [generation]);
 
   const reset = () => {
     setName(""); setAmountExpected(""); setCurrency("ARS"); setAccountId(""); setBucketId("");
     setFrequency("monthly"); setDayOfMonth("1"); setDayOfWeek("1"); setEditingId(null);
   };
   const run = async (operation: () => Promise<unknown>, success?: () => void) => {
+    const actionGeneration = generation;
+    const actionIsCurrent = () => identity.current.generation === actionGeneration;
     setBusy(true); setError(null);
     try {
       await operation();
+      if (!actionIsCurrent()) return;
       success?.();
       await reload();
-      onRefresh?.();
+      if (actionIsCurrent()) onRefresh?.();
     } catch (cause) {
-      setError(errorMessage(cause, "No se pudo completar la operación."));
-    } finally { setBusy(false); }
+      if (actionIsCurrent()) setError(errorMessage(cause, "No se pudo completar la operación."));
+    } finally {
+      if (actionIsCurrent()) setBusy(false);
+    }
   };
 
   const matchingAccounts = accounts.filter((account) => account.currency === currency);
@@ -193,6 +212,21 @@ function recoveryRequestKey(userId: string, recoveryId: string, amount: string, 
   return `buckets-recovery-request:${JSON.stringify([userId, recoveryId, money(amount).toString(), accountId])}`;
 }
 
+function readRecoveryRequestId(key: string) {
+  try { return globalThis.sessionStorage?.getItem(key) ?? null; } catch { return null; }
+}
+
+function writeRecoveryRequestId(key: string, clientMutationId: string) {
+  try { globalThis.sessionStorage?.setItem(key, clientMutationId); } catch { /* In-memory retry identity remains authoritative. */ }
+}
+
+function removeRecoveryRequestId(key: string) {
+  try {
+    globalThis.sessionStorage?.removeItem(key);
+    return true;
+  } catch { return false; }
+}
+
 export function NativeRecoveryWorkspace({
   client,
   userId,
@@ -204,6 +238,11 @@ export function NativeRecoveryWorkspace({
   accounts: AccountOption[];
   onRefresh?: () => void;
 }) {
+  const identity = useRef({ client, userId, generation: 0 });
+  if (identity.current.client !== client || identity.current.userId !== userId) {
+    identity.current = { client, userId, generation: identity.current.generation + 1 };
+  }
+  const generation = identity.current.generation;
   const [recoveries, setRecoveries] = useState<Recovery[]>([]);
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [accountIds, setAccountIds] = useState<Record<string, string>>({});
@@ -212,34 +251,48 @@ export function NativeRecoveryWorkspace({
   const [error, setError] = useState<string | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [resultMessage, setResultMessage] = useState<string | null>(null);
-  const requestIds = React.useRef(new Map<string, string>());
+  const requestIds = useRef(new Map<string, { clientMutationId: string; settled: boolean }>());
 
   const reload = useCallback(async () => {
+    const isCurrent = () => identity.current.generation === generation;
     setLoading(true); setError(null); setLoadFailed(false);
     try {
       const rows = await client.recoveryList({ status: "open" });
-      setRecoveries(rows);
+      if (isCurrent()) setRecoveries(rows);
     } catch (cause) {
-      setLoadFailed(true);
-      setError(errorMessage(cause, "No se pudieron cargar los recuperos."));
-    } finally { setLoading(false); }
-  }, [client]);
+      if (isCurrent()) {
+        setLoadFailed(true);
+        setError(errorMessage(cause, "No se pudieron cargar los recuperos."));
+      }
+    } finally { if (isCurrent()) setLoading(false); }
+  }, [client, generation]);
   useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    setRecoveries([]); setAmounts({}); setAccountIds({}); setLoading(true); setBusy(false);
+    setError(null); setLoadFailed(false); setResultMessage(null);
+  }, [generation]);
 
   const settle = async (recovery: Recovery) => {
+    const actionGeneration = generation;
+    const actionIsCurrent = () => identity.current.generation === actionGeneration;
     const amount = (amounts[recovery.id] ?? recovery.amount.toString()).trim();
     const accountToId = accountIds[recovery.id] ?? "";
     if (!accountToId || !amount) return;
     setBusy(true); setError(null); setResultMessage(null);
-    let key: string;
+    let key: string | null = null;
     try {
       key = recoveryRequestKey(userId, recovery.id, amount, accountToId);
-      const clientMutationId = requestIds.current.get(key) ?? sessionStorage.getItem(key) ?? crypto.randomUUID();
-      requestIds.current.set(key, clientMutationId);
-      sessionStorage.setItem(key, clientMutationId);
+      const previous = requestIds.current.get(key);
+      const storedId = previous?.settled ? null : readRecoveryRequestId(key);
+      const clientMutationId = previous && !previous.settled
+        ? previous.clientMutationId
+        : storedId ?? crypto.randomUUID();
+      requestIds.current.set(key, { clientMutationId, settled: false });
+      writeRecoveryRequestId(key, clientMutationId);
       const result = await client.recoverySettle({ recoveryId: recovery.id, amount, accountToId, clientMutationId });
-      requestIds.current.delete(key);
-      sessionStorage.removeItem(key);
+      if (!actionIsCurrent()) return;
+      requestIds.current.set(key, { clientMutationId, settled: true });
+      if (removeRecoveryRequestId(key)) requestIds.current.delete(key);
       setAmounts((current) => ({ ...current, [recovery.id]: "" }));
       setAccountIds((current) => ({ ...current, [recovery.id]: "" }));
       const allocation = result.allocationReason === "missing_fx"
@@ -251,10 +304,10 @@ export function NativeRecoveryWorkspace({
         ? `Recupero liquidado. ${allocation}`
         : `Cobro registrado: ${formatCurrency(result.settledAmount, result.currency)}; restan ${formatCurrency(result.remaining, result.currency)}. ${allocation}`);
       await reload();
-      onRefresh?.();
+      if (actionIsCurrent()) onRefresh?.();
     } catch (cause) {
-      setError(errorMessage(cause, "No se pudo registrar el cobro."));
-    } finally { setBusy(false); }
+      if (actionIsCurrent()) setError(errorMessage(cause, "No se pudo registrar el cobro."));
+    } finally { if (actionIsCurrent()) setBusy(false); }
   };
 
   return <section className="space-y-4" aria-label="Recuperos pendientes"><header><h1 className="text-2xl font-semibold">Recuperos</h1><p className="text-sm text-muted-foreground">Registrá los importes realmente recibidos por gastos compartidos.</p></header>
