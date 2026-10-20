@@ -110,11 +110,10 @@ export function MobileShell({
     data: MobileOverviewData;
   } | null>(null);
   const [movementOptions, setMovementOptions] = useState<MovementOptions | null>(null);
-  const [workspaceOptions, setWorkspaceOptions] = useState<Awaited<ReturnType<typeof featureClient.featureOptions>> | null>(null);
-  const [workspaceOptionsError, setWorkspaceOptionsError] = useState(false);
   const [optionsStatus, setOptionsStatus] = useState<"loading" | "error" | "ready">("loading");
   const [optionsAttempt, setOptionsAttempt] = useState(0);
-  const [pendingMovements, setPendingMovements] = useState<OutboxEntry[]>([]);
+  const [pendingSnapshot, setPendingSnapshot] = useState<{ ownerUserId: string; entries: OutboxEntry[] } | null>(null);
+  const [pendingRefreshErrorOwner, setPendingRefreshErrorOwner] = useState<string | null>(null);
   const [syncFailed, setSyncFailed] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -141,6 +140,39 @@ export function MobileShell({
   );
   const outbox = useMemo(() => new IndexedDbOutboxRepository(), []);
   const ownerUserId = localSession?.user.id;
+  const pendingOwnerRef = useRef(ownerUserId);
+  pendingOwnerRef.current = ownerUserId;
+  const pendingMovements = pendingSnapshot && pendingSnapshot.ownerUserId === ownerUserId
+    ? pendingSnapshot.entries
+    : [];
+  const [workspaceOptionsState, setWorkspaceOptionsState] = useState<{
+    client: typeof featureClient;
+    ownerUserId: string;
+    options: Awaited<ReturnType<typeof featureClient.featureOptions>> | null;
+    status: "loading" | "error" | "ready";
+  } | null>(null);
+  const workspaceOptionsStateRef = useRef(workspaceOptionsState);
+  workspaceOptionsStateRef.current = workspaceOptionsState;
+  const workspaceIdentity = useRef({
+    client: featureClient,
+    ownerUserId,
+    generation: 0,
+    request: 0,
+  });
+  if (workspaceIdentity.current.client !== featureClient || workspaceIdentity.current.ownerUserId !== ownerUserId) {
+    workspaceIdentity.current = {
+      client: featureClient,
+      ownerUserId,
+      generation: workspaceIdentity.current.generation + 1,
+      request: 0,
+    };
+  }
+  const currentWorkspaceOptions = workspaceOptionsState?.client === featureClient &&
+    workspaceOptionsState.ownerUserId === ownerUserId
+    ? workspaceOptionsState
+    : null;
+  const workspaceOptions = currentWorkspaceOptions?.options ?? null;
+  const workspaceOptionsError = currentWorkspaceOptions?.status === "error";
   const overviewForUser = overviewSnapshot && overviewSnapshot.userId === ownerUserId
     ? overviewSnapshot.data
     : undefined;
@@ -165,11 +197,20 @@ export function MobileShell({
 
   const refreshWorkspaceOptions = useCallback(async () => {
     if (!ownerUserId) return;
-    setWorkspaceOptionsError(false);
+    const identity = workspaceIdentity.current;
+    const request = ++identity.request;
+    const isCurrent = () => workspaceIdentity.current === identity && identity.request === request;
+    const previousState = workspaceOptionsStateRef.current;
+    const existingOptions = previousState?.client === featureClient &&
+      previousState.ownerUserId === ownerUserId
+      ? previousState.options
+      : null;
+    setWorkspaceOptionsState({ client: featureClient, ownerUserId, options: existingOptions, status: "loading" });
     try {
-      setWorkspaceOptions(await featureClient.featureOptions({}));
+      const options = await featureClient.featureOptions({});
+      if (isCurrent()) setWorkspaceOptionsState({ client: featureClient, ownerUserId, options, status: "ready" });
     } catch {
-      setWorkspaceOptionsError(true);
+      if (isCurrent()) setWorkspaceOptionsState({ client: featureClient, ownerUserId, options: existingOptions, status: "error" });
     }
   }, [featureClient, ownerUserId]);
   useEffect(() => {
@@ -179,13 +220,21 @@ export function MobileShell({
 
   useEffect(() => {
     if (!ownerUserId) {
-      setPendingMovements([]);
+      setPendingSnapshot(null);
+      setPendingRefreshErrorOwner(null);
       return;
     }
     let active = true;
     const refresh = async () => {
-      const entries = await outbox.pending(ownerUserId);
-      if (active) setPendingMovements(entries);
+      try {
+        const entries = await outbox.pending(ownerUserId);
+        if (active) {
+          setPendingSnapshot({ ownerUserId, entries });
+          setPendingRefreshErrorOwner(null);
+        }
+      } catch {
+        if (active) setPendingRefreshErrorOwner(ownerUserId);
+      }
     };
     const sync = async () => {
       if (typeof navigator !== "undefined" && !navigator.onLine) return;
@@ -203,7 +252,7 @@ export function MobileShell({
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") void sync();
     };
-    void refresh().catch(() => { if (active) setSyncFailed(true); });
+    void refresh();
     void sync();
     window.addEventListener("online", onOnline);
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -227,7 +276,14 @@ export function MobileShell({
       ...transport,
       create: async (...args: Parameters<typeof transport.create>) => {
         const result = await transport.create(...args);
-        void outbox.pending(ownerUserId).then(setPendingMovements);
+        void outbox.pending(ownerUserId).then((entries) => {
+          if (pendingOwnerRef.current === ownerUserId) {
+            setPendingSnapshot({ ownerUserId, entries });
+            setPendingRefreshErrorOwner(null);
+          }
+        }).catch(() => {
+          if (pendingOwnerRef.current === ownerUserId) setPendingRefreshErrorOwner(ownerUserId);
+        });
         return result;
       },
     };
@@ -415,7 +471,7 @@ export function MobileShell({
         }}
       >
         {currentRoute === "reports" && <ReportsPage client={featureClient} />}
-        {currentRoute === "contacts" && (
+        {(currentRoute === "contacts" || currentRoute === "currentAccount") && (
           <ContactsWorkspace client={featureClient} />
         )}
         {currentRoute === "rules" && <RulesPage client={featureClient} />}
@@ -478,6 +534,7 @@ export function MobileShell({
                 : "Sin movimientos pendientes de sincronización."}
             </p>
             {syncFailed && <p role="alert">No se pudieron sincronizar todos los movimientos pendientes. Se reintentará al recuperar la conexión.</p>}
+            {pendingRefreshErrorOwner === ownerUserId && <p role="alert">No se pudo actualizar el estado de sincronización.</p>}
             {pendingMovements.map((entry) => (
               <p key={entry.clientMutationId} data-testid="pending-movement">
                 {entry.status === "failed" ? "Error; se reintentará" : "Pendiente"}

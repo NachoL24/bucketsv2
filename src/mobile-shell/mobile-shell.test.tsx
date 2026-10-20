@@ -3,10 +3,11 @@
  */
 import React from "react";
 import "fake-indexeddb/auto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { SecureSession, type MobileSecureSession } from "@/lib/mobile/secure-session";
+import { IndexedDbOutboxRepository } from "@/lib/offline/outbox";
 import { logoutSession, readSession, refreshSession } from "./session-lifecycle";
 import { MobileShell } from "./shell";
 
@@ -63,6 +64,11 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(readSession).mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   describe("Requirement (1) & (2): Boot session lifecycle refresh guard", () => {
@@ -296,6 +302,136 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
       expect(fetchSpy).toHaveBeenCalledWith("https://localhost:3000/api/features", expect.objectContaining({ body: expect.stringContaining('"page":0') }));
       fetchSpy.mockRestore();
       vi.unstubAllEnvs();
+    });
+
+    it.each([
+      { route: "contacts" as const, path: "/contactos" },
+      { route: "currentAccount" as const, path: "/cuenta-corriente" },
+    ])("renders the real current-account workspace for $path", async ({ route }) => {
+      vi.mocked(readSession).mockResolvedValue(mockSession);
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+        const request = JSON.parse(String(init?.body)) as { operation: string };
+        const data = request.operation === "contactsWorkspace"
+          ? { contacts: [], detail: null, legacy: [] }
+          : request.operation === "featureOptions"
+            ? { accounts: [], buckets: [], contacts: [], fxRateUsdArs: null }
+            : [];
+        return { ok: true, status: 200, json: async () => ({ data }) } as Response;
+      });
+      vi.stubEnv("VITE_MOBILE_API_BASE_URL", "https://localhost:3000");
+
+      render(<MobileShell initialRoute={route === "currentAccount" ? "summary" : route} />);
+      if (route === "currentAccount") {
+        await screen.findByTestId("route-summary");
+        fireEvent.click(screen.getByRole("button", { name: "Más" }));
+        fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Cuenta corriente" }));
+      }
+
+      expect(await screen.findByRole("heading", { name: "Cuenta corriente compartida" })).toBeInTheDocument();
+      await waitFor(() => {
+        expect(fetchSpy).toHaveBeenCalledWith("https://localhost:3000/api/features", expect.objectContaining({ body: expect.stringContaining('"operation":"contactsWorkspace"') }));
+      });
+      fetchSpy.mockRestore();
+      vi.unstubAllEnvs();
+    });
+
+    it("does not publish delayed workspace options from a previous authenticated owner", async () => {
+      const firstSession = mockSession;
+      const secondSession: MobileSecureSession = {
+        ...mockSession,
+        accessToken: "second-user-access-token",
+        refreshToken: "second-user-refresh-token",
+        user: { id: "user-456", email: "second@buckets.test", name: "Second User" },
+      };
+      let storedSession: MobileSecureSession | null = firstSession;
+      vi.mocked(readSession).mockImplementation(async () => storedSession);
+      vi.mocked(refreshSession).mockImplementation(async () => storedSession);
+      vi.mocked(logoutSession).mockImplementation(async () => { storedSession = null; });
+      const deferredOptions = new Map<string, { resolve: (response: Response) => void }>();
+      const featureOptionsCalls: string[] = [];
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        if (String(input).endsWith("/api/mobile/auth/login")) {
+          storedSession = secondSession;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ accessToken: secondSession.accessToken, refreshToken: secondSession.refreshToken, user: secondSession.user }),
+          } as Response;
+        }
+        const token = new Headers(init?.headers).get("Authorization") ?? "";
+        const request = JSON.parse(String(init?.body)) as { operation: string };
+        if (request.operation === "featureOptions") {
+          const owner = token.includes(secondSession.accessToken) ? "second" : "first";
+          featureOptionsCalls.push(owner);
+          return new Promise<Response>((resolve) => deferredOptions.set(owner, { resolve }));
+        }
+        const data = request.operation === "recurrentRuleList" || request.operation === "recurrentRuleListReminders"
+          ? []
+          : { accounts: [], buckets: [], contacts: [], fxRateUsdArs: null };
+        return { ok: true, status: 200, json: async () => ({ data }) } as Response;
+      });
+      vi.stubEnv("VITE_MOBILE_API_BASE_URL", "https://localhost:3000");
+
+      render(<MobileShell initialRoute="summary" />);
+      await screen.findByTestId("route-summary");
+      fireEvent.click(screen.getByRole("button", { name: "Más" }));
+      fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Recurrentes" }));
+      await waitFor(() => expect(featureOptionsCalls).toContain("first"));
+
+      fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+      await screen.findByTestId("mobile-login-screen");
+      fireEvent.change(screen.getByLabelText("Email"), { target: { value: secondSession.user.email } });
+      fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "secret123" } });
+      fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }));
+      await screen.findByTestId("route-summary");
+      fireEvent.click(screen.getByRole("button", { name: "Más" }));
+      fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Recurrentes" }));
+      await waitFor(() => expect(featureOptionsCalls).toContain("second"));
+
+      await act(async () => {
+        deferredOptions.get("second")!.resolve({
+          ok: true, status: 200,
+          json: async () => ({ data: { accounts: [{ id: "account-b", name: "Account B", currency: "ARS", type: "bank" }], buckets: [], contacts: [], fxRateUsdArs: null } }),
+        } as Response);
+      });
+      expect(await screen.findByRole("option", { name: "Account B" })).toBeInTheDocument();
+
+      await act(async () => {
+        deferredOptions.get("first")!.resolve({
+          ok: true, status: 200,
+          json: async () => ({ data: { accounts: [{ id: "account-a", name: "Account A", currency: "ARS", type: "bank" }], buckets: [], contacts: [], fxRateUsdArs: null } }),
+        } as Response);
+      });
+
+      expect(screen.getByRole("option", { name: "Account B" })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: "Account A" })).not.toBeInTheDocument();
+      fetchSpy.mockRestore();
+      vi.unstubAllEnvs();
+    });
+
+    it("reports an outbox refresh failure without marking a successful sync as failed", async () => {
+      vi.mocked(readSession).mockResolvedValue(mockSession);
+      vi.stubEnv("VITE_MOBILE_API_BASE_URL", "https://localhost:3000");
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+        const request = JSON.parse(String(init?.body)) as { operation: string };
+        const data = request.operation === "featureOptions"
+          ? { accounts: [], buckets: [], contacts: [], fxRateUsdArs: null }
+          : { rows: [], count: 0, page: 0, accounts: [], buckets: [], totals: [] };
+        return { ok: true, status: 200, json: async () => ({ data }) } as Response;
+      });
+      let reads = 0;
+      const pendingSpy = vi.spyOn(IndexedDbOutboxRepository.prototype, "pending").mockImplementation(async () => {
+        reads += 1;
+        if (reads === 3) throw new Error("IndexedDB read unavailable");
+        return [];
+      });
+
+      render(<MobileShell initialRoute="register" />);
+
+      expect(await screen.findByTestId("route-register")).toBeInTheDocument();
+      expect(await screen.findByText("No se pudo actualizar el estado de sincronización.")).toBeInTheDocument();
+      expect(screen.queryByText(/No se pudieron sincronizar todos los movimientos/)).not.toBeInTheDocument();
+      pendingSpy.mockRestore();
     });
 
     it("exposes real recurring and recovery workspaces while omitting unsupported OAuth destinations", async () => {
