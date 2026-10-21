@@ -1,5 +1,7 @@
 "use client";
 
+import { AccountCard } from "@/components/account-card";
+import { QueryState } from "@/features/shared/query-state";
 import Link from "next/link";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -9,7 +11,6 @@ import { formatCurrency, ACCOUNT_TYPE_LABELS } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -219,83 +220,27 @@ export default function CuentasPage() {
         </Dialog>
       </div>
 
+      <QueryState error={overview.error?.message} onRetry={() => { void overview.refetch(); }} />
       {overview.isLoading && (
         <p className="text-sm text-muted-foreground">Cargando...</p>
       )}
 
-      {!overview.isLoading && accounts.length === 0 && (
+      {!overview.isLoading && !overview.error && accounts.length === 0 && (
         <p className="text-sm text-muted-foreground">
           Todavía no tenés cuentas. Creá la primera.
         </p>
       )}
 
       <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {accounts.map((a) => {
-          const isCard = a.type === "credit_card";
-          return (
-            <Card key={a.id} className="glass-panel rounded-2xl">
-              <CardContent className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(5.5rem,auto)] items-start gap-x-3 gap-y-3 p-4">
-                <Link href={`/accounts/${a.id}`} className="flex min-h-11 min-w-0 flex-col justify-center hover:underline">
-                  <p className="break-words text-base font-semibold leading-tight tracking-tight sm:text-lg">{a.name}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {ACCOUNT_TYPE_LABELS[a.type]} · {a.currency}
-                  </p>
-                </Link>
-                <div className="min-w-0 self-center text-right">
-                    <p className="break-all text-lg font-bold leading-tight tracking-tight tabular-nums sm:text-xl">
-                      {formatCurrency(a.balance, a.currency)}
-                    </p>
-                    {isCard && (
-                      <p className="text-xs text-muted-foreground">deuda</p>
-                    )}
-                </div>
-                  <div className="col-span-2 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
-                  {!isCard && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="min-h-11 w-full sm:w-auto"
-                      onClick={() => {
-                        setAdjustFor({ id: a.id, name: a.name });
-                        setTarget("");
-                      }}
-                    >
-                      Ajustar saldo
-                    </Button>
-                  )}
-                  {!isCard && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="min-h-11 w-full sm:w-auto"
-                      onClick={() => {
-                        setReconcileFor({ id: a.id, name: a.name });
-                        setObservedBalance("");
-                        setReconcileNotes("");
-                      }}
-                    >
-                      Reconciliar
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="min-h-11 w-full sm:w-auto"
-                    onClick={() => {
-                      setEditId(a.id);
-                      setEditName(a.name);
-                    }}
-                  >
-                    Editar
-                  </Button>
-                  <Button variant="ghost" size="sm" className="min-h-11 w-full text-muted-foreground sm:w-auto" disabled={archive.isPending} onClick={() => archive.mutate({ id: a.id })}>
-                    Archivar
-                  </Button>
-                  </div>
-              </CardContent>
-            </Card>
-          );
-        })}
+        {accounts.map(account => <AccountCard key={account.id} account={account} archivePending={archive.isPending}
+          renderOpen={children => <Link href={`/accounts/${account.id}`} className="account-card-open">{children}</Link>}
+          onAction={action => {
+            if (action === "adjust") { setAdjustFor({id: account.id, name: account.name}); setTarget(""); }
+            if (action === "reconcile") { setReconcileFor({id: account.id, name: account.name}); setObservedBalance(""); setReconcileNotes(""); }
+            if (action === "rename") { setEditId(account.id); setEditName(account.name); }
+            if (action === "archive") archive.mutate({id: account.id});
+          }}
+        />)}
       </div>
 
       <Dialog
@@ -435,7 +380,7 @@ export default function CuentasPage() {
                   {reconciliationQuery.data.latestBankSnapshot && (
                     <div className="mt-1 flex justify-between text-xs text-muted-foreground">
                       <span>Última reconciliación</span>
-                      <span className={reconciliationQuery.data.latestBankSnapshot.status === "resolved" ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}>
+                      <span className={reconciliationQuery.data.latestBankSnapshot.status === "resolved" ? "text-positive text-positive" : "text-warning text-warning"}>
                         {reconciliationQuery.data.latestBankSnapshot.status === "resolved"
                           ? "✓ Cuadra"
                           : `Diferencia: ${formatCurrency(reconciliationQuery.data.latestBankSnapshot.difference, reconciliationQuery.data.currency)}`}
@@ -471,11 +416,11 @@ export default function CuentasPage() {
                               reconciliationQuery.data.currency,
                             );
                             return diff === 0 ? (
-                              <span className="text-emerald-600 dark:text-emerald-400">
+                              <span className="text-positive text-positive">
                                 ✓ Cuadra
                               </span>
                             ) : (
-                              <span className="text-amber-600 dark:text-amber-400">
+                              <span className="text-warning text-warning">
                                 {diff > 0 ? "+" : "−"}
                                 {label}
                               </span>

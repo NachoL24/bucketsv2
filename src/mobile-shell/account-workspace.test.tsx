@@ -373,3 +373,30 @@ describe("NativeAccountCreate", () => {
     expect(client.accountCreate).not.toHaveBeenCalled();
   });
 });
+
+it.each([['rename','Nombre','Everyday'],['adjust','Saldo real','1250.50']] as const)("opens %s from a compact account card with the loaded account values", async (initialAction,label,value) => {
+  const client=makeClient();
+  render(<NativeAccountDetail client={client} id={detail.id} initialAction={initialAction} />);
+  expect(await screen.findByLabelText(label)).toHaveValue(value);
+});
+
+it("opens reconciliation selected from the account card through the existing client", async () => {
+  const client=makeClient();
+  render(<NativeAccountDetail client={client} id={detail.id} initialAction="reconcile" />);
+  await screen.findByLabelText("Saldo del banco");
+  await waitFor(()=>expect(client.accountGetReconciliation).toHaveBeenCalledWith({id:detail.id}));
+});
+
+it("never archives a stale account when the selected card changes before its read completes", async () => {
+  const first=deferred<typeof detail>();const second=deferred<typeof detail>();
+  const client=makeClient();client.accountDetail.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  const confirmation=vi.spyOn(window,"confirm").mockReturnValue(true);
+  const view=render(<NativeAccountDetail client={client} id={detail.id} initialAction="archive" />);
+  view.rerender(<NativeAccountDetail client={client} id={otherDetail.id} initialAction="archive" />);
+  await act(async()=>{first.resolve(detail);await first.promise;});
+  expect(client.accountArchive).not.toHaveBeenCalled();
+  await act(async()=>{second.resolve(otherDetail);await second.promise;});
+  await waitFor(()=>expect(client.accountArchive).toHaveBeenCalledTimes(1));
+  expect(client.accountArchive).toHaveBeenCalledWith({id:otherDetail.id});
+  confirmation.mockRestore();
+});

@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
+import { type AccountAction } from "@/components/account-card";
 import { ACCOUNT_TYPE_LABELS, formatCurrency, MOVEMENT_TYPE_LABELS } from "@/lib/format";
 import { money } from "@/lib/money";
 
@@ -138,12 +139,14 @@ export function NativeAccountDetail({
   onBack,
   onRefresh,
   onArchive,
+  initialAction,
 }: {
   client: NativeAccountClient;
   id: string;
   onBack?: () => void;
   onRefresh?: () => void;
   onArchive?: () => void;
+  initialAction?: AccountAction;
 }) {
   const [detail, setDetail] = useState<NativeAccountDetailDto | null>(null);
   const [loadError, setLoadError] = useState<{ accountId: string; message: string } | null>(null);
@@ -165,8 +168,13 @@ export function NativeAccountDetail({
   const accountIdentityVersion = useRef(0);
   const detailRequestVersion = useRef(0);
   const reconciliationRequest = useRef(0);
+  const actionForm = useRef<HTMLFormElement>(null);
+  const initialActionHandled = useRef(false);
+  const detailClient = useRef<NativeAccountClient | null>(null);
 
   useEffect(() => {
+    initialActionHandled.current = false;
+    detailClient.current = null;
     accountIdentityVersion.current += 1;
     detailRequestVersion.current += 1;
     reconciliationRequest.current += 1;
@@ -190,7 +198,7 @@ export function NativeAccountDetail({
     let active = true;
     setLoadError(null);
     void client.accountDetail({ id }).then((result) => {
-      if (active && currentAccountId.current === id && currentClient.current === client && accountIdentityVersion.current === currentIdentityVersion && detailRequestVersion.current === requestVersion) setDetail(result);
+      if (active && currentAccountId.current === id && currentClient.current === client && accountIdentityVersion.current === currentIdentityVersion && detailRequestVersion.current === requestVersion) { detailClient.current = client; setDetail(result); }
     }).catch((error: unknown) => {
       if (active && currentAccountId.current === id && currentClient.current === client && accountIdentityVersion.current === currentIdentityVersion && detailRequestVersion.current === requestVersion) {
         setLoadError({ accountId: id, message: error instanceof Error ? error.message : "No se pudo cargar la cuenta." });
@@ -242,7 +250,7 @@ export function NativeAccountDetail({
     }
   };
 
-  const openReconciliation = async () => {
+  const openReconciliation = useCallback(async () => {
     if (!detail || detail.id !== id || detail.id !== currentAccountId.current || currentClient.current !== client) return;
     const accountId = detail.id;
     const currentIdentityVersion = accountIdentityVersion.current;
@@ -258,9 +266,9 @@ export function NativeAccountDetail({
         setReconciliationError({ accountId, message: error instanceof Error ? error.message : "No se pudo cargar la conciliación." });
       }
     }
-  };
+  }, [client, detail, id]);
 
-  const archive = async () => {
+  const archive = useCallback(async () => {
     if (!detail || detail.id !== id || detail.id !== currentAccountId.current || currentClient.current !== client || !window.confirm(`¿Archivar ${detail.name}?`)) return;
     const accountId = detail.id;
     const requestVersion = accountIdentityVersion.current;
@@ -276,7 +284,20 @@ export function NativeAccountDetail({
     } finally {
       if (currentAccountId.current === accountId && currentClient.current === client && accountIdentityVersion.current === requestVersion) setBusy(false);
     }
-  };
+  }, [client, detail, id, onArchive]);
+
+  useEffect(() => {
+    if (!initialAction || !detail || detail.id !== id || detailClient.current !== client || initialActionHandled.current) return;
+    initialActionHandled.current = true;
+    if (initialAction === "rename") { setName(detail.name); setAction("rename"); }
+    if (initialAction === "adjust" && detail.type !== "credit_card") { setTargetBalance(detail.balance); setAction("adjust"); }
+    if (initialAction === "reconcile" && detail.type !== "credit_card") void openReconciliation();
+    if (initialAction === "archive") void archive();
+  }, [archive, client, detail, id, initialAction, openReconciliation]);
+
+  useEffect(() => {
+    if (action) actionForm.current?.querySelector<HTMLInputElement>("input, select, textarea")?.focus();
+  }, [action]);
 
   if (loadError?.accountId === id) return <section role="alert" className="space-y-3"><p>{loadError.message}</p><button type="button" onClick={() => setRefreshVersion((value) => value + 1)}>Reintentar</button></section>;
   const currentDetail = detail?.id === id ? detail : null;
@@ -317,7 +338,7 @@ export function NativeAccountDetail({
       {actionError?.accountId === id && <p role="alert" className="lg:col-start-1">{actionError.message}</p>}
 
       {action && (
-        <form className="space-y-3 rounded-2xl border bg-card p-4 lg:col-start-1" onSubmit={submitAction}>
+        <form ref={actionForm} className="space-y-3 rounded-2xl border bg-card p-4 lg:col-start-1" onSubmit={submitAction}>
           {action === "rename" && <div className="space-y-1"><label htmlFor="account-name">Nombre</label><input id="account-name" className="min-h-11 w-full rounded-xl border bg-background px-3" value={name} onChange={(event) => setName(event.target.value)} required /></div>}
           {action === "adjust" && <div className="space-y-1"><label htmlFor="account-target-balance">Saldo real</label><input id="account-target-balance" className="min-h-11 w-full rounded-xl border bg-background px-3 text-base" inputMode="decimal" value={targetBalance} onChange={(event) => setTargetBalance(event.target.value)} required /><p className="text-sm text-muted-foreground">Se registra el ajuste necesario para llegar a ese saldo.</p></div>}
           {action === "reconcile" && <>
