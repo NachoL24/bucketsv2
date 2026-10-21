@@ -12,6 +12,13 @@ const mutateAsyncMock = vi.fn();
 const recoveryMutateMock = vi.fn();
 let pendingRecoveries: Array<{ id: string; amount: string; currency: string; movement: { sharedWith: string; description: string } }> = [];
 
+function reviewAndConfirm() {
+  fireEvent.click(screen.getByRole("button", { name: /revisar movimiento/i }));
+  expect(screen.getByRole("region", { name: /revisar movimiento/i })).toBeTruthy();
+  expect(mutateAsyncMock).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /confirmar y registrar/i }));
+}
+
 vi.mock("@/trpc/react", () => ({
   api: {
     useUtils: () => ({
@@ -144,8 +151,8 @@ describe("MovimientosPage form submission (Issue #98)", () => {
       target: { value: "12000" },
     });
 
-    // Submit form
-    fireEvent.click(screen.getByRole("button", { name: /cargar movimiento/i }));
+    // Review the canonical command, then explicitly confirm before transport.
+    reviewAndConfirm();
 
     await waitFor(() => {
       expect(mutateAsyncMock).toHaveBeenCalledTimes(1);
@@ -176,7 +183,7 @@ describe("MovimientosPage form submission (Issue #98)", () => {
       target: { value: "20000000-0000-4000-8000-000000000001" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /cargar movimiento/i }));
+    reviewAndConfirm();
 
     await waitFor(() => {
       expect(mutateAsyncMock).toHaveBeenCalledTimes(1);
@@ -194,12 +201,15 @@ describe("MovimientosPage form submission (Issue #98)", () => {
 
   it("submits a contact-paid expense with a canonical contact ID and no account", async () => {
     render(<MovimientosPage dedicated />);
-    fireEvent.change(screen.getByRole("combobox", { name: /tipo de movimiento/i }), { target: { value: "contact_expense" } });
+    fireEvent.click(screen.getByRole("button", { name: /pagó un contacto/i }));
     fireEvent.change(screen.getByLabelText(/monto/i), { target: { value: "50000" } });
     fireEvent.change(screen.getByLabelText(/contacto que pagó/i), { target: { value: "30000000-0000-4000-8000-000000000001" } });
     fireEvent.change(screen.getByRole("combobox", { name: "Categoría" }), { target: { value: "20000000-0000-4000-8000-000000000001" } });
     fireEvent.change(screen.getByLabelText(/mi parte/i), { target: { value: "30000" } });
-    fireEvent.click(screen.getByRole("button", { name: /cargar movimiento/i }));
+    fireEvent.click(screen.getByRole("button", { name: /revisar movimiento/i }));
+    expect(screen.getByRole("region", { name: /revisar movimiento/i }).textContent).toMatch(/deuda pendiente con el contacto/i);
+    expect(mutateAsyncMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /confirmar y registrar/i }));
 
     await waitFor(() => expect(mutateAsyncMock).toHaveBeenCalledTimes(1));
     expect(mutateAsyncMock).toHaveBeenCalledWith(expect.objectContaining({
@@ -232,7 +242,7 @@ describe("MovimientosPage form submission (Issue #98)", () => {
       target: { value: "8000" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /cargar movimiento/i }));
+    reviewAndConfirm();
 
     await waitFor(() => {
       expect(mutateAsyncMock).toHaveBeenCalledTimes(1);
