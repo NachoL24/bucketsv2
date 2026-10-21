@@ -12,6 +12,7 @@ import { accountBucketDetailsHandlers } from "./account-bucket-details-handlers"
 import { accountHandlers } from "./account-handlers";
 import { bucketHandlers } from "./bucket-handlers";
 import { recurringRecoveryHandlers } from "./recurring-recovery-handlers";
+import { userHandlers } from "./user-handlers";
 export function featureHandlers(db: PrismaClient, userId: string) {
   return {
     ...notificationHandlers(db, userId),
@@ -27,6 +28,7 @@ export function featureHandlers(db: PrismaClient, userId: string) {
     ...accountHandlers(db, userId),
     ...bucketHandlers(db, userId),
     ...recurringRecoveryHandlers(db, userId),
+    ...userHandlers(db, userId),
   };
 }
 export type FeatureHandlers = ReturnType<typeof featureHandlers>;

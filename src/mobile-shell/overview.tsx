@@ -1,7 +1,7 @@
 import { DashboardSettings } from "@/features/dashboard/settings";
 import { DashboardContent } from "@/features/dashboard/content";
 import type { FeatureClient } from "@/features/shared/client";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { getOverview } from "@/server/services/overview";
 import { IndexedDbOverviewSnapshotRepository } from "@/lib/offline/overview-snapshot-repository";
 import {
@@ -42,6 +42,8 @@ export function MobileOverview({
   }>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const currentUserId = useRef(userId);
+  currentUserId.current = userId;
   useEffect(() => {
     const online = () => setAttempt((value) => value + 1);
     window.addEventListener("online", online);
@@ -140,7 +142,20 @@ export function MobileOverview({
       {route === "summary" && (
         <DashboardSettings key={userId} userId={userId} client={client}>
           {(preferences) => (
-            <DashboardContent data={current.data} preferences={preferences} />
+            <DashboardContent
+              data={current.data}
+              preferences={preferences}
+              onEditFxRate={async (rate) => {
+                const ownerId = userId;
+                if (currentUserId.current !== ownerId) {
+                  throw new Error("La sesión cambió. Volvé a intentar.");
+                }
+                await client.userSetFxRate({ rate });
+                if (currentUserId.current === ownerId) {
+                  setAttempt((value) => value + 1);
+                }
+              }}
+            />
           )}
         </DashboardSettings>
       )}
