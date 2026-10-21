@@ -81,23 +81,29 @@ export function AppNavigation({
     visibleMoreItems.some(
       ({ href }) => href !== "/movimientos" && isActive(pathname, href),
     ) || (showNotice && isActive(pathname, "/notificaciones"));
-  const itemClass = (href: string, mobile = false) =>
-    [
+  const itemClass = (href: string, mobile = false, emphasized = false) => {
+    const selected = isActive(pathname, href);
+    const appearance = mobile && emphasized
+      ? `bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 ${selected ? "ring-1 ring-inset ring-primary-foreground/30" : ""}`
+      : selected
+        ? "bg-primary/10 text-primary"
+        : "text-muted-foreground hover:bg-muted hover:text-foreground";
+
+    return [
       "flex min-h-11 items-center rounded-xl font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
       mobile
         ? "min-w-0 flex-1 flex-col justify-center gap-1 px-1 text-[10px]"
         : "w-full justify-start gap-3 px-3 py-2.5 text-sm",
-      isActive(pathname, href)
-        ? "bg-primary/10 text-primary"
-        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+      appearance,
     ].join(" ");
+  };
 
   const link = (href: string, label: string, Icon: typeof House, group: NavigationItem["group"], mobile = false) =>
     renderLink({
       href,
       label,
       group,
-      className: itemClass(href, mobile),
+      className: itemClass(href, mobile, mobile && label === "Registrar"),
       onClick: () => setMoreOpen(false),
       "aria-current": isActive(pathname, href) ? "page" : undefined,
       children: (

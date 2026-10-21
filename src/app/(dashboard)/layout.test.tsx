@@ -9,7 +9,9 @@ const mocks = vi.hoisted(() => ({ auth: vi.fn(), runtimeProps: vi.fn() }));
 vi.mock("@/server/auth", () => ({ auth: mocks.auth }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@/components/dashboard-nav", () => ({ DashboardNav: () => null }));
-vi.mock("@/components/quick-add-menu", () => ({ QuickAddMenu: () => null }));
+vi.mock("@/components/quick-add-menu", () => ({
+  QuickAddMenu: () => <div data-testid="global-quick-add" />,
+}));
 vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }));
 vi.mock("@/components/offline-sync-runtime", () => ({
   OfflineSyncRuntime: (props: { ownerUserId: string | null }) => {
@@ -41,5 +43,12 @@ describe("DashboardLayout offline sync owner", () => {
 
     expect(screen.getByTestId("offline-sync-owner")).toHaveTextContent("none");
     expect(mocks.runtimeProps).toHaveBeenCalledWith({ ownerUserId: null });
+  });
+
+  it("does not mount a floating quick-add action over the mobile Register tab", async () => {
+    mocks.auth.mockResolvedValue({ user: { id: validOwner } });
+    render(await DashboardLayout({ children: <div>Dashboard</div> }));
+
+    expect(screen.queryByTestId("global-quick-add")).not.toBeInTheDocument();
   });
 });

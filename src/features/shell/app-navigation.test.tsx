@@ -60,6 +60,18 @@ describe("AppNavigation shared presentation", () => {
     );
   });
 
+  it("keeps one prominent, touch-sized Register destination in the mobile dock", () => {
+    renderNavigation("/movimientos");
+    const mobileNavigation = within(
+      screen.getByRole("navigation", { name: "Navegación móvil" }),
+    );
+    const registerLinks = mobileNavigation.getAllByRole("link", { name: "Registrar" });
+
+    expect(registerLinks).toHaveLength(1);
+    expect(registerLinks[0]).toHaveClass("min-h-11", "bg-primary", "text-primary-foreground");
+    expect(registerLinks[0]).toHaveAttribute("aria-current", "page");
+  });
+
   it("delegates selected destinations and sign-out to injected callbacks", () => {
     const { navigate, signOut } = renderNavigation();
     fireEvent.click(
