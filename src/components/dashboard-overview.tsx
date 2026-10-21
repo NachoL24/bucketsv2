@@ -9,9 +9,9 @@ import { isCapacitorAndroidClient } from "@/lib/offline/submit";
 import { DashboardSettings } from "@/features/dashboard/settings";
 import { DashboardContent } from "@/features/dashboard/content";
 import { webFeatures } from "@/features/shared/client";
-import { FeatureLink } from "@/features/shared/link";
+import { Settings2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 export function DashboardOverview({
-  greeting,
   userId,
 }: {
   greeting: string;
@@ -22,6 +22,7 @@ export function DashboardOverview({
   const overview = api.overview.get.useQuery(undefined, {
     enabled: cacheBootstrap.queryEnabled,
   });
+  const setFxRate = api.user.setFxRate.useMutation();
   const dashboardOverview = useDashboardOverviewSnapshot(
     overview,
     isAndroid,
@@ -51,17 +52,12 @@ export function DashboardOverview({
       <DashboardSettings key={userId} userId={userId} client={webFeatures} settingsPanelPlacement="caller">
         {(preferences, { openSettings, settingsPanel }) => (
           <>
-            <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <p className="text-sm font-medium text-primary">Resumen financiero</p>
-                <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
-                  {greeting ? `Hola, ${greeting}` : "Tu dinero, claro"}
-                </h1>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  Todo lo importante de tus cuentas y buckets en un solo lugar.
-                </p>
+            <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
+              <div className="min-w-0">
+                <p className="text-xs font-medium uppercase tracking-[0.14em] text-primary">Resumen financiero</p>
+                <h1 className="mt-1 text-xl font-semibold tracking-tight">Resumen</h1>
                 {dashboardOverview.capturedAt && (
-                  <p className="mt-2 text-xs text-muted-foreground">
+                  <p className="mt-1 text-xs text-muted-foreground">
                     {dashboardOverview.source === "snapshot"
                       ? "Sin conexión · snapshot offline"
                       : "Datos actuales del servidor"}{" "}
@@ -69,13 +65,11 @@ export function DashboardOverview({
                   </p>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <FeatureLink href="/movimientos" className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90">
-                  Registrar
-                </FeatureLink>
-                <button type="button" onClick={openSettings} className="inline-flex min-h-11 items-center rounded-xl border border-input bg-background px-4 text-sm font-medium transition hover:bg-muted">
-                  Personalizar
-                </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button type="button" variant="outline" className="min-h-11" onClick={openSettings} aria-label="Personalizar" title="Personalizar resumen">
+                  <Settings2 aria-hidden="true" className="size-4" />
+                  <span className="sr-only">Personalizar</span>
+                </Button>
                 <NotificationsShortcut />
               </div>
             </header>
@@ -85,7 +79,14 @@ export function DashboardOverview({
                 Arrancá creando una cuenta y algunos buckets.
               </div>
             )}
-            <DashboardContent data={dashboardOverview.data!} preferences={preferences} />
+            <DashboardContent
+              data={dashboardOverview.data!}
+              preferences={preferences}
+              onEditFxRate={async (rate) => {
+                await setFxRate.mutateAsync({ rate });
+                await overview.refetch();
+              }}
+            />
           </>
         )}
       </DashboardSettings>

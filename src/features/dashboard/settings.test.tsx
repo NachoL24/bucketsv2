@@ -37,6 +37,7 @@ it("saves accessible ordering/visibility controls and isolates cached preference
     </DashboardSettings>,
   );
   fireEvent.click(screen.getByText("Personalizar resumen"));
+  expect(screen.getByRole("dialog", { name: "Personalizar resumen" })).toBeVisible();
   await waitFor(() =>
     expect(
       screen.getByRole("button", { name: "Guardar resumen" }),
@@ -96,6 +97,7 @@ it("keeps active integrity warnings visible even when every optional module is h
       preferences={{ ...preset("budget"), hidden: [...moduleIds] }}
     />,
   );
+  fireEvent.click(screen.getByText("Integridad financiera"));
   expect(screen.getByText(/Diferencia de reconciliación/)).toBeVisible();
   expect(
     view.container.querySelectorAll("[data-dashboard-module]"),

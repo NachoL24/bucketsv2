@@ -1,6 +1,6 @@
 "use client";
 import { FeatureLink } from "@/features/shared/link";
-import React, { type ReactNode } from "react";
+import React, { useState, type ReactNode } from "react";
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -16,6 +16,17 @@ import {
   MOVEMENT_TYPE_LABELS,
 } from "@/lib/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import type { getOverview } from "@/server/services/overview";
 import type { DashboardModule, DashboardPreferences } from "./preferences";
 function SignedAmount({
@@ -140,14 +151,165 @@ type DashboardData = Omit<Overview, "summary"> & {
     })[];
   };
 };
+
+function amountForCurrency(
+  rows: Array<{ currency: string; amount: string }>,
+  currency: string,
+) {
+  return rows.find((row) => row.currency === currency)?.amount ?? "0";
+}
+
+function WealthBreakdown({ data }: { data: DashboardData }) {
+  const { netWorth } = data;
+  return (
+    <Card className="glass-panel" role="region" aria-label="Desglose patrimonial">
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">Desglose patrimonial</CardTitle>
+        <p className="text-xs text-muted-foreground">
+          Los buckets organizan dinero disponible y no se suman como activos.
+        </p>
+      </CardHeader>
+      <CardContent className="grid gap-3 sm:grid-cols-2">
+        {netWorth.netWorthByCurrency.map(({ currency, amount }) => {
+          const lines = [
+            ["Activos en cuentas", amountForCurrency(netWorth.assetsByCurrency, currency)],
+            ["A recuperar de contactos", amountForCurrency(netWorth.contactCreditByCurrency, currency)],
+            ["Recuperos no migrados", amountForCurrency(netWorth.legacyRecoveryByCurrency, currency)],
+            ["A pagar a contactos", amountForCurrency(netWorth.contactDebtByCurrency, currency)],
+            ["Deuda de tarjetas", amountForCurrency(netWorth.cardDebtByCurrency, currency)],
+          ] as const;
+
+          return (
+            <section key={currency} aria-label={`Desglose ${currency}`} className="rounded-xl border bg-background/40 p-3">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {currency} nominal
+              </h3>
+              <dl className="space-y-2 text-sm">
+                {lines.map(([label, value], index) => (
+                  <div key={label} className="flex items-start justify-between gap-3">
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="shrink-0 tabular-nums">
+                      {index >= 3 ? "−" : "+"}{formatCurrency(value, currency)}
+                    </dd>
+                  </div>
+                ))}
+                <div className="flex items-start justify-between gap-3 border-t pt-2 font-semibold">
+                  <dt>Patrimonio neto</dt>
+                  <dd className="shrink-0 tabular-nums">{formatCurrency(amount, currency)}</dd>
+                </div>
+              </dl>
+            </section>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+}
+
+function WealthHero({
+  data,
+  onEditFxRate,
+  onOpenFxEditor,
+}: {
+  data: DashboardData;
+  onEditFxRate?: (rate: string) => Promise<void>;
+  onOpenFxEditor: () => void;
+}) {
+  const { netWorth } = data;
+  return (
+    <section aria-label="Patrimonio total" role="region">
+      <Card className="glass-panel overflow-hidden border-primary/30 bg-gradient-to-br from-primary/10 via-card to-card">
+        <CardHeader className="pb-3">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
+            Patrimonio inclusivo
+          </p>
+          <CardTitle className="text-lg">Tu patrimonio total</CardTitle>
+          <p className="max-w-2xl text-xs text-muted-foreground">
+            {data.accounts.length === 0
+              ? "Agregá una cuenta para empezar a ver tu patrimonio."
+              : "Activos y saldos a cobrar, menos deudas y saldos a pagar."}
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            {([
+              ["ARS", netWorth.netWorthArs],
+              ["USD", netWorth.netWorthUsd],
+            ] as const).map(([currency, value]) => (
+              <div key={currency} className="rounded-xl border border-border/70 bg-background/45 p-4">
+                <p className="text-xs text-muted-foreground">Equivalente total en {currency}</p>
+                <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">
+                  {value === null ? "—" : formatCurrency(value, currency)}
+                </p>
+                {value === null && (
+                  <p className="mt-1 text-xs text-warning">
+                    Requiere una cotización de referencia válida.
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
+            <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              {netWorth.netWorthByCurrency.map((row) => (
+                <p key={row.currency}>
+                  <span className="text-muted-foreground">Nominal {row.currency} </span>
+                  <span className="font-semibold tabular-nums">{formatCurrency(row.amount, row.currency)}</span>
+                </p>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              {data.fxRateUsdArs ? (
+                <span>Cotización de referencia: {formatCurrency(data.fxRateUsdArs, "ARS")} por USD</span>
+              ) : (
+                <span>Cotización de referencia sin configurar</span>
+              )}
+              {onEditFxRate ? (
+                <Button type="button" variant="outline" className="min-h-11" onClick={onOpenFxEditor}>
+                  Editar cotización
+                </Button>
+              ) : (
+                <FeatureLink href="/buckets" className="inline-flex min-h-11 items-center rounded-lg px-2 font-medium text-primary underline-offset-4 hover:underline">
+                  Configurar cotización en Buckets
+                </FeatureLink>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    </section>
+  );
+}
+
 export function DashboardContent({
   data,
   preferences,
+  onEditFxRate,
 }: {
   data: DashboardData;
   preferences: DashboardPreferences;
+  onEditFxRate?: (rate: string) => Promise<void>;
 }) {
-  const { accounts, buckets, netWorth, summary } = data;
+  const [fxEditorOpen, setFxEditorOpen] = useState(false);
+  const [fxDraft, setFxDraft] = useState(data.fxRateUsdArs ?? "");
+  const [fxError, setFxError] = useState("");
+  const [fxSaving, setFxSaving] = useState(false);
+  const saveFxRate = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const rate = fxDraft.trim();
+    if (!onEditFxRate || !rate) return;
+    setFxSaving(true);
+    setFxError("");
+    try {
+      await onEditFxRate(rate);
+      setFxEditorOpen(false);
+    } catch (error) {
+      setFxError(error instanceof Error ? error.message : "No se pudo guardar la cotización.");
+    } finally {
+      setFxSaving(false);
+    }
+  };
+  const { accounts, buckets, summary } = data;
   const cards = accounts.filter((a) => a.type === "credit_card");
   const overspent = buckets.filter((b) =>
     summary
@@ -206,95 +368,7 @@ export function DashboardContent({
         })}
       </section>
     ),
-    worth: (
-      <section aria-label="Patrimonio neto">
-        <Card className="glass-panel border-primary/20 bg-gradient-to-br from-primary/10 via-card to-card">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">Patrimonio neto</CardTitle>
-            <p className="text-xs text-muted-foreground">
-              Activos menos deuda de tarjetas
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {accounts.length === 0 && (
-              <p className="text-sm text-muted-foreground">
-                Agregá una cuenta para empezar a ver tu patrimonio.
-              </p>
-            )}
-            <div className="grid gap-3 sm:grid-cols-2">
-              {netWorth.netWorthByCurrency.map((row) => (
-                <div key={row.currency} className="rounded-xl border p-3">
-                  <p className="text-xs text-muted-foreground">
-                    Patrimonio nominal · {row.currency}
-                  </p>
-                  <p className="font-semibold tabular-nums">
-                    {formatCurrency(row.amount, row.currency)}
-                  </p>
-                </div>
-              ))}
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-xl bg-background/50 p-4">
-                <p className="text-xs text-muted-foreground">
-                  Equivalente en ARS
-                </p>
-                <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
-                  {netWorth.netWorthArs === null
-                    ? "—"
-                    : formatCurrency(netWorth.netWorthArs, "ARS")}
-                </p>
-              </div>
-              <div className="rounded-xl bg-background/50 p-4">
-                <p className="text-xs text-muted-foreground">
-                  Equivalente en USD
-                </p>
-                <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">
-                  {netWorth.netWorthUsd === null
-                    ? "—"
-                    : formatCurrency(netWorth.netWorthUsd, "USD")}
-                </p>
-              </div>
-            </div>
-            <div className="grid gap-x-4 gap-y-2 border-t pt-3 text-xs text-muted-foreground sm:grid-cols-2">
-              {netWorth.assetsByCurrency.map((row) => (
-                <div
-                  key={`asset-${row.currency}`}
-                  className="flex justify-between gap-3"
-                >
-                  <span>Activos · {row.currency}</span>
-                  <span className="tabular-nums text-foreground">
-                    {formatCurrency(row.amount, row.currency)}
-                  </span>
-                </div>
-              ))}
-              {netWorth.cardDebtByCurrency.map((row) => (
-                <div
-                  key={`debt-${row.currency}`}
-                  className="flex justify-between gap-3"
-                >
-                  <span>Deuda tarjetas · {row.currency}</span>
-                  <span className="tabular-nums text-foreground">
-                    {formatCurrency(row.amount, row.currency)}
-                  </span>
-                </div>
-              ))}
-            </div>
-            {netWorth.netWorthArs === null && (
-              <p className="text-xs text-amber-600 dark:text-amber-400">
-                Configurá una tasa USD/ARS para ver las equivalencias
-                convertidas.
-              </p>
-            )}
-            {netWorth.netWorthArs !== null && (
-              <p className="text-xs text-muted-foreground">
-                Tasa usada: {formatCurrency(data.fxRateUsdArs ?? "0", "ARS")}{" "}
-                por USD
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      </section>
-    ),
+    worth: <WealthBreakdown data={data} />,
     distribution: <BucketDistributionChart buckets={activeBuckets} />,
     health: (
       <Card className="glass-panel">
@@ -497,84 +571,91 @@ export function DashboardContent({
   const reconciliationIssues =
     summary?.reconciliationIssues ??
     data.reconciliation.filter((row) => !row.isReconciled);
+  const integrityCount = reconciliationIssues.length + overspent.length;
   return (
-    <div className="space-y-6">
-      {(reconciliationIssues.length > 0 || overspent.length > 0) && (
-        <section
-          className="rounded-xl border border-destructive/30 bg-destructive/5 p-4"
-          aria-label="Integridad financiera"
-          role="region"
-        >
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 className="font-semibold text-destructive">
-              Requiere atención
-            </h2>
-            <span className="text-xs text-muted-foreground">
-              {reconciliationIssues.length + overspent.length} detalles
+    <div className="space-y-4">
+      <WealthHero
+        data={data}
+        onEditFxRate={onEditFxRate}
+        onOpenFxEditor={() => {
+          setFxDraft(data.fxRateUsdArs ?? "");
+          setFxError("");
+          setFxEditorOpen(true);
+        }}
+      />
+      <section aria-label="Integridad financiera" role="region">
+        <details className="rounded-xl border bg-card/70">
+          <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span className="flex min-w-0 items-center gap-2">
+              <AlertTriangle aria-hidden="true" className={integrityCount ? "size-4 text-warning" : "size-4 text-positive"} />
+              <span>
+                <span className="block text-sm font-semibold">Integridad financiera</span>
+                <span className="block text-xs text-muted-foreground">
+                  {integrityCount
+                    ? `${integrityCount} ${integrityCount === 1 ? "detalle para revisar" : "detalles para revisar"}`
+                    : "Sin diferencias en las conciliaciones"}
+                </span>
+              </span>
             </span>
-          </div>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <span className={integrityCount ? "shrink-0 text-xs font-medium text-warning" : "shrink-0 text-xs font-medium text-positive"}>
+              {integrityCount ? "Revisar" : "Todo en orden"}
+            </span>
+          </summary>
+          <div className="space-y-3 border-t px-4 py-3">
             {reconciliationIssues.map((row) => (
-              <div key={`reconciliation-${row.currency}`} className="rounded-lg bg-background/70 px-3 py-2 text-sm">
-                <p className="font-medium">Diferencia de reconciliación · {row.currency}</p>
-                <p className="text-xs text-muted-foreground">Saldo real y buckets no cuadran</p>
-                <p className="mt-1 font-semibold tabular-nums text-destructive">{formatCurrency(row.unexplainedDifference, row.currency)}</p>
+              <div key={`reconciliation-${row.currency}`} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-warning-surface px-3 py-2 text-sm">
+                <div>
+                  <p className="font-medium">Diferencia de reconciliación · {row.currency}</p>
+                  <p className="text-xs text-muted-foreground">Saldo real y buckets no cuadran</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <p className="font-semibold tabular-nums text-warning">{formatCurrency(row.unexplainedDifference, row.currency)}</p>
+                  <FeatureLink href="/cuentas" className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-medium text-primary underline-offset-4 hover:underline">
+                    Abrir cuentas
+                  </FeatureLink>
+                </div>
               </div>
             ))}
             {overspent.map((b) => (
-              <FeatureLink key={b.id} href={`/buckets/${b.id}`} className="flex items-center justify-between gap-3 rounded-lg bg-background/70 px-3 py-2 text-sm transition hover:bg-background">
+              <FeatureLink key={b.id} href={`/buckets/${b.id}`} className="flex min-h-11 items-center justify-between gap-3 rounded-lg bg-warning-surface px-3 py-2 text-sm transition hover:bg-warning-surface/80">
                 <span className="min-w-0 truncate">{b.name} · {b.currency}</span>
-                <span className="shrink-0 font-semibold text-destructive">Faltan {formatCurrency(Math.abs(Number(b.available)).toString(), b.currency)}</span>
+                <span className="shrink-0 font-semibold text-warning">Faltan {formatCurrency(Math.abs(Number(b.available)).toString(), b.currency)}</span>
               </FeatureLink>
             ))}
+            {integrityCount === 0 && (
+              <p className="text-sm text-muted-foreground">Las conciliaciones y saldos de buckets no reportan diferencias.</p>
+            )}
+            <section aria-label="Reconciliación" role="region" className="space-y-2 border-t pt-3">
+              <h2 className="flex items-center gap-2 text-sm font-semibold">
+                <Landmark aria-hidden="true" className="size-4 text-primary" /> Reconciliación
+              </h2>
+              {data.reconciliation.map((row) => (
+                <details key={row.currency} open={!row.isReconciled} className="rounded-lg border px-3 py-2">
+                  <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <span>Reconciliación · {row.currency}</span>
+                    <span className={row.isReconciled ? "text-xs font-medium text-positive" : "text-xs font-medium text-warning"}>
+                      {row.isReconciled ? "✓ Todo cierra" : "⚠ Revisar"}
+                    </span>
+                  </summary>
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span>Saldo real</span>
+                    <span className="text-right tabular-nums">{formatCurrency(row.realBalance, row.currency)}</span>
+                    <span>Asignado</span>
+                    <span className="text-right tabular-nums">{formatCurrency(row.allocations, row.currency)}</span>
+                    <span>Para asignar</span>
+                    <span className="text-right font-medium text-foreground tabular-nums">{formatCurrency(row.toAssign, row.currency)}</span>
+                    <span>Diferencia</span>
+                    <span className={`text-right font-medium tabular-nums ${row.isReconciled ? "text-positive" : "text-warning"}`}>
+                      {formatCurrency(row.unexplainedDifference, row.currency)}
+                    </span>
+                  </div>
+                </details>
+              ))}
+            </section>
           </div>
-        </section>
-      )}
-      <Card className="glass-panel" role="region" aria-label="Reconciliación">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Landmark className="size-4 text-primary" /> Reconciliación
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {data.reconciliation.map((row) => {
-            return (
-              <details key={row.currency} open={!row.isReconciled} className="rounded-lg border px-3 py-2">
-                <summary className="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium">
-                  <span>Reconciliación · {row.currency}</span>
-                  <span className={row.isReconciled ? "text-xs font-medium text-emerald-600 dark:text-emerald-400" : "text-xs font-medium text-destructive"}>
-                    {row.isReconciled ? "✓ Todo cierra" : "⚠ Revisar"}
-                  </span>
-                </summary>
-                <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                  <span>Saldo real</span>
-                  <span className="text-right tabular-nums">
-                    {formatCurrency(row.realBalance, row.currency)}
-                  </span>
-                  <span>Asignado</span>
-                  <span className="text-right tabular-nums">
-                    {formatCurrency(row.allocations, row.currency)}
-                  </span>
-                  <span>Para asignar</span>
-                  <span className="text-right font-medium text-foreground tabular-nums">
-                    {formatCurrency(row.toAssign, row.currency)}
-                  </span>
-                  <span>Diferencia</span>
-                  <span
-                    className={`text-right font-medium tabular-nums ${row.isReconciled ? "text-emerald-600" : "text-destructive"}`}
-                  >
-                    {formatCurrency(
-                      row.unexplainedDifference,
-                      row.currency,
-                    )}
-                  </span>
-                </div>
-              </details>
-            );
-          })}
-        </CardContent>
-      </Card>
-      <div className="grid items-start gap-6 lg:grid-cols-2">
+        </details>
+      </section>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
         {preferences.order
           .filter((id) => !preferences.hidden.includes(id))
           .map((id) => (
@@ -583,6 +664,36 @@ export function DashboardContent({
             </section>
           ))}
       </div>
+      <Dialog open={fxEditorOpen} onOpenChange={setFxEditorOpen}>
+        <DialogContent>
+          <form onSubmit={saveFxRate} className="space-y-4">
+            <DialogHeader>
+              <DialogTitle>Editar cotización de referencia</DialogTitle>
+              <DialogDescription>
+                Ingresá cuántos pesos argentinos equivalen a un dólar. Esta tasa la definís vos; no es una cotización en vivo.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2">
+              <Label htmlFor="dashboard-reference-rate">Cotización ARS por USD</Label>
+              <Input
+                id="dashboard-reference-rate"
+                aria-label="Dólar de referencia"
+                inputMode="decimal"
+                value={fxDraft}
+                onChange={(event) => setFxDraft(event.target.value)}
+                required
+                minLength={1}
+              />
+            </div>
+            {fxError && <p role="alert" className="text-sm text-destructive">{fxError}</p>}
+            <DialogFooter>
+              <Button type="submit" className="min-h-11" disabled={fxSaving || !fxDraft.trim()}>
+                {fxSaving ? "Guardando…" : "Guardar cotización"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

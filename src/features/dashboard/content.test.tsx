@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import React from "react";
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { DashboardContent } from "./content";
 import { moduleIds, preset } from "./preferences";
 import type { getOverview } from "@/server/services/overview";
@@ -28,8 +28,12 @@ function overview(): Overview {
     ],
     fxRateUsdArs: "1000",
     netWorth: {
-      netWorthArs: "135000", netWorthUsd: "135", assetsByCurrency: [{ currency: "ARS", amount: "180000" }, { currency: "USD", amount: "120" }],
-      cardDebtByCurrency: [{ currency: "ARS", amount: "45000" }], netWorthByCurrency: [{ currency: "ARS", amount: "135000" }, { currency: "USD", amount: "120" }],
+      netWorthArs: "300000", netWorthUsd: "300", assetsByCurrency: [{ currency: "ARS", amount: "180000" }, { currency: "USD", amount: "120" }],
+      cardDebtByCurrency: [{ currency: "ARS", amount: "45000" }],
+      contactCreditByCurrency: [{ currency: "ARS", amount: "15000" }, { currency: "USD", amount: "0" }],
+      contactDebtByCurrency: [{ currency: "ARS", amount: "5000" }, { currency: "USD", amount: "0" }],
+      legacyRecoveryByCurrency: [{ currency: "ARS", amount: "0" }, { currency: "USD", amount: "35" }],
+      netWorthByCurrency: [{ currency: "ARS", amount: "145000" }, { currency: "USD", amount: "155" }],
     },
     summary: {
       totals: [
@@ -45,6 +49,51 @@ function overview(): Overview {
 }
 
 describe("dashboard summary modules", () => {
+  it("puts complete inclusive wealth above reconciliation even when optional modules are hidden", () => {
+    render(
+      <DashboardContent
+        data={overview()}
+        preferences={{ ...preset("budget"), hidden: [...moduleIds] }}
+      />,
+    );
+
+    const wealth = screen.getByRole("region", { name: "Patrimonio total" });
+    expect(wealth).toBeInTheDocument();
+    expect(within(wealth).getByText(/Equivalente total en ARS/)).toBeInTheDocument();
+    expect(within(wealth).getByText(/Equivalente total en USD/)).toBeInTheDocument();
+    expect(within(wealth).getByText(/300\.000/)).toBeInTheDocument();
+    expect(wealth.compareDocumentPosition(document.querySelector('[aria-label="Reconciliación"]')!))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(wealth).getByText(/145\.000,00/)).toBeInTheDocument();
+    expect(within(wealth).getByText(/155,00/)).toBeInTheDocument();
+  });
+
+  it("links to the existing Buckets surface when no reference-rate editor callback is provided", () => {
+    const data = overview();
+    data.fxRateUsdArs = null;
+    render(<DashboardContent data={data} preferences={preset("budget")} />);
+
+    expect(screen.getByRole("link", { name: "Configurar cotización en Buckets" }))
+      .toHaveAttribute("href", "/buckets");
+  });
+
+  it("saves a manually entered reference quote through the injected callback", async () => {
+    const saveRate = vi.fn().mockResolvedValue(undefined);
+    render(
+      <DashboardContent
+        data={overview()}
+        preferences={preset("budget")}
+        onEditFxRate={saveRate}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Editar cotización" }));
+    fireEvent.change(screen.getByLabelText("Dólar de referencia"), { target: { value: "1250" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar cotización" }));
+
+    await waitFor(() => expect(saveRate).toHaveBeenCalledWith("1250"));
+  });
+
   it("renders all eight modules and keeps each currency nominal in money", () => {
     render(<DashboardContent data={overview()} preferences={preset("budget")} />);
 
@@ -97,11 +146,13 @@ describe("dashboard summary modules", () => {
     render(<DashboardContent data={overview()} preferences={{ ...preset("budget"), hidden: [...moduleIds] }} />);
 
     const integrity = screen.getByRole("region", { name: "Integridad financiera" });
+    fireEvent.click(within(integrity).getByText("Integridad financiera"));
     expect(within(integrity).getByRole("link", { name: /Imprevistos/ })).toHaveAttribute("href", "/buckets/over");
     expect(within(integrity).getByText(/Diferencia de reconciliación · ARS/)).toBeVisible();
     expect(within(integrity).getByText(/Faltan.*1\.250,00/)).toBeVisible();
+    expect(within(integrity).getByRole("link", { name: "Abrir cuentas" })).toHaveAttribute("href", "/cuentas");
     expect(screen.queryByText("Hay buckets que necesitan cobertura")).not.toBeInTheDocument();
-    expect(within(integrity).getByText("2 detalles")).toBeVisible();
+    expect(within(integrity).getByText("2 detalles para revisar")).toBeVisible();
   });
 
   it("shows all card balances and payment reserve state without exposing its payment bucket as distribution", () => {
@@ -116,6 +167,8 @@ describe("dashboard summary modules", () => {
   it("leaves reconciled detail available but collapsed while keeping issues visible", () => {
     render(<DashboardContent data={overview()} preferences={preset("budget")} />);
 
+    const integrity = screen.getByRole("region", { name: "Integridad financiera" });
+    fireEvent.click(within(integrity).getByText("Integridad financiera"));
     const healthy = screen.getByText("Reconciliación · USD").closest("details");
     const issue = screen.getByText("Reconciliación · ARS").closest("details");
     expect(healthy).toHaveProperty("open", false);
