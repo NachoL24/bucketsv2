@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useRef, useState } from "react";
+import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, CreditCard, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -34,6 +35,13 @@ const typeLabels: Record<MovementFormType, string> = {
   transfer: "Transferencia / Cambio",
   credit_payment: "Pago de tarjeta",
 };
+const typeIcons = {
+  expense: ArrowDownRight,
+  income: ArrowUpRight,
+  contact_expense: Users,
+  transfer: ArrowLeftRight,
+  credit_payment: CreditCard,
+};
 const selectClass =
   "h-11 rounded-xl border border-input bg-background/40 px-3 text-sm outline-none transition focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
@@ -42,6 +50,14 @@ function localDate(): string {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function formatExactAmount(value: string, currency: string): string {
+  const decimal = money(value);
+  const exact = /^\d+(?:\.\d+)?$/.test(value) ? value : decimal.toFixed(decimal.decimalPlaces());
+  const [whole, fraction] = exact.split(".");
+  const groupedWhole = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${groupedWhole}${fraction ? `,${fraction}` : ""} ${currency}`;
 }
 
 export function SharedMovementForm({
@@ -79,6 +95,11 @@ export function SharedMovementForm({
   const [description, setDescription] = useState("");
   const [occurredDate, setOccurredDate] = useState(localDate);
   const [saving, setSaving] = useState(false);
+  const [step, setStep] = useState<"edit" | "review">("edit");
+  const [pendingCommand, setPendingCommand] = useState<MovementCreateCommand | null>(null);
+  const [reviewCurrency, setReviewCurrency] = useState<string | null>(null);
+  const [reviewDestinationCurrency, setReviewDestinationCurrency] = useState<string | null>(null);
+  const [savedLocally, setSavedLocally] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ruleReview, setRuleReview] = useState<{
     command: MovementCreateCommand;
@@ -145,7 +166,16 @@ export function SharedMovementForm({
     setError(null);
     try {
       const result = await transport.create(command);
-      if (result !== "queued") resetAfterSave();
+      if (result !== "queued") {
+        resetAfterSave();
+        setPendingCommand(null);
+        setReviewCurrency(null);
+        setReviewDestinationCurrency(null);
+        setStep("edit");
+        setSavedLocally(false);
+      } else {
+        setSavedLocally(true);
+      }
       setRuleReview(null);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "No se pudo registrar el movimiento.";
@@ -191,7 +221,12 @@ export function SharedMovementForm({
         ...draft,
         clientMutationId: mutationIdentity.current.id,
       }, options);
-      void send(command);
+      setError(null);
+      setPendingCommand(command);
+      setReviewCurrency(amountCurrency ?? "ARS");
+      setReviewDestinationCurrency(to?.currency ?? null);
+      setSavedLocally(false);
+      setStep("review");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Revisá los datos del movimiento.");
     }
@@ -209,6 +244,45 @@ export function SharedMovementForm({
         };
     await send(confirmed);
   }
+
+  function changeType(next: MovementFormType) {
+    setType(next);
+    onTypeChange?.(next);
+  }
+
+  function getImpactSummary(): string {
+    if (type === "contact_expense") return "Registra el consumo propio y la deuda pendiente con el contacto.";
+    if (type === "expense" && sharedExpense) return "Registra el gasto y el importe pendiente de recuperar.";
+    if (type === "credit_payment") return "El servidor valida el saldo firme del sobre de pago y registra el pago de la tarjeta.";
+    if (type === "income") return `Aumenta el saldo real de ${to?.name ?? "la cuenta destino"}.`;
+    if (isCrossCurrencyTransfer) return `Cambio ${from?.currency} → ${to?.currency}. La cotización define el importe de destino.`;
+    return `El movimiento afecta ${from?.name ?? "la cuenta elegida"}${bucket ? ` y ${bucket.name}` : ""}. Los saldos finales los determina el servidor.`;
+  }
+
+  const pendingAmount = pendingCommand && "amountFrom" in pendingCommand
+    ? pendingCommand.amountFrom
+    : pendingCommand && "amountTo" in pendingCommand
+      ? pendingCommand.amountTo
+      : pendingCommand && "amount" in pendingCommand
+        ? pendingCommand.amount
+        : amount;
+  const pendingCurrency = type === "contact_expense"
+    ? bucket?.currency
+    : type === "income"
+      ? to?.currency
+      : from?.currency;
+  const selectedContactName = options?.contacts.find((contact) => contact.id === contactId)?.name;
+  const pendingDetails = pendingCommand ? [
+    ...(from && type !== "income" && type !== "contact_expense" ? [`Origen: ${from.name} (${from.currency})`] : []),
+    ...(to && (type === "income" || type === "transfer" || type === "credit_payment") ? [`Destino: ${to.name} (${to.currency})`] : []),
+    ...(bucket && (type === "expense" || type === "contact_expense") ? [`Categoría: ${bucket.name} (${bucket.currency})`] : []),
+    ...(type === "contact_expense" && selectedContactName ? [`Contacto: ${selectedContactName}`] : []),
+    ...(type === "expense" && sharedExpense && sharedWith.trim() ? [`A recuperar de: ${sharedWith.trim()}`] : []),
+    ...(type === "contact_expense" || sharedExpense ? [`Mi parte: ${formatExactAmount(myShare || "0", pendingCurrency ?? "ARS")}`] : []),
+    ...(isCrossCurrencyTransfer ? [`Cotización: 1 USD = ${rate.trim() || options?.fxRateUsdArs || "—"} ARS`] : []),
+    `Fecha: ${occurredDate}`,
+    `Descripción: ${description.trim() || "Sin descripción"}`,
+  ] : [];
 
   if (optionsStatus === "loading") return <p role="status" className="text-sm text-muted-foreground">Cargando las opciones del movimiento…</p>;
   if (optionsStatus === "error" || !options) return (
@@ -247,29 +321,70 @@ export function SharedMovementForm({
           decision={ruleReview.decision}
           onApply={() => void finishRuleReview("apply")}
           onBypass={() => void finishRuleReview("bypass")}
-          onCancel={() => setRuleReview(null)}
+          onCancel={() => { setRuleReview(null); setPendingCommand(null); setReviewCurrency(null); setReviewDestinationCurrency(null); setStep("edit"); }}
         />}
         <Card className="glass-panel">
           <CardContent className="p-4 sm:p-6">
-            <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-2 sm:col-span-2">
-                <Label htmlFor="movement-type">Tipo de movimiento</Label>
-                <select id="movement-type" aria-label="Tipo de movimiento" className={selectClass} value={type} onChange={(event) => { const next = event.target.value as MovementFormType; setType(next); onTypeChange?.(next); }}>
-                  {(Object.keys(typeLabels) as MovementFormType[]).map((value) => <option key={value} value={value}>{typeLabels[value]}</option>)}
-                </select>
+            {step === "review" && pendingCommand ? (
+              <section role="region" aria-label="Revisar movimiento" className="grid gap-4">
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-primary">Paso 2 de 2</p>
+                  <h2 className="mt-1 text-lg font-semibold">Revisá antes de registrar</h2>
+                </div>
+                <div className="rounded-2xl border border-border bg-card p-4">
+                  <p className="text-sm text-muted-foreground">{typeLabels[type]}</p>
+                  <p className="mt-1 text-3xl font-semibold tabular-nums">{formatExactAmount(pendingAmount, reviewCurrency ?? pendingCurrency ?? "ARS")}</p>
+                  <ul className="mt-3 space-y-1 border-t border-border pt-3 text-sm text-muted-foreground">
+                    {pendingDetails.map((detail) => <li key={detail}>{detail}</li>)}
+                  </ul>
+                  {pendingCommand.type === "exchange" && <p className="mt-3 rounded-xl bg-background/50 p-3 text-sm">Destino estimado: {formatCurrency(pendingCommand.amountTo, reviewDestinationCurrency ?? "ARS")}</p>}
+                  {pendingCommand.type === "exchange" && (pendingCommand.bucketConversions?.length ?? 0) > 0 && <div className="mt-3 border-t border-border pt-3 text-sm"><p className="font-medium">Conversión de sobres propuesta</p><ul className="mt-1 space-y-1 text-muted-foreground">{pendingCommand.bucketConversions?.map((conversion) => {
+                    const sourceBucket = options?.buckets.find((item) => item.id === conversion.bucketFromId);
+                    return <li key={`${conversion.bucketFromId}-${conversion.bucketToId}`}>{sourceBucket?.name ?? conversion.bucketFromId}: {formatCurrency(conversion.amountFrom, reviewCurrency ?? "ARS")} → {formatCurrency(conversion.amountTo, reviewDestinationCurrency ?? "ARS")}</li>;
+                  })}</ul><p className="mt-2 text-xs text-muted-foreground">Sólo usa saldo firme; revisá cada importe antes de confirmar.</p></div>}
+                </div>
+                <div className="rounded-xl border border-border bg-background/40 p-3 text-sm text-muted-foreground" aria-label="Efecto del movimiento">
+                  <p className="font-medium text-foreground">Efecto estimado</p>
+                  <p className="mt-1">{getImpactSummary()}</p>
+                </div>
+                {savedLocally && <p role="status" className="text-sm text-primary">Movimiento guardado localmente; se sincroniza al volver internet.</p>}
+                {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Button type="button" variant="outline" disabled={saving} className="h-11 rounded-xl" onClick={() => { setError(null); setStep("edit"); setPendingCommand(null); setReviewCurrency(null); setReviewDestinationCurrency(null); setSavedLocally(false); }}>Volver a editar</Button>
+                  <Button type="button" disabled={saving || savedLocally} className="h-11 rounded-xl" onClick={() => { if (pendingCommand) void send(pendingCommand); }}>{saving ? "Registrando…" : savedLocally ? "Guardado pendiente" : "Confirmar y registrar"}</Button>
+                </div>
+              </section>
+            ) : (
+            <form onSubmit={submit} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wide text-primary">Paso 1 de 2</p>
+                  <h2 className="mt-1 text-lg font-semibold">¿Cuánto fue?</h2>
+                </div>
+                <p className="text-right text-xs text-muted-foreground">Primero el monto;<br />después, los datos necesarios.</p>
               </div>
-
-              <div className="flex flex-col gap-2 sm:col-span-2">
-                <Label htmlFor="movement-amount">Monto{amountCurrency ? ` (${amountCurrency})` : ""}</Label>
-                <div className="relative">
-                  <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-semibold text-primary">$</span>
-                  <Input id="movement-amount" aria-label="Monto" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0" required className="h-16 rounded-2xl pl-10 text-3xl font-semibold tracking-tight tabular-nums" />
+              <div className="sm:col-span-2 rounded-2xl border border-border bg-card p-4 sm:p-5">
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="movement-amount" className="text-muted-foreground">Monto{amountCurrency ? ` (${amountCurrency})` : ""}</Label>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-semibold text-primary">$</span>
+                    <Input id="movement-amount" aria-label="Monto" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0" required className="h-16 rounded-2xl border-0 bg-transparent pl-10 text-4xl font-semibold tracking-tight tabular-nums shadow-none focus-visible:ring-2 focus-visible:ring-ring/50" />
+                  </div>
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="movement-date">Fecha</Label>
-                <Input id="movement-date" type="date" value={occurredDate} onChange={(event) => setOccurredDate(event.target.value)} />
+              <div className="sm:col-span-2 space-y-2">
+                <Label>Tipo de movimiento</Label>
+                <div role="group" aria-label="Tipo de movimiento" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {(Object.keys(typeLabels) as MovementFormType[]).map((value) => {
+                    const Icon = typeIcons[value];
+                    return <button key={value} type="button" aria-pressed={type === value} onClick={() => changeType(value)} className={`flex min-h-12 min-w-0 items-center gap-2 rounded-xl border px-3 text-left text-sm leading-tight transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${type === value ? "border-primary bg-primary/10 text-foreground" : "border-border bg-background/40 text-muted-foreground hover:border-ring"}`}>
+                      <Icon aria-hidden="true" className={`size-4 shrink-0 ${type === value ? "text-primary" : ""}`} />
+                      <span>{typeLabels[value]}</span>
+                    </button>;
+                  })}
+                </div>
+                <p className="text-xs text-muted-foreground">{type === "income" ? "El ingreso se registra en una cuenta real." : type === "contact_expense" ? "Registra el consumo propio y la deuda pendiente con el contacto." : type === "transfer" ? "Mueve dinero entre cuentas; el cambio de moneda muestra el destino antes de confirmar." : type === "credit_payment" ? "Permite pagar una tarjeta desde una cuenta de la misma moneda." : "Registra un gasto de cuenta o tarjeta, con categoría y recupero opcionales."}</p>
               </div>
 
               {type === "expense" && accountSelect("Cuenta", accountFromId, setAccountFromId, accountChoices)}
@@ -326,19 +441,24 @@ export function SharedMovementForm({
                 {convertMatchedBuckets && <><ul className="space-y-1 text-sm text-muted-foreground">{conversions.map((item) => <li key={`${item.bucketFromId}-${item.bucketToId}`}>{options.buckets.find((candidate) => candidate.id === item.bucketFromId)?.name}: {formatCurrency(item.amountFrom, from.currency)} → {formatCurrency(item.amountTo, to.currency)}</li>)}</ul><p className="text-xs text-muted-foreground">Sólo usa saldo firme del sobre de origen; no convierte reservas ni sobres de pago. Revisá cada importe antes de confirmar.</p></>}
               </div>}
 
-              <div className="flex flex-col gap-2 sm:col-span-2">
-                <Label htmlFor="movement-description">Descripción (opcional)</Label>
-                <Input id="movement-description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Café, alquiler, sueldo…" />
-              </div>
+              <details className="sm:col-span-2 rounded-xl border border-border bg-background/30 p-3">
+                <summary className="cursor-pointer text-sm font-medium">Más detalles <span className="font-normal text-muted-foreground">· fecha y descripción</span></summary>
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <div className="flex flex-col gap-2"><Label htmlFor="movement-date">Fecha</Label><Input id="movement-date" type="date" value={occurredDate} onChange={(event) => setOccurredDate(event.target.value)} /></div>
+                  <div className="flex flex-col gap-2"><Label htmlFor="movement-description">Descripción (opcional)</Label><Input id="movement-description" value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Café, alquiler, sueldo…" /></div>
+                </div>
+              </details>
               {error && <p role="alert" className="text-sm text-destructive sm:col-span-2">{error}</p>}
-              <Button type="submit" disabled={saving} className="h-11 w-full rounded-xl sm:col-span-2 sm:w-fit">{saving ? "Cargando…" : "Cargar movimiento"}</Button>
+              <Button type="submit" disabled={saving} className="h-11 w-full rounded-xl sm:col-span-2 sm:w-fit">Revisar movimiento</Button>
             </form>
+            )}
           </CardContent>
         </Card>
       </div>
       <aside className="rounded-xl border border-input bg-background/30 p-4 text-sm" aria-label="Efecto del movimiento">
         <h2 className="font-medium">Efecto estimado</h2>
-        {type === "contact_expense" ? <p className="mt-2 text-muted-foreground">No cambia las cuentas reales. Registra tu parte en el sobre seleccionado y crea el saldo a recuperar.</p>
+        {type === "contact_expense" ? <p className="mt-2 text-muted-foreground">No modifica tus cuentas reales; registra tu consumo y la deuda pendiente con el contacto.</p>
+          : type === "expense" && sharedExpense ? <p className="mt-2 text-muted-foreground">Registra el gasto y el importe pendiente de recuperar.</p>
           : type === "credit_payment" ? <p className="mt-2 text-muted-foreground">Registra el pago desde la cuenta elegida. El servidor valida el saldo firme del sobre de pago.</p>
             : isCrossCurrencyTransfer ? <>
               <p className="mt-2 text-muted-foreground">Cambio {from.currency} → {to.currency}. Esta vista previa usa la cotización que se enviará para registrar el cambio.</p>
