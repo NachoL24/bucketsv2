@@ -34,6 +34,7 @@ export function InstallmentsPage({
       {(error || query.error || options.error) && (
         <p role="alert">{error || query.error || options.error}</p>
       )}
+      <details className="workspace-editor"><summary>Nueva compra en cuotas</summary>
       <form
         className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2"
         onSubmit={(e) => {
@@ -133,7 +134,7 @@ export function InstallmentsPage({
         <button className="rounded border p-2" disabled={busy}>
           Crear proyección
         </button>
-      </form>
+      </form></details>
       {query.loading && <p role="status">Cargando cuotas…</p>}
       <h2 className="font-semibold">Compromisos pendientes por mes</h2>
       {query.data?.projection.length === 0 && (
@@ -160,7 +161,7 @@ export function InstallmentsPage({
             Ver movimientos registrados
           </a>
           {s.items.map((item) => (
-            <div key={item.id} className="rounded border p-3">
+            <div key={item.id} className="installment-item">
               <p>
                 Cuota {item.number}/{s.count} · {item.dueDate} ·{" "}
                 {formatCurrency(item.amount, s.currency)} ·{" "}
@@ -171,7 +172,8 @@ export function InstallmentsPage({
                     : "Cancelada"}
               </p>
               {item.status === "planned" && (
-                <>
+                <div className="installment-controls">
+                  <details className="installment-action"><summary>Registrar cargo de esta cuota</summary>
                   <form
                     className="flex flex-wrap gap-2"
                     onSubmit={(e) => {
@@ -218,7 +220,8 @@ export function InstallmentsPage({
                     <button className="rounded border p-2" disabled={busy}>
                       Confirmar cargo de esta cuota
                     </button>
-                  </form>
+                  </form></details>
+                  <details className="installment-secondary"><summary>Cambiar fecha de esta cuota</summary>
                   <form
                     className="flex flex-wrap gap-2"
                     onSubmit={(e) => {
@@ -254,11 +257,12 @@ export function InstallmentsPage({
                     <button className="rounded border p-2" disabled={busy}>
                       Cambiar fecha
                     </button>
-                  </form>
-                </>
+                  </form></details>
+                </div>
               )}
             </div>
           ))}
+          <details className="installment-secondary"><summary>Modificar compromisos pendientes</summary>
           <form
             className="flex flex-wrap gap-2"
             onSubmit={(e) => {
@@ -289,7 +293,7 @@ export function InstallmentsPage({
             <button className="rounded border p-2" disabled={busy}>
               Actualizar compromisos pendientes
             </button>
-          </form>
+          </form></details>
           <details>
             <summary>Auditoría de cambios</summary>
             {s.events.map((event) => (

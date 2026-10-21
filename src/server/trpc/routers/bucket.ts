@@ -1,32 +1,32 @@
 import Decimal from "decimal.js";
 import { TRPCError } from "@trpc/server";
-import { z } from "zod";
-import type { Currency } from "@prisma/client";
 
 import { money } from "@/lib/money";
-import { positiveMoneyString } from "@/lib/validators";
 import { currentPeriodStart } from "@/server/services/buckets";
-import { bucketHistory } from "@/server/services/bucket-history";
-import { bucketSliceEffects, bucketAvailableFromSlices, combineSlices, toLeg } from "@/server/services/balances";
-import { accountBalanceFor, bucketSlicesFor } from "@/server/services/bucket-queries";
+import { bucketSlicesFor } from "@/server/services/bucket-queries";
 import { convertReservation } from "@/server/services/reservations";
 import { convertPaymentSlice, paymentReleaseForeignSlice, paymentWithdrawExcess, paymentCover } from "@/server/services/payment-bucket";
+import { bucketDetailForUser } from "@/server/services/details";
 import { protectedProcedure, router } from "../trpc";
 
-const currency = z.enum(["ARS", "USD"]);
-
-// Atributos opcionales de un bucket: metas (solo nudge/progreso) + presentación.
-const meta = {
-  monthlyTarget: positiveMoneyString.optional(),
-  goalTarget: positiveMoneyString.optional(),
-  goalDeadline: z.string().date().optional(),
-  icon: z.string().optional(),
-  color: z.string().optional(),
-};
+import {
+  bucketArchiveInput,
+  bucketConvertInput,
+  bucketConvertPaymentSliceInput,
+  bucketCreateInput,
+  bucketDetailInput,
+  bucketFundInput,
+  bucketPaymentCoverInput,
+  bucketPaymentReleaseForeignSliceInput,
+  bucketPaymentWithdrawExcessInput,
+  bucketReassignInput,
+  bucketUpdateInput,
+  bucketWithdrawInput,
+} from "@/server/features/bucket-contracts";
 
 export const bucketRouter = router({
   create: protectedProcedure
-    .input(z.object({ name: z.string().min(1), currency, ...meta }))
+    .input(bucketCreateInput)
     .mutation(async ({ ctx, input }) => {
       return ctx.db.bucket.create({
         data: {
@@ -43,7 +43,7 @@ export const bucketRouter = router({
     }),
 
   update: protectedProcedure
-    .input(z.object({ id: z.string().uuid(), name: z.string().min(1).optional(), ...meta }))
+    .input(bucketUpdateInput)
     .mutation(async ({ ctx, input }) => {
       const res = await ctx.db.bucket.updateMany({
         where: { id: input.id, userId: ctx.session.user.id },
@@ -51,7 +51,12 @@ export const bucketRouter = router({
           name: input.name,
           monthlyTarget: input.monthlyTarget,
           goalTarget: input.goalTarget,
-          goalDeadline: input.goalDeadline ? new Date(input.goalDeadline) : undefined,
+          goalDeadline:
+            input.goalDeadline === undefined
+              ? undefined
+              : input.goalDeadline === null
+                ? null
+                : new Date(input.goalDeadline),
           icon: input.icon,
           color: input.color,
         },
@@ -59,7 +64,7 @@ export const bucketRouter = router({
       if (res.count === 0) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
       }
-      return ctx.db.bucket.findUniqueOrThrow({ where: { id: input.id } });
+      return ctx.db.bucket.findFirstOrThrow({ where: { id: input.id, userId: ctx.session.user.id } });
     }),
 
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -73,12 +78,7 @@ export const bucketRouter = router({
   // Si sourceCurrency difiere de la moneda del sobre, es una reserva estimada y requiere
   // indicativeRate (cotización: unidades del sobre por unidad de origen).
   fund: protectedProcedure
-    .input(z.object({
-      bucketId: z.string().uuid(),
-      amount: positiveMoneyString,
-      sourceCurrency: currency.optional(),
-      indicativeRate: positiveMoneyString.optional(),
-    }))
+    .input(bucketFundInput)
     .mutation(async ({ ctx, input }) => {
       const bucket = await ctx.db.bucket.findFirst({
         where: { id: input.bucketId, userId: ctx.session.user.id, archivedAt: null },
@@ -117,7 +117,7 @@ export const bucketRouter = router({
   // Reasignar presupuesto entre buckets: ajusta el allocated del mes de ambos
   // (origen −, destino +). No cambia "Para asignar". Acción de presupuesto, no movimiento.
   reassign: protectedProcedure
-    .input(z.object({ fromId: z.string().uuid(), toId: z.string().uuid(), amount: positiveMoneyString }))
+    .input(bucketReassignInput)
     .mutation(async ({ ctx, input }) => {
       if (input.fromId === input.toId) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "Origen y destino no pueden ser el mismo bucket." });
@@ -154,155 +154,14 @@ export const bucketRouter = router({
     }),
 
   detail: protectedProcedure
-    .input(z.object({ id: z.string().uuid() }))
-    .query(async ({ ctx, input }) => {
-      const bucket = await ctx.db.bucket.findFirst({
-        where: { id: input.id, userId: ctx.session.user.id },
-      });
-      if (!bucket) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
-      }
-      // fxRateUsdArs se necesita para bucketAvailableFromSlices.
-      const user = await ctx.db.user.findUniqueOrThrow({
-        where: { id: ctx.session.user.id },
-        select: { fxRateUsdArs: true },
-      });
-      const fxRef = user.fxRateUsdArs?.toString() ?? null;
-      // Carga periods y movements UNA sola vez (dedup: reemplaza bucketAvailableFor +
-      // bucketSlicesFor que reconsultaban bucket+periods+movements cada una).
-      // movements usa OR-where completa para que bucketSliceEffects vea todas las patas.
-      // bucketHistory filtra internamente por m.bucketId, así que la superset es segura.
-      const [periods, movements, card] = await Promise.all([
-        ctx.db.bucketPeriod.findMany({
-          where: { bucketId: bucket.id },
-          select: { periodStart: true, allocated: true, sourceCurrency: true, indicativeRate: true },
-        }),
-        ctx.db.movement.findMany({
-          where: { OR: [{ bucketId: bucket.id }, { bucketFromId: bucket.id }, { bucketToId: bucket.id }] },
-          orderBy: { occurredAt: "desc" },
-          select: {
-            id: true,
-            description: true,
-            type: true,
-            accountFromId: true,
-            accountToId: true,
-            amountFrom: true,
-            amountTo: true,
-            currencyTo: true,
-            bucketId: true,
-            bucketFromId: true,
-            bucketToId: true,
-            bucketDelta: true,
-            bucketCoveredDelta: true,
-            reserveDelta: true,
-            reserveCurrency: true,
-            fxRate: true,
-            occurredAt: true,
-            bucket: { select: { currency: true } },
-            accountFrom: { select: { name: true } },
-            accountTo: { select: { name: true } },
-            bucketFrom: { select: { name: true } },
-            bucketTo: { select: { name: true } },
-          },
-        }),
-        ctx.db.account.findFirst({ where: { userId: ctx.session.user.id, paymentBucketId: bucket.id }, select: { id: true } }),
-      ]);
-      const debt = card ? (await accountBalanceFor(ctx.db, card.id)).toString() : null;
-      // Derivar available, firm, reserves en memoria sin queries adicionales.
-      const mappedPeriods = periods.map((p) => ({
-        periodStart: p.periodStart.toISOString().slice(0, 10),
-        allocated: p.allocated.toString(),
-        sourceCurrency: p.sourceCurrency,
-        indicativeRate: p.indicativeRate?.toString() ?? null,
-      }));
-      const effects = bucketSliceEffects(movements.map(toLeg), bucket.id, bucket.currency);
-      const { firm, reserves } = combineSlices(bucket.currency, mappedPeriods, effects);
-      const available = bucketAvailableFromSlices(bucket.currency, mappedPeriods, effects, fxRef);
-      const history = bucketHistory(
-        mappedPeriods,
-        movements.map((m) => ({
-          type: m.type,
-          bucketId: m.bucketId,
-          bucketFromId: m.bucketFromId,
-          bucketToId: m.bucketToId,
-          amountFrom: m.amountFrom?.toString() ?? null,
-          amountTo: m.amountTo?.toString() ?? null,
-          occurredAt: m.occurredAt.toISOString(),
-          bucketDelta: m.bucketDelta?.toString() ?? null,
-          reserveDelta: m.reserveDelta?.toString() ?? null,
-          reserveCurrency: m.reserveCurrency,
-          fxRate: m.fxRate?.toString() ?? null,
-        })),
-        bucket.id,
-        bucket.currency,
-      );
-      // Opciones de retiro a Para asignar: todas las monedas que tengan saldo disponible positivo (firme + reservas)
-      const funding: Array<{ sourceCurrency: Currency; amount: string }> = [];
-      if (firm.gt(0)) {
-        funding.push({ sourceCurrency: bucket.currency, amount: firm.toString() });
-      }
-      for (const [curr, amt] of Object.entries(reserves)) {
-        if (amt.gt(0)) {
-          funding.push({ sourceCurrency: curr as Currency, amount: amt.toString() });
-        }
-      }
-
-      return {
-        id: bucket.id,
-        name: bucket.name,
-        currency: bucket.currency,
-        monthlyTarget: bucket.monthlyTarget?.toString() ?? null,
-        goalTarget: bucket.goalTarget?.toString() ?? null,
-        available: available.toString(),
-        isPaymentBucket: card !== null,
-        funding,
-        history,
-        firm: firm.toString(),
-        slices: Object.entries(reserves)
-          .filter(([, v]) => !v.isZero())
-          .map(([currency, v]) => ({ currency, amount: v.toString() })),
-        debt,
-        fxRateUsdArs: fxRef,
-        movements: movements.map((m) => {
-          // firmDelta: signo desde la perspectiva del bucket consultado.
-          // bucket_transfer almacena bucketDelta como positivo; la dirección está en bucketFromId/bucketToId.
-          // expense/credit_expense: bucketDelta ya es negativo (planToSliceFields lo niega).
-          let firmDelta: string | null = null;
-          if (m.type === "bucket_exchange") {
-            firmDelta = (m.bucketFromId === bucket.id
-              ? money(m.amountFrom?.toString() ?? "0").neg()
-              : money(m.amountTo?.toString() ?? "0")).toString();
-          } else if (m.bucketDelta !== null) {
-            const raw = money(m.bucketDelta.toString());
-            if (m.type === "bucket_transfer") {
-              firmDelta = (m.bucketToId === bucket.id ? raw : raw.neg()).toString();
-            } else {
-              firmDelta = raw.toString();
-            }
-          }
-          return {
-            id: m.id,
-            type: m.type,
-            occurredAt: m.occurredAt.toISOString(),
-            description: m.description,
-            firmDelta,
-            reserveDelta: m.reserveDelta?.toString() ?? null,
-            reserveCurrency: m.reserveCurrency,
-            counterpartAccountName: m.accountFrom?.name ?? m.accountTo?.name ?? null,
-            counterpartBucketName:
-              m.bucketToId === bucket.id
-                ? (m.bucketFrom?.name ?? null)
-                : (m.bucketTo?.name ?? null),
-          };
-        }),
-      };
-    }),
+    .input(bucketDetailInput)
+    .query(({ ctx, input }) => bucketDetailForUser(ctx.db, ctx.session.user.id, input.id)),
 
   // Sacar a "Para asignar": permite retirar hasta el total del saldo disponible en esa moneda
   // (firme o reserva acumulada). Reduce la asignación en el mes actual y devuelve los fondos
   // al pool de Para asignar de esa moneda.
   withdraw: protectedProcedure
-    .input(z.object({ bucketId: z.string().uuid(), sourceCurrency: currency, amount: positiveMoneyString }))
+    .input(bucketWithdrawInput)
     .mutation(async ({ ctx, input }) => {
       const bucket = await ctx.db.bucket.findFirst({
         where: { id: input.bucketId, userId: ctx.session.user.id, archivedAt: null },
@@ -318,7 +177,7 @@ export const bucketRouter = router({
         });
       }
 
-      const slices = await bucketSlicesFor(ctx.db, bucket.id);
+      const slices = await bucketSlicesFor(ctx.db, bucket.id, ctx.session.user.id);
       const isFirm = input.sourceCurrency === bucket.currency;
       const availableInCurrency = isFirm
         ? slices.firm
@@ -362,51 +221,37 @@ export const bucketRouter = router({
   // Convertir una reserva: registra el exchange real y re-apunta el período
   // bajando la fila de origen y subiendo la fila firme en la moneda del sobre.
   convert: protectedProcedure
-    .input(z.object({
-      bucketId: z.string().uuid(),
-      sourceCurrency: currency,
-      amount: positiveMoneyString,
-      rate: positiveMoneyString,
-      fromAccountId: z.string().uuid(),
-      toAccountId: z.string().uuid(),
-    }))
+    .input(bucketConvertInput)
     .mutation(({ ctx, input }) => convertReservation(ctx.db, ctx.session.user.id, input)),
 
   // Convertir un slice del bucket de pago (exchange marcado, derivado).
   // Transforma la reserva en moneda de origen en firme en la moneda del sobre.
   // Borrar el movimiento restaura el slice automáticamente.
   convertPaymentSlice: protectedProcedure
-    .input(z.object({
-      bucketId: z.string().uuid(),
-      sliceCurrency: currency,
-      amount: positiveMoneyString,
-      rate: positiveMoneyString,
-      fromAccountId: z.string().uuid(),
-      toAccountId: z.string().uuid(),
-    }))
+    .input(bucketConvertPaymentSliceInput)
     .mutation(({ ctx, input }) => convertPaymentSlice(ctx.db, ctx.session.user.id, input)),
 
   // Libera una reserva extranjera solo si el firme ya cubre toda la deuda.
   // Vuelve a Para asignar en la moneda de origen sin cambiar saldos de cuentas.
   paymentReleaseForeignSlice: protectedProcedure
-    .input(z.object({ bucketId: z.string().uuid(), sourceCurrency: currency, amount: positiveMoneyString }))
+    .input(bucketPaymentReleaseForeignSliceInput)
     .mutation(({ ctx, input }) => paymentReleaseForeignSlice(ctx.db, ctx.session.user.id, input)),
 
   // Sacar excedente del bucket de pago: baja el firme y "Para asignar" sube por derivación.
   // Solo lo que sobra sobre la deuda: tope firme − deuda.
   paymentWithdrawExcess: protectedProcedure
-    .input(z.object({ bucketId: z.string().uuid(), amount: positiveMoneyString }))
+    .input(bucketPaymentWithdrawExcessInput)
     .mutation(({ ctx, input }) => paymentWithdrawExcess(ctx.db, ctx.session.user.id, input)),
 
   // Cubrir faltante del bucket de pago: bucket_transfer hacia el bucket de pago.
   // Desde otro sobre (fromBucketId) o desde Para asignar (sin fromBucketId).
   // Tope: deuda − firme.
   paymentCover: protectedProcedure
-    .input(z.object({ bucketId: z.string().uuid(), amount: positiveMoneyString, fromBucketId: z.string().uuid().optional() }))
+    .input(bucketPaymentCoverInput)
     .mutation(({ ctx, input }) => paymentCover(ctx.db, ctx.session.user.id, input)),
 
   archive: protectedProcedure
-    .input(z.object({ id: z.string().uuid() }))
+    .input(bucketArchiveInput)
     .mutation(async ({ ctx, input }) => {
       // Un bucket reserve de pago se archiva CON su tarjeta, no suelto.
       const card = await ctx.db.account.findFirst({

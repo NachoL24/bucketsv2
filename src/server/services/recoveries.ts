@@ -17,7 +17,7 @@ export async function listRecoveries(
   status: RecoveryStatus = "open",
 ) {
   return db.recovery.findMany({
-    where: { userId, status },
+    where: { userId, status, movement: { is: { userId } } },
     include: { movement: { select: { id: true, description: true, sharedWith: true, occurredAt: true } } },
     orderBy: { createdAt: "desc" },
   });
@@ -79,10 +79,10 @@ export async function settleRecovery(
       allocationReason = "card_unavailable";
       if (card && bucket) {
         paymentBucketId = bucket.id;
-        const debt = await accountBalanceFor(tx, card.id);
+        const debt = await accountBalanceFor(tx, card.id, userId);
         allocationReason = "card_paid";
         if (debt.gt(0)) {
-          const slices = await bucketSlicesFor(tx, bucket.id);
+          const slices = await bucketSlicesFor(tx, bucket.id, userId);
           const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { fxRateUsdArs: true } });
           const fxRef = user.fxRateUsdArs?.toString() ?? null;
           if (fxRef === null && Object.values(slices.reserves).some((value) => !value.isZero())) {

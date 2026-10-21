@@ -18,9 +18,13 @@ import {
 export async function accountBalanceFor(
   db: DbClient,
   accountId: string,
+  userId?: string,
 ): Promise<Decimal> {
   const movements = await db.movement.findMany({
-    where: { OR: [{ accountFromId: accountId }, { accountToId: accountId }] },
+    where: {
+      OR: [{ accountFromId: accountId }, { accountToId: accountId }],
+      ...(userId ? { userId } : {}),
+    },
     select: LEG_SELECT,
   });
   return accountBalance(movements.map(toLeg), accountId);
@@ -30,12 +34,21 @@ export async function accountBalanceFor(
 export async function bucketSlicesFor(
   db: DbClient,
   bucketId: string,
+  userId?: string,
 ): Promise<{ currency: string; firm: Decimal; reserves: Record<string, Decimal> }> {
   const [bucket, periods, movements] = await Promise.all([
-    db.bucket.findUniqueOrThrow({ where: { id: bucketId }, select: { currency: true } }),
-    db.bucketPeriod.findMany({ where: { bucketId }, select: { allocated: true, sourceCurrency: true } }),
+    userId
+      ? db.bucket.findFirstOrThrow({ where: { id: bucketId, userId }, select: { currency: true } })
+      : db.bucket.findUniqueOrThrow({ where: { id: bucketId }, select: { currency: true } }),
+    db.bucketPeriod.findMany({
+      where: { bucketId, ...(userId ? { bucket: { is: { userId } } } : {}) },
+      select: { allocated: true, sourceCurrency: true },
+    }),
     db.movement.findMany({
-      where: { OR: [{ bucketId }, { bucketFromId: bucketId }, { bucketToId: bucketId }] },
+      where: {
+        OR: [{ bucketId }, { bucketFromId: bucketId }, { bucketToId: bucketId }],
+        ...(userId ? { userId } : {}),
+      },
       select: LEG_SELECT,
     }),
   ]);

@@ -12,6 +12,13 @@ const mutateAsyncMock = vi.fn();
 const recoveryMutateMock = vi.fn();
 let pendingRecoveries: Array<{ id: string; amount: string; currency: string; movement: { sharedWith: string; description: string } }> = [];
 
+function reviewAndConfirm() {
+  fireEvent.click(screen.getByRole("button", { name: /revisar movimiento/i }));
+  expect(screen.getByRole("region", { name: /revisar movimiento/i })).toBeTruthy();
+  expect(mutateAsyncMock).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /confirmar y registrar/i }));
+}
+
 vi.mock("@/trpc/react", () => ({
   api: {
     useUtils: () => ({
@@ -24,12 +31,12 @@ vi.mock("@/trpc/react", () => ({
         useQuery: () => ({
           data: {
             accounts: [
-              { id: "acc-card-1", name: "Visa Santander", type: "credit_card", currency: "ARS" },
-              { id: "acc-bank-1", name: "Banco Galicia", type: "bank", currency: "ARS" },
+              { id: "10000000-0000-4000-8000-000000000001", name: "Visa Santander", type: "credit_card", currency: "ARS" },
+              { id: "10000000-0000-4000-8000-000000000002", name: "Banco Galicia", type: "bank", currency: "ARS" },
             ],
             buckets: [
-              { id: "bkt-dinner", name: "Salidas", currency: "ARS", isPaymentBucket: false },
-              { id: "bkt-visa-payment", name: "Pago Tarjeta", currency: "ARS", isPaymentBucket: true },
+              { id: "20000000-0000-4000-8000-000000000001", name: "Salidas", currency: "ARS", firm: "100", isPaymentBucket: false },
+              { id: "20000000-0000-4000-8000-000000000002", name: "Pago Tarjeta", currency: "ARS", firm: "0", isPaymentBucket: true },
             ],
             fxRateUsdArs: "1300",
           },
@@ -55,7 +62,7 @@ vi.mock("@/trpc/react", () => ({
       },
     },
     contact: {
-      list: { useQuery: () => ({ data: [{ id: "contact-cami", name: "Cami", balances: [] }] }) },
+      list: { useQuery: () => ({ data: [{ id: "30000000-0000-4000-8000-000000000001", name: "Cami", balances: [] }] }) },
     },
     recovery: {
       list: {
@@ -97,14 +104,14 @@ describe("MovimientosPage form submission (Issue #98)", () => {
   it("retains the receipt key across retries and a remount", () => {
     pendingRecoveries = [{ id: "test-recovery", amount: "40", currency: "ARS", movement: { sharedWith: "Test contact", description: "Synthetic shared expense" } }];
     const view = render(<MovimientosPage />);
-    fireEvent.change(screen.getByLabelText("Ingresó en"), { target: { value: "acc-bank-1" } });
+    fireEvent.change(screen.getByLabelText("Ingresó en"), { target: { value: "10000000-0000-4000-8000-000000000002" } });
     fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
     const first = recoveryMutateMock.mock.calls[0][0];
     fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
     expect(recoveryMutateMock.mock.calls[1][0]).toEqual(first);
     view.unmount();
     render(<MovimientosPage />);
-    fireEvent.change(screen.getByLabelText("Ingresó en"), { target: { value: "acc-bank-1" } });
+    fireEvent.change(screen.getByLabelText("Ingresó en"), { target: { value: "10000000-0000-4000-8000-000000000002" } });
     fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
     expect(recoveryMutateMock.mock.calls[2][0]).toEqual(first);
     expect(first.clientMutationId).toMatch(/^[a-f0-9-]{36}$/);
@@ -120,12 +127,12 @@ describe("MovimientosPage form submission (Issue #98)", () => {
 
     // Select Credit Card account as the payment account
     fireEvent.change(screen.getByRole("combobox", { name: "Cuenta" }), {
-      target: { value: "acc-card-1" },
+      target: { value: "10000000-0000-4000-8000-000000000001" },
     });
 
     // Select category bucket
     fireEvent.change(screen.getByRole("combobox", { name: "Categoría" }), {
-      target: { value: "bkt-dinner" },
+      target: { value: "20000000-0000-4000-8000-000000000001" },
     });
 
     // Check shared expense checkbox
@@ -144,8 +151,8 @@ describe("MovimientosPage form submission (Issue #98)", () => {
       target: { value: "12000" },
     });
 
-    // Submit form
-    fireEvent.click(screen.getByRole("button", { name: /cargar movimiento/i }));
+    // Review the canonical command, then explicitly confirm before transport.
+    reviewAndConfirm();
 
     await waitFor(() => {
       expect(mutateAsyncMock).toHaveBeenCalledTimes(1);
@@ -154,8 +161,8 @@ describe("MovimientosPage form submission (Issue #98)", () => {
     expect(mutateAsyncMock).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "credit_expense",
-        accountToId: "acc-card-1",
-        bucketId: "bkt-dinner",
+        accountToId: "10000000-0000-4000-8000-000000000001",
+        bucketId: "20000000-0000-4000-8000-000000000001",
         amountTo: "30000",
         bucketAmount: "12000",
         sharedWith: "Diego",
@@ -170,13 +177,13 @@ describe("MovimientosPage form submission (Issue #98)", () => {
       target: { value: "15000" },
     });
     fireEvent.change(screen.getByRole("combobox", { name: "Cuenta" }), {
-      target: { value: "acc-card-1" },
+      target: { value: "10000000-0000-4000-8000-000000000001" },
     });
     fireEvent.change(screen.getByRole("combobox", { name: "Categoría" }), {
-      target: { value: "bkt-dinner" },
+      target: { value: "20000000-0000-4000-8000-000000000001" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /cargar movimiento/i }));
+    reviewAndConfirm();
 
     await waitFor(() => {
       expect(mutateAsyncMock).toHaveBeenCalledTimes(1);
@@ -185,11 +192,9 @@ describe("MovimientosPage form submission (Issue #98)", () => {
     expect(mutateAsyncMock).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "credit_expense",
-        accountToId: "acc-card-1",
-        bucketId: "bkt-dinner",
+        accountToId: "10000000-0000-4000-8000-000000000001",
+        bucketId: "20000000-0000-4000-8000-000000000001",
         amountTo: "15000",
-        bucketAmount: undefined,
-        sharedWith: undefined,
       }),
     );
   });
@@ -198,14 +203,17 @@ describe("MovimientosPage form submission (Issue #98)", () => {
     render(<MovimientosPage dedicated />);
     fireEvent.click(screen.getByRole("button", { name: /pagó un contacto/i }));
     fireEvent.change(screen.getByLabelText(/monto/i), { target: { value: "50000" } });
-    fireEvent.change(screen.getByLabelText(/contacto que pagó/i), { target: { value: "contact-cami" } });
-    fireEvent.change(screen.getByRole("combobox", { name: "Categoría" }), { target: { value: "bkt-dinner" } });
+    fireEvent.change(screen.getByLabelText(/contacto que pagó/i), { target: { value: "30000000-0000-4000-8000-000000000001" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Categoría" }), { target: { value: "20000000-0000-4000-8000-000000000001" } });
     fireEvent.change(screen.getByLabelText(/mi parte/i), { target: { value: "30000" } });
-    fireEvent.click(screen.getByRole("button", { name: /cargar movimiento/i }));
+    fireEvent.click(screen.getByRole("button", { name: /revisar movimiento/i }));
+    expect(screen.getByRole("region", { name: /revisar movimiento/i }).textContent).toMatch(/deuda pendiente con el contacto/i);
+    expect(mutateAsyncMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /confirmar y registrar/i }));
 
     await waitFor(() => expect(mutateAsyncMock).toHaveBeenCalledTimes(1));
     expect(mutateAsyncMock).toHaveBeenCalledWith(expect.objectContaining({
-      type: "contact_expense", contactId: "contact-cami", bucketId: "bkt-dinner", amount: "50000", bucketAmount: "30000",
+      type: "contact_expense", contactId: "30000000-0000-4000-8000-000000000001", bucketId: "20000000-0000-4000-8000-000000000001", amount: "50000", bucketAmount: "30000",
     }));
   });
 
@@ -216,10 +224,10 @@ describe("MovimientosPage form submission (Issue #98)", () => {
       target: { value: "20000" },
     });
     fireEvent.change(screen.getByRole("combobox", { name: "Cuenta" }), {
-      target: { value: "acc-bank-1" },
+      target: { value: "10000000-0000-4000-8000-000000000002" },
     });
     fireEvent.change(screen.getByRole("combobox", { name: "Categoría (opcional)" }), {
-      target: { value: "bkt-dinner" },
+      target: { value: "20000000-0000-4000-8000-000000000001" },
     });
 
     const sharedCheckbox = screen.getByRole("checkbox", {
@@ -234,7 +242,7 @@ describe("MovimientosPage form submission (Issue #98)", () => {
       target: { value: "8000" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /cargar movimiento/i }));
+    reviewAndConfirm();
 
     await waitFor(() => {
       expect(mutateAsyncMock).toHaveBeenCalledTimes(1);
@@ -243,8 +251,8 @@ describe("MovimientosPage form submission (Issue #98)", () => {
     expect(mutateAsyncMock).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "expense",
-        accountFromId: "acc-bank-1",
-        bucketId: "bkt-dinner",
+        accountFromId: "10000000-0000-4000-8000-000000000002",
+        bucketId: "20000000-0000-4000-8000-000000000001",
         amountFrom: "20000",
         bucketAmount: "8000",
         sharedWith: "Ana",

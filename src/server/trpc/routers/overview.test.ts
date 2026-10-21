@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeEach } from "vitest";
 
 import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
+import { appendContactLedgerEntry } from "@/server/services/contacts";
 
 async function authedCaller(userId: string) {
   const ctx = await createTRPCContext({
@@ -419,5 +421,82 @@ describe("dashboard read model", () => {
     expect(result.summary.recentMovements.map((row) => row.description)).toEqual(["Entry 8", "Entry 7", "Entry 6", "Entry 5", "Entry 4", "Entry 3"]);
     expect(result.summary.recentMovements[0].amountTo).toBe("10");
     expect(result.summary.recentMovements[0].occurredAt).toBe("2026-01-08T12:00:00.000Z");
+  });
+});
+
+describe("overview.get - inclusive net worth", () => {
+  it("counts current ledger balances and only open legacy recovery remainder, including archived contacts", async () => {
+    await db.user.update({ where: { id: userId }, data: { fxRateUsdArs: "1000" } });
+    const api = await authedCaller(userId);
+    const arsAccount = await api.account.create({ name: "Synthetic ARS", type: "bank", currency: "ARS", initialBalance: "1100" });
+    const usdAccount = await api.account.create({ name: "Synthetic USD", type: "wallet", currency: "USD", initialBalance: "100" });
+    const { account: arsCard } = await api.account.createCreditCard({ name: "Synthetic card ARS", currency: "ARS" });
+    const { account: usdCard } = await api.account.createCreditCard({ name: "Synthetic card USD", currency: "USD" });
+    const arsBucket = await api.bucket.create({ name: "Synthetic shared ARS", currency: "ARS" });
+    const usdBucket = await api.bucket.create({ name: "Synthetic shared USD", currency: "USD" });
+    await api.movement.create({ type: "credit_expense", accountToId: arsCard.id, bucketId: arsBucket.id, amountTo: "200" });
+    await api.movement.create({ type: "credit_expense", accountToId: usdCard.id, bucketId: usdBucket.id, amountTo: "10" });
+
+    const shared = await api.movement.create({
+      type: "expense", accountFromId: arsAccount.id, amountFrom: "100", bucketId: arsBucket.id,
+      bucketAmount: "70", sharedWith: "Synthetic current contact",
+    });
+    const sharedRecovery = await db.recovery.findFirstOrThrow({ where: { userId, movementId: shared.id, status: "open" } });
+    await api.recovery.settle({ clientMutationId: randomUUID(), recoveryId: sharedRecovery.id, amount: "10", accountToId: arsAccount.id });
+
+    const legacyArs = await db.movement.create({ data: {
+      userId, type: "expense", accountFromId: arsAccount.id, amountFrom: "40", currencyFrom: "ARS",
+      occurredAt: new Date(), sharedWith: "Synthetic legacy ARS", aRecuperar: "30",
+    } });
+    const legacyUsd = await db.movement.create({ data: {
+      userId, type: "expense", accountFromId: usdAccount.id, amountFrom: "20", currencyFrom: "USD",
+      occurredAt: new Date(), sharedWith: "Synthetic legacy USD", aRecuperar: "15",
+    } });
+    const [legacyArsRecovery] = await Promise.all([
+      db.recovery.create({ data: { userId, movementId: legacyArs.id, amount: "30", currency: "ARS" } }),
+      db.recovery.create({ data: { userId, movementId: legacyUsd.id, amount: "15", currency: "USD" } }),
+    ]);
+    await api.recovery.settle({ clientMutationId: randomUUID(), recoveryId: legacyArsRecovery.id, amount: "5", accountToId: arsAccount.id });
+
+    const archivedContact = await db.contact.create({ data: { userId, name: "Synthetic archived contact", normalizedName: "synthetic archived contact" } });
+    await appendContactLedgerEntry(db, userId, { contactId: archivedContact.id, currency: "ARS", amount: "7", description: "Synthetic archived credit" });
+    await appendContactLedgerEntry(db, userId, { contactId: archivedContact.id, currency: "ARS", amount: "-11", description: "Synthetic archived payable" });
+    await appendContactLedgerEntry(db, userId, { contactId: archivedContact.id, currency: "USD", amount: "4", description: "Synthetic archived USD credit" });
+    await appendContactLedgerEntry(db, userId, { contactId: archivedContact.id, currency: "USD", amount: "-9", description: "Synthetic archived USD payable" });
+    await db.contact.update({ where: { id: archivedContact.id }, data: { archivedAt: new Date() } });
+
+    const otherUser = await db.user.create({ data: { email: "overview-other@buckets.test", passwordHash: "synthetic" } });
+    const otherContact = await db.contact.create({ data: { userId: otherUser.id, name: "Private contact", normalizedName: "private contact" } });
+    await appendContactLedgerEntry(db, otherUser.id, { contactId: otherContact.id, currency: "ARS", amount: "9999", description: "Must not leak" });
+    const otherMovement = await db.movement.create({ data: {
+      userId: otherUser.id, type: "expense", accountFromId: null, amountFrom: null, currencyFrom: "ARS",
+      occurredAt: new Date(), sharedWith: "Private legacy", aRecuperar: "9999",
+    } });
+    await db.recovery.create({ data: { userId: otherUser.id, movementId: otherMovement.id, amount: "9999", currency: "ARS" } });
+
+    const overview = await api.overview.get();
+    expect(overview.netWorth.assetsByCurrency).toEqual([
+      { currency: "ARS", amount: "975" }, { currency: "USD", amount: "80" },
+    ]);
+    expect(overview.netWorth.cardDebtByCurrency).toEqual([
+      { currency: "ARS", amount: "200" }, { currency: "USD", amount: "10" },
+    ]);
+    expect(overview.netWorth.contactCreditByCurrency).toEqual([
+      { currency: "ARS", amount: "27" }, { currency: "USD", amount: "4" },
+    ]);
+    expect(overview.netWorth.contactDebtByCurrency).toEqual([
+      { currency: "ARS", amount: "11" }, { currency: "USD", amount: "9" },
+    ]);
+    expect(overview.netWorth.legacyRecoveryByCurrency).toEqual([
+      { currency: "ARS", amount: "25" }, { currency: "USD", amount: "15" },
+    ]);
+    expect(overview.netWorth.netWorthByCurrency).toEqual([
+      { currency: "ARS", amount: "816" }, { currency: "USD", amount: "80" },
+    ]);
+    expect(overview.netWorth.netWorthArs).toBe("80816");
+    expect(overview.netWorth.netWorthUsd).toBe("80.816");
+    expect(overview.summary.recoveryTotals).toEqual([
+      { currency: "ARS", total: "45", count: 2 }, { currency: "USD", total: "15", count: 1 },
+    ]);
   });
 });

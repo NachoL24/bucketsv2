@@ -57,11 +57,13 @@ export async function confirmReminder(db: PrismaClient, userId: string, reminder
   return db.$transaction(async (tx) => {
     const claimed = await tx.reminder.updateMany({ where: { id: reminderId, userId, status: "pending" }, data: { status: "confirmed", respondedAt: new Date() } });
     if (!claimed.count) conflict("Recordatorio ya fue respondido o no existe.");
-    const reminder = await tx.reminder.findUniqueOrThrow({ where: { id: reminderId } });
+    const reminder = await tx.reminder.findFirst({ where: { id: reminderId, userId } });
+    if (!reminder) conflict("Recordatorio ya fue respondido o no existe.");
     const [account, user] = await Promise.all([
-      tx.account.findUniqueOrThrow({ where: { id: reminder.accountId } }),
+      tx.account.findFirst({ where: { id: reminder.accountId, userId, archivedAt: null } }),
       tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } }),
     ]);
+    if (!account) throw new TRPCError({ code: "NOT_FOUND", message: "Cuenta no encontrada." });
     const actualAmount = amount ?? reminder.amountExpected.toString();
     const occurredAt = fromZonedTime(`${reminder.scheduledFor.toISOString().slice(0, 10)}T12:00:00`, user.timezone).toISOString();
     return createMovement(tx, userId, account.type === "credit_card"

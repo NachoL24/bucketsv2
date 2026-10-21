@@ -3,8 +3,8 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
 import { TRPCProvider } from "@/trpc/react";
+import { AppearanceProvider } from "@/features/theme/provider";
 import { OfflineRuntime } from "@/components/offline-runtime";
-import { OfflineSyncRuntime } from "@/components/offline-sync-runtime";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -20,7 +20,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#11101A",
+  themeColor: [{ media: "(prefers-color-scheme: dark)", color: "#101714" }, { media: "(prefers-color-scheme: light)", color: "#f5f8f5" }],
 };
 
 export const metadata: Metadata = {
@@ -37,14 +37,16 @@ export default function RootLayout({
   return (
     <html
       lang="es"
+      suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
+        <AppearanceProvider>
         <OfflineRuntime />
         <TRPCProvider>
-          <OfflineSyncRuntime />
           {children}
         </TRPCProvider>
+        </AppearanceProvider>
       </body>
     </html>
   );

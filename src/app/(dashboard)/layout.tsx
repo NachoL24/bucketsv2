@@ -1,10 +1,10 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { auth } from "@/server/auth";
 import { DashboardNav } from "@/components/dashboard-nav";
 import { Toaster } from "@/components/ui/sonner";
-import { QuickAddMenu } from "@/components/quick-add-menu";
+import { OfflineSyncRuntime } from "@/components/offline-sync-runtime";
+import { z } from "zod";
 
 // Guard de rutas autenticadas. Sin sesión -> /login.
 export default async function DashboardLayout({
@@ -14,13 +14,14 @@ export default async function DashboardLayout({
 }) {
   const session = await auth();
   if (!session) redirect("/login");
+  const ownerResult = z.string().uuid().safeParse(session.user?.id);
+  const ownerUserId = ownerResult.success ? ownerResult.data : null;
   return (
     <div className="ambient-glow min-h-full bg-background">
+      <OfflineSyncRuntime ownerUserId={ownerUserId} />
       <DashboardNav />
-      <QuickAddMenu />
-      <main className="app-main min-h-full px-4 pt-6 sm:px-6 md:ml-64 md:px-8 md:py-8 lg:px-10">
+      <main className="app-main app-surface">
         <div className="mx-auto w-full max-w-7xl">
-          <nav aria-label="Herramientas financieras" className="mb-4 flex flex-wrap gap-4 text-sm"><Link href="/historial">Historial</Link><Link href="/cuotas">Cuotas</Link><Link href="/reglas">Reglas</Link><Link href="/cuenta-corriente">Cuenta corriente</Link><Link href="/reportes">Reportes</Link></nav>
           {children}
         </div>
       </main>

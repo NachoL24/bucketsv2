@@ -9,6 +9,9 @@ export function MonthlyCashFlowChart({
   currency: string;
   href: (month: string, flow: "income" | "expense") => string;
 }) {
+  if (points.length === 0) {
+    return <p className="report-empty">No hay movimientos en {currency} en este período.</p>;
+  }
   const max = Math.max(
     1,
     ...points.flatMap((p) => [Number(p.income), Number(p.expenses)]),
@@ -30,8 +33,8 @@ export function MonthlyCashFlowChart({
             <g key={p.month}>
               {(
                 [
-                  ["income", "#059669"],
-                  ["expenses", "#7c3aed"],
+                  ["income", "var(--chart-1)"],
+                  ["expenses", "var(--chart-3)"],
                 ] as const
               ).map(([field, color], i) => {
                 const height = Math.max(1, (Number(p[field]) / max) * 125);
@@ -48,7 +51,7 @@ export function MonthlyCashFlowChart({
                     <rect
                       x={index * 60 + i * 20 + 10}
                       y={145 - height}
-                      width="17"
+                      width="20"
                       height={height}
                       fill={color}
                     />
@@ -58,7 +61,7 @@ export function MonthlyCashFlowChart({
               <text
                 x={index * 60 + 10}
                 y="167"
-                fontSize="9"
+                fontSize="11"
                 fill="currentColor"
               >
                 {p.month}

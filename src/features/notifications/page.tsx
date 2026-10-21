@@ -32,6 +32,7 @@ export function NotificationReviewPage({
   create,
   client,
   allowOfflineQueue = true,
+  ownerUserId,
 }: {
   overview: { data?: NotificationOverview | null };
   create: {
@@ -40,6 +41,7 @@ export function NotificationReviewPage({
   };
   client: FeatureClient;
   allowOfflineQueue?: boolean;
+  ownerUserId?: string;
 }) {
   const reviewRequests = useRef(new Map<string, string>());
   const [ruleDecision, setRuleDecision] = useState<Awaited<
@@ -146,11 +148,14 @@ export function NotificationReviewPage({
           );
           return;
         }
+        if (!ownerUserId?.trim()) {
+          throw new Error("Se requiere una sesión autenticada para guardar el movimiento.");
+        }
         await new IndexedDbOutboxRepository().enqueue({
           clientMutationId,
           payload,
           createdAt: new Date().toISOString(),
-        });
+        }, ownerUserId);
       }
       await markConfirmed(reviewing.id);
       setReviewing(null);
@@ -274,7 +279,7 @@ export function NotificationReviewPage({
                       "El texto original ya no está disponible. Podés revisar y completar los datos del movimiento."}
                   </p>
                   {candidate.confidence === "low" && (
-                    <p className="text-sm text-amber-600">
+                    <p className="text-sm text-warning">
                       Revisá los datos detectados antes de confirmar.
                     </p>
                   )}

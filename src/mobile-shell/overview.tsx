@@ -1,7 +1,11 @@
+import { AccountCard, type AccountAction } from "@/components/account-card";
+import { Settings2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { UpcomingReminders } from "@/features/recurring/upcoming";
 import { DashboardSettings } from "@/features/dashboard/settings";
 import { DashboardContent } from "@/features/dashboard/content";
 import type { FeatureClient } from "@/features/shared/client";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { getOverview } from "@/server/services/overview";
 import { IndexedDbOverviewSnapshotRepository } from "@/lib/offline/overview-snapshot-repository";
 import {
@@ -13,17 +17,28 @@ import { formatCurrency } from "@/lib/format";
 import { getMobileApiBaseUrl } from "./auth-client";
 import { refreshSession } from "./session-lifecycle";
 
-type Overview = Awaited<ReturnType<typeof getOverview>>;
+export type MobileOverviewData = Awaited<ReturnType<typeof getOverview>>;
+type Overview = MobileOverviewData;
 const repository = new IndexedDbOverviewSnapshotRepository();
 
 export function MobileOverview({
   userId,
   route,
   client,
+  onSelectAccount,
+  onAccountAction,
+  onSelectBucket,
+  onOverview,
+  refreshVersion = 0,
 }: {
   userId: string;
   route: string;
   client: FeatureClient;
+  onSelectAccount?: (id: string) => void;
+  onAccountAction?: (id: string, action: AccountAction) => void;
+  onSelectBucket?: (id: string) => void;
+  onOverview?: (data: Overview) => void;
+  refreshVersion?: number;
 }) {
   const [snapshot, setSnapshot] = useState<{
     userId: string;
@@ -33,6 +48,8 @@ export function MobileOverview({
   }>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const currentUserId = useRef(userId);
+  currentUserId.current = userId;
   useEffect(() => {
     const online = () => setAttempt((value) => value + 1);
     window.addEventListener("online", online);
@@ -55,6 +72,7 @@ export function MobileOverview({
           capturedAt: cached.capturedAt,
           cached: true,
         });
+      if (cached) onOverview?.(cached.data as Overview);
       const session = await refreshSession();
       if (!session || session.user.id !== userId || cancelled) return;
       const timeout = setTimeout(() => controller.abort(), 10_000);
@@ -77,6 +95,7 @@ export function MobileOverview({
           capturedAt,
           cached: false,
         });
+        onOverview?.(data as Overview);
         try {
           await repository.save({
             userId,
@@ -99,7 +118,7 @@ export function MobileOverview({
       cancelled = true;
       controller.abort();
     };
-  }, [userId, attempt]);
+  }, [userId, attempt, refreshVersion, onOverview]);
   // Do not display an earlier account's data during a user change.
   const current = snapshot?.userId === userId ? snapshot : undefined;
   const retry = (
@@ -121,38 +140,62 @@ export function MobileOverview({
   const { accounts, buckets } = current.data;
   return (
     <section aria-label="Resumen local">
-      {retry}
-      <p role="status">
-        {current.cached ? "Último resumen guardado" : "Resumen actualizado"} ·{" "}
-        {new Date(current.capturedAt).toLocaleString("es-AR")}
-      </p>
+      {route !== "summary" && retry}
       {route === "summary" && (
-        <DashboardSettings key={userId} userId={userId} client={client}>
-          {(preferences) => (
-            <DashboardContent data={current.data} preferences={preferences} />
+        <DashboardSettings key={userId} userId={userId} client={client} settingsPanelPlacement="caller">
+          {(preferences, { openSettings, settingsPanel }) => (
+            <>
+            {settingsPanel}
+            <DashboardContent
+              data={current.data}
+              preferences={preferences}
+              settingsAction={<Button variant="ghost" className="daily-settings" aria-label="Personalizar" onClick={openSettings}><Settings2 aria-hidden="true" className="size-4" /></Button>}
+              upcoming={<UpcomingReminders client={client} />}
+              onEditFxRate={async (rate) => {
+                const ownerId = userId;
+                if (currentUserId.current !== ownerId) {
+                  throw new Error("La sesión cambió. Volvé a intentar.");
+                }
+                await client.userSetFxRate({ rate });
+                if (currentUserId.current === ownerId) {
+                  setAttempt((value) => value + 1);
+                }
+              }}
+            />
+            </>
           )}
         </DashboardSettings>
       )}
       {route === "accounts" && (
         <div>
           <h2>Cuentas</h2>
-          {accounts.map((a) => (
-            <p key={a.id}>
-              {a.name} · {formatCurrency(a.balance, a.currency)}
-            </p>
-          ))}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{accounts.map(account => <AccountCard key={account.id} account={account}
+            renderOpen={children => <button type="button" className="account-card-open" aria-label={`Abrir cuenta ${account.name}`} onClick={() => onSelectAccount?.(account.id)}>{children}</button>}
+            onAction={action => onAccountAction ? onAccountAction(account.id, action) : onSelectAccount?.(account.id)}
+          />)}</div>
         </div>
       )}
       {route === "buckets" && (
         <div>
           <h2>Buckets</h2>
           {buckets.map((b) => (
-            <p key={b.id}>
-              {b.name} · {formatCurrency(b.available, b.currency)}
-            </p>
+            <button
+              type="button"
+              key={b.id}
+              aria-label={`Abrir bucket ${b.name}`}
+              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3 text-left"
+              onClick={() => onSelectBucket?.(b.id)}
+            >
+              <span>{b.name}</span>
+              <span className="shrink-0 tabular-nums">{formatCurrency(b.available, b.currency)}</span>
+            </button>
           ))}
         </div>
       )}
+      <p role="status" className={route === "summary" ? "daily-freshness" : undefined}>
+        {current.cached ? "Último resumen guardado" : "Resumen actualizado"} ·{" "}
+        {new Date(current.capturedAt).toLocaleString("es-AR")}
+      </p>
     </section>
   );
 }

@@ -30,7 +30,7 @@ export async function convertPaymentSlice(
   if (!card) badRequest("Esta conversión es solo para buckets de pago de tarjeta.");
   if (input.sliceCurrency === bucket.currency) badRequest("Ese slice ya está en la moneda del sobre.");
 
-  const slices = await bucketSlicesFor(db, bucket.id);
+  const slices = await bucketSlicesFor(db, bucket.id, userId);
   const pending = slices.reserves[input.sliceCurrency] ?? new Decimal(0);
   const amount = money(input.amount);
   if (amount.lte(0)) badRequest("El monto debe ser mayor a 0.");
@@ -74,8 +74,8 @@ async function paymentBucketState(db: PrismaClient, userId: string, bucketId: st
   const card = await db.account.findFirst({ where: { userId, paymentBucketId: bucketId } });
   if (!card) badRequest("Esta operación es solo para buckets de pago de tarjeta.");
   const [{ firm, currency }, debt] = await Promise.all([
-    bucketSlicesFor(db, bucketId),
-    accountBalanceFor(db, card.id),
+    bucketSlicesFor(db, bucketId, userId),
+    accountBalanceFor(db, card.id, userId),
   ]);
   return { firm, debt, currency };
 }
@@ -122,7 +122,7 @@ export async function paymentReleaseForeignSlice(
   if (firm.lt(debt)) {
     badRequest("Primero cubrí el faltante en la moneda de la tarjeta antes de liberar una reserva extranjera.");
   }
-  const slices = await bucketSlicesFor(db, input.bucketId);
+  const slices = await bucketSlicesFor(db, input.bucketId, userId);
   const available = slices.reserves[input.sourceCurrency] ?? new Decimal(0);
   const amount = money(input.amount);
   if (amount.gt(available)) {

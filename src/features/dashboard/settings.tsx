@@ -1,6 +1,15 @@
 "use client";
 import React, { useEffect, useState, type ReactNode } from "react";
 import type { FeatureClient } from "@/features/shared/client";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   dashboardPreferences,
   moduleLabels,
@@ -21,10 +30,15 @@ export function DashboardSettings({
   userId,
   client,
   children,
+  settingsPanelPlacement = "before-children",
 }: {
   userId: string;
   client: FeatureClient;
-  children: (preferences: DashboardPreferences) => ReactNode;
+  children: (
+    preferences: DashboardPreferences,
+    controls: { openSettings: () => void; settingsPanel: ReactNode },
+  ) => ReactNode;
+  settingsPanelPlacement?: "before-children" | "caller";
 }) {
   const cacheKey = `buckets:dashboard:${userId}:v1`;
   const [saved, setSaved] = useState(
@@ -34,6 +48,7 @@ export function DashboardSettings({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => {
     let active = true;
     client
@@ -82,32 +97,34 @@ export function DashboardSettings({
       setBusy(false);
     }
   };
-  return (
-    <>
-      <details className="rounded-xl border p-4">
-        <summary className="cursor-pointer font-medium">
-          Personalizar resumen
-        </summary>
-        <p className="my-2 text-sm">
-          Las alertas de integridad y reconciliación siempre se muestran.
-        </p>
-        <fieldset disabled={loading || busy} className="space-y-3">
+  const settingsPanel = (
+    <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
+      <DialogContent className="max-h-[85dvh] max-w-xl overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Personalizar resumen</DialogTitle>
+          <DialogDescription>
+            Elegí qué módulos mostrar. Las flechas ordenan los módulos de Más detalles de tus finanzas; la vista diaria mantiene su distribución. El panorama patrimonial y las alertas de integridad siempre permanecen disponibles.
+          </DialogDescription>
+        </DialogHeader>
+        <fieldset disabled={loading || busy} className="space-y-4">
           <div className="flex flex-wrap gap-2">
             {(["simple", "budget", "patrimonio"] as const).map((name) => (
-              <button
+              <Button
                 key={name}
                 type="button"
-                className="rounded border px-3 py-2"
+                variant="outline"
+                className="min-h-11"
                 onClick={() => setDraft(preset(name))}
               >
                 Preset {name}
-              </button>
+              </Button>
             ))}
           </div>
-          <ol className="space-y-2">
+          <p id="dashboard-order-help" className="text-sm text-muted-foreground">Orden de los detalles. Ocultar Dinero y presupuesto, Salud de buckets o Actividad reciente también oculta su bloque en la vista diaria.</p>
+          <ol aria-describedby="dashboard-order-help" className="space-y-2">
             {draft.order.map((id, index) => (
-              <li key={id} className="flex flex-wrap items-center gap-2">
-                <label className="min-w-40 flex-1">
+              <li key={id} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">
+                <label className="flex min-h-11 min-w-40 flex-1 items-center gap-2">
                   <input
                     type="checkbox"
                     checked={!draft.hidden.includes(id)}
@@ -119,14 +136,16 @@ export function DashboardSettings({
                           : [...draft.hidden, id],
                       })
                     }
-                  />{" "}
+                  />
                   {moduleLabels[id]}
                 </label>
                 {([-1, 1] as const).map((delta) => (
-                  <button
+                  <Button
                     key={delta}
                     type="button"
-                    className="rounded border p-2"
+                    variant="outline"
+                    size="icon"
+                    className="size-11"
                     disabled={
                       index + delta < 0 || index + delta >= draft.order.length
                     }
@@ -141,29 +160,42 @@ export function DashboardSettings({
                     }}
                   >
                     {delta < 0 ? "↑" : "↓"}
-                  </button>
+                  </Button>
                 ))}
               </li>
             ))}
           </ol>
-          <button
-            type="button"
-            className="rounded border px-3 py-2"
-            onClick={() => void save()}
-          >
-            Guardar resumen
-          </button>
-          <button
-            type="button"
-            className="ml-2 rounded border px-3 py-2"
-            onClick={() => setDraft(saved)}
-          >
-            Descartar cambios
-          </button>
+          <p role="status" aria-live="polite">
+            {loading ? "Cargando preferencias…" : message}
+          </p>
         </fieldset>
-        <p role="status">{loading ? "Cargando preferencias…" : message}</p>
-      </details>
-      {children(saved)}
+        <DialogFooter className="sm:justify-between">
+          <Button type="button" variant="ghost" className="min-h-11" onClick={() => setDraft(saved)}>
+            Descartar cambios
+          </Button>
+          <Button type="button" className="min-h-11" onClick={() => void save()} disabled={loading || busy}>
+            Guardar resumen
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+  const content = children(saved, {
+    openSettings: () => setSettingsOpen(true),
+    settingsPanel,
+  });
+  return settingsPanelPlacement === "caller" ? content : (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-11"
+        onClick={() => setSettingsOpen(true)}
+      >
+        Personalizar resumen
+      </Button>
+      {settingsPanel}
+      {content}
     </>
   );
 }

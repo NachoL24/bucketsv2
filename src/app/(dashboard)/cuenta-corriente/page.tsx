@@ -1,2 +1,2 @@
 import { ContactsWorkspace } from "@/features/contacts/page";
-export default function Page() { return <main className="px-4 py-5 pb-24 md:px-8"><ContactsWorkspace /></main>; }
+export default function Page() { return <section className="app-surface"><ContactsWorkspace /></section>; }

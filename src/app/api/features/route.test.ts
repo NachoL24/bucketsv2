@@ -82,6 +82,21 @@ it("uses authenticated identity, supports native CORS, and rejects prototype/ove
     ).status,
   ).toBe(413);
 });
+it("dispatches the FX setting through the authenticated feature-handler scope", async () => {
+  const setFxRate = vi.fn().mockResolvedValue({ ok: true });
+  mocks.handlers.mockReturnValue({ userSetFxRate: setFxRate });
+  const reply = await POST(request(
+    {
+      authorization: "Bearer bkt_mobile_at_synthetic",
+      origin: "https://localhost",
+    },
+    { operation: "userSetFxRate", input: { rate: "1250", userId: "attacker" } },
+  ));
+
+  expect(reply.status).toBe(200);
+  expect(mocks.handlers).toHaveBeenCalledWith("database", "owner");
+  expect(setFxRate).toHaveBeenCalledWith({ rate: "1250", userId: "attacker" });
+});
 it("returns reviewable domain errors and redacts unexpected auth/database failures", async () => {
   mocks.operation.mockRejectedValue(
     new TRPCError({

@@ -2,10 +2,12 @@
  * @vitest-environment jsdom
  */
 import React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 import { SecureSession, type MobileSecureSession } from "@/lib/mobile/secure-session";
+import { IndexedDbOutboxRepository } from "@/lib/offline/outbox";
 import { logoutSession, readSession, refreshSession } from "./session-lifecycle";
 import { MobileShell } from "./shell";
 
@@ -18,7 +20,24 @@ vi.mock("@/lib/mobile/secure-session", () => ({
   },
 }));
 
-vi.mock("./overview", () => ({ MobileOverview: () => null }));
+vi.mock("./overview", () => ({
+  MobileOverview: ({ route, onSelectAccount, onSelectBucket }: {
+    route: string;
+    onSelectAccount?: (id: string) => void;
+    onSelectBucket?: (id: string) => void;
+  }) => (
+    <div>
+      {route === "summary" && <a href="/movimientos/nuevo">Registrar movimiento</a>}
+      {route === "accounts" && <button type="button" onClick={() => onSelectAccount?.("account-1")}>Select test account</button>}
+      {route === "buckets" && <button type="button" onClick={() => onSelectBucket?.("bucket-1")}>Select test bucket</button>}
+    </div>
+  ),
+}));
+
+vi.mock("./bucket-workspace", () => ({
+  NativeBucketCreate: () => null,
+  NativeBucketDetail: ({ id }: { id: string }) => <div data-testid="native-bucket-detail">Bucket {id}</div>,
+}));
 
 // Mock session lifecycle module
 vi.mock("./session-lifecycle", () => ({
@@ -45,7 +64,13 @@ const mockSession: MobileSecureSession = {
 describe("MobileShell (Local Capacitor Static Bundle)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(window, "scrollTo").mockImplementation(() => {});
     vi.mocked(readSession).mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   describe("Requirement (1) & (2): Boot session lifecycle refresh guard", () => {
@@ -81,9 +106,9 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
       vi.mocked(refreshSession).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
       render(<MobileShell />);
       await screen.findByTestId("mobile-dashboard-shell");
-      fireEvent.click(screen.getByRole("tab", { name: "Accounts" }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Cuentas" }));
       expect(screen.getByTestId("route-accounts")).toBeInTheDocument();
-      fireEvent.click(screen.getByRole("tab", { name: "Buckets" }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Sobres" }));
       expect(screen.getByTestId("route-buckets")).toBeInTheDocument();
       expect(refreshSession).toHaveBeenCalledTimes(1);
       await act(async () => { finish(mockSession); });
@@ -211,7 +236,14 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
       expect(screen.queryByTestId("mobile-login-screen")).not.toBeInTheDocument();
     });
 
-    it("navigates between offline routes via bottom navigation", async () => {
+    it("opens the shared movement form from the summary action and resets scroll", async () => {
+      render(<MobileShell initialRoute="summary" />);
+      fireEvent.click(await screen.findByRole("link", { name: "Registrar movimiento" }));
+      expect(await screen.findByTestId("route-register")).toBeInTheDocument();
+      expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+    });
+
+    it("navigates between supported routes via shared navigation", async () => {
       render(<MobileShell initialRoute="summary" />);
 
       await waitFor(() => {
@@ -219,33 +251,222 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
       });
 
       // Navigate to Accounts
-      fireEvent.click(screen.getByRole("tab", { name: /cuentas|accounts/i }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Cuentas" }));
+      expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
       await waitFor(() => {
         expect(screen.getByTestId("route-accounts")).toBeInTheDocument();
       });
 
       // Navigate to Buckets
-      fireEvent.click(screen.getByRole("tab", { name: /buckets/i }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Sobres" }));
       await waitFor(() => {
         expect(screen.getByTestId("route-buckets")).toBeInTheDocument();
       });
 
-      // Navigate to Movements
-      fireEvent.click(screen.getByRole("tab", { name: /movimientos|movements/i }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Historial" }));
+      await waitFor(() => expect(screen.getByTestId("route-history")).toBeInTheDocument());
+    });
+
+    it("opens the selected bucket's native detail instead of leaving the list as the destination", async () => {
+      render(<MobileShell initialRoute="buckets" />);
+
+      fireEvent.click(await screen.findByRole("button", { name: "Select test bucket" }));
+
+      expect(await screen.findByTestId("native-bucket-detail")).toHaveTextContent("bucket-1");
+    });
+
+    it("uses the shared mobile navigation and routes Register and History to distinct real screens", async () => {
+      render(<MobileShell initialRoute="summary" />);
+      await screen.findByTestId("route-summary");
+
+      fireEvent.click(screen.getByRole("button", { name: "Más" }));
+      fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Registrar movimiento" }));
+      await screen.findByTestId("route-register");
+
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Historial" }));
+      await screen.findByTestId("route-history");
+    });
+
+    it("mounts the recent 50-movement workspace on Register", async () => {
+      vi.mocked(refreshSession).mockResolvedValue(mockSession);
+      vi.mocked(readSession).mockResolvedValue(mockSession);
+      vi.stubEnv("VITE_MOBILE_API_BASE_URL", "https://localhost:3000");
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+        const request = JSON.parse(String(init?.body)) as { operation: string };
+        const data = request.operation === "featureOptions"
+          ? { accounts: [], buckets: [], contacts: [], fxRateUsdArs: null }
+          : { rows: [], count: 0, page: 0, accounts: [], buckets: [], totals: [] };
+        return { ok: true, status: 200, json: async () => ({ data }) } as Response;
+      });
+      render(<MobileShell initialRoute="summary" />);
+      await screen.findByTestId("route-summary");
+      fireEvent.click(screen.getByRole("button", { name: "Más" }));
+      fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Registrar movimiento" }));
+
+      expect(await screen.findByText("Todavía no hay movimientos recientes.")).toBeInTheDocument();
+      expect(fetchSpy).toHaveBeenCalledWith("https://localhost:3000/api/features", expect.objectContaining({ body: expect.stringContaining('"operation":"history"') }));
+      expect(fetchSpy).toHaveBeenCalledWith("https://localhost:3000/api/features", expect.objectContaining({ body: expect.stringContaining('"page":0') }));
+      fetchSpy.mockRestore();
+      vi.unstubAllEnvs();
+    });
+
+    it.each([
+      { route: "contacts" as const, path: "/contactos" },
+      { route: "currentAccount" as const, path: "/cuenta-corriente" },
+    ])("renders the real current-account workspace for $path", async ({ route }) => {
+      vi.mocked(readSession).mockResolvedValue(mockSession);
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+        const request = JSON.parse(String(init?.body)) as { operation: string };
+        const data = request.operation === "contactsWorkspace"
+          ? { contacts: [], detail: null, legacy: [] }
+          : request.operation === "featureOptions"
+            ? { accounts: [], buckets: [], contacts: [], fxRateUsdArs: null }
+            : [];
+        return { ok: true, status: 200, json: async () => ({ data }) } as Response;
+      });
+      vi.stubEnv("VITE_MOBILE_API_BASE_URL", "https://localhost:3000");
+
+      render(<MobileShell initialRoute={route === "currentAccount" ? "summary" : route} />);
+      if (route === "currentAccount") {
+        await screen.findByTestId("route-summary");
+        fireEvent.click(screen.getByRole("button", { name: "Más" }));
+        fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Cuenta corriente" }));
+      }
+
+      expect(await screen.findByRole("heading", { name: "Cuenta corriente compartida" })).toBeInTheDocument();
       await waitFor(() => {
-        expect(screen.getByTestId("route-movements")).toBeInTheDocument();
+        expect(fetchSpy).toHaveBeenCalledWith("https://localhost:3000/api/features", expect.objectContaining({ body: expect.stringContaining('"operation":"contactsWorkspace"') }));
+      });
+      fetchSpy.mockRestore();
+      vi.unstubAllEnvs();
+    });
+
+    it("does not publish delayed workspace options from a previous authenticated owner", async () => {
+      const firstSession = mockSession;
+      const secondSession: MobileSecureSession = {
+        ...mockSession,
+        accessToken: "second-user-access-token",
+        refreshToken: "second-user-refresh-token",
+        user: { id: "user-456", email: "second@buckets.test", name: "Second User" },
+      };
+      let storedSession: MobileSecureSession | null = firstSession;
+      vi.mocked(readSession).mockImplementation(async () => storedSession);
+      vi.mocked(refreshSession).mockImplementation(async () => storedSession);
+      vi.mocked(logoutSession).mockImplementation(async () => { storedSession = null; });
+      const deferredOptions = new Map<string, { resolve: (response: Response) => void }>();
+      const featureOptionsCalls: string[] = [];
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        if (String(input).endsWith("/api/mobile/auth/login")) {
+          storedSession = secondSession;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ accessToken: secondSession.accessToken, refreshToken: secondSession.refreshToken, user: secondSession.user }),
+          } as Response;
+        }
+        const token = new Headers(init?.headers).get("Authorization") ?? "";
+        const request = JSON.parse(String(init?.body)) as { operation: string };
+        if (request.operation === "featureOptions") {
+          const owner = token.includes(secondSession.accessToken) ? "second" : "first";
+          featureOptionsCalls.push(owner);
+          return new Promise<Response>((resolve) => deferredOptions.set(owner, { resolve }));
+        }
+        const data = request.operation === "recurrentRuleList" || request.operation === "recurrentRuleListReminders"
+          ? []
+          : { accounts: [], buckets: [], contacts: [], fxRateUsdArs: null };
+        return { ok: true, status: 200, json: async () => ({ data }) } as Response;
+      });
+      vi.stubEnv("VITE_MOBILE_API_BASE_URL", "https://localhost:3000");
+
+      render(<MobileShell initialRoute="summary" />);
+      await screen.findByTestId("route-summary");
+      fireEvent.click(screen.getByRole("button", { name: "Más" }));
+      fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Recurrentes" }));
+      await waitFor(() => expect(featureOptionsCalls).toContain("first"));
+
+      fireEvent.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+      await screen.findByTestId("mobile-login-screen");
+      fireEvent.change(screen.getByLabelText("Email"), { target: { value: secondSession.user.email } });
+      fireEvent.change(screen.getByLabelText("Contraseña"), { target: { value: "secret123" } });
+      fireEvent.click(screen.getByRole("button", { name: "Iniciar sesión" }));
+      await screen.findByTestId("route-summary");
+      fireEvent.click(screen.getByRole("button", { name: "Más" }));
+      fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Recurrentes" }));
+      await waitFor(() => expect(featureOptionsCalls).toContain("second"));
+
+      await act(async () => {
+        deferredOptions.get("second")!.resolve({
+          ok: true, status: 200,
+          json: async () => ({ data: { accounts: [{ id: "account-b", name: "Account B", currency: "ARS", type: "bank" }], buckets: [], contacts: [], fxRateUsdArs: null } }),
+        } as Response);
+      });
+      expect(await screen.findByRole("option", { name: "Account B" })).toBeInTheDocument();
+
+      await act(async () => {
+        deferredOptions.get("first")!.resolve({
+          ok: true, status: 200,
+          json: async () => ({ data: { accounts: [{ id: "account-a", name: "Account A", currency: "ARS", type: "bank" }], buckets: [], contacts: [], fxRateUsdArs: null } }),
+        } as Response);
       });
 
-      // Navigate to Notifications
-      fireEvent.click(screen.getByRole("tab", { name: /avisos|notificaciones|notifications/i }));
-      await waitFor(() => {
-        expect(screen.getByTestId("route-notifications")).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "Account B" })).toBeInTheDocument();
+      expect(screen.queryByRole("option", { name: "Account A" })).not.toBeInTheDocument();
+      fetchSpy.mockRestore();
+      vi.unstubAllEnvs();
+    });
+
+    it("reports an outbox refresh failure without marking a successful sync as failed", async () => {
+      vi.mocked(readSession).mockResolvedValue(mockSession);
+      vi.stubEnv("VITE_MOBILE_API_BASE_URL", "https://localhost:3000");
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (_input, init) => {
+        const request = JSON.parse(String(init?.body)) as { operation: string };
+        const data = request.operation === "featureOptions"
+          ? { accounts: [], buckets: [], contacts: [], fxRateUsdArs: null }
+          : { rows: [], count: 0, page: 0, accounts: [], buckets: [], totals: [] };
+        return { ok: true, status: 200, json: async () => ({ data }) } as Response;
       });
+      let reads = 0;
+      const pendingSpy = vi.spyOn(IndexedDbOutboxRepository.prototype, "pending").mockImplementation(async () => {
+        reads += 1;
+        if (reads === 3) throw new Error("IndexedDB read unavailable");
+        return [];
+      });
+
+      render(<MobileShell initialRoute="register" />);
+
+      expect(await screen.findByTestId("route-register")).toBeInTheDocument();
+      expect(await screen.findByText("No se pudo actualizar el estado de sincronización.")).toBeInTheDocument();
+      expect(screen.queryByText(/No se pudieron sincronizar todos los movimientos/)).not.toBeInTheDocument();
+      pendingSpy.mockRestore();
+    });
+
+    it("exposes real recurring and recovery workspaces while omitting unsupported OAuth destinations", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ data: [] }),
+        } as Response;
+      });
+      render(<MobileShell initialRoute="summary" />);
+      await screen.findByTestId("route-summary");
+      fireEvent.click(screen.getByRole("button", { name: "Más" }));
+      const moreMenu = within(screen.getByRole("region", { name: "Más opciones" }));
+
+      expect(moreMenu.queryByRole("link", { name: "Vincular Google" })).not.toBeInTheDocument();
+      expect(moreMenu.queryByRole("link", { name: "Conexiones" })).not.toBeInTheDocument();
+      fireEvent.click(moreMenu.getByRole("link", { name: "Recurrentes" }));
+      expect(await screen.findByRole("heading", { name: "Recurrentes" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Más" }));
+      fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Recuperos" }));
+      expect(await screen.findByRole("heading", { name: "Recuperos" })).toBeInTheDocument();
+      fetchSpy.mockRestore();
     });
   });
 
-  describe("Zero network / SSR dependency during navigation", () => {
-    it("boots and navigates across all offline routes without making network requests or requiring SSR", async () => {
+  describe("Local shell navigation", () => {
+    it("boots and navigates between summary, accounts, and buckets without requiring SSR", async () => {
       vi.mocked(refreshSession).mockResolvedValue(mockSession);
 
       const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
@@ -259,16 +480,13 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
         expect(screen.getByTestId("route-summary")).toBeInTheDocument();
       });
 
-      // Navigate across all remaining routes offline
       const navTargets = [
-        { tab: /cuentas|accounts/i, testId: "route-accounts" },
-        { tab: /buckets/i, testId: "route-buckets" },
-        { tab: /movimientos|movements/i, testId: "route-movements" },
-        { tab: /avisos|notificaciones|notifications/i, testId: "route-notifications" },
+        { link: "Cuentas", testId: "route-accounts" },
+        { link: "Sobres", testId: "route-buckets" },
       ];
 
       for (const target of navTargets) {
-        fireEvent.click(screen.getByRole("tab", { name: target.tab }));
+        fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: target.link }));
         await waitFor(() => {
           expect(screen.getByTestId(target.testId)).toBeInTheDocument();
         });

@@ -345,9 +345,18 @@ export interface NetWorthCurrencyRow {
 export interface NetWorthResult {
   assetsByCurrency: NetWorthCurrencyRow[];
   cardDebtByCurrency: NetWorthCurrencyRow[];
+  contactCreditByCurrency: NetWorthCurrencyRow[];
+  contactDebtByCurrency: NetWorthCurrencyRow[];
+  legacyRecoveryByCurrency: NetWorthCurrencyRow[];
   netWorthByCurrency: NetWorthCurrencyRow[];
   netWorthArs: string | null;
   netWorthUsd: string | null;
+}
+
+export interface NetWorthContactPositions {
+  contactCreditByCurrency: NetWorthCurrencyRow[];
+  contactDebtByCurrency: NetWorthCurrencyRow[];
+  legacyRecoveryByCurrency: NetWorthCurrencyRow[];
 }
 
 const SUPPORTED_CURRENCIES = ["ARS", "USD"] as const;
@@ -359,9 +368,13 @@ const SUPPORTED_CURRENCIES = ["ARS", "USD"] as const;
 export function calculateNetWorth(
   accounts: AccountForNetWorth[],
   fxRateUsdArs: { toString(): string } | string | number | null | undefined,
+  positions?: Partial<NetWorthContactPositions>,
 ): NetWorthResult {
   const assetsByCurrency: NetWorthCurrencyRow[] = [];
   const cardDebtByCurrency: NetWorthCurrencyRow[] = [];
+  const contactCreditByCurrency: NetWorthCurrencyRow[] = [];
+  const contactDebtByCurrency: NetWorthCurrencyRow[] = [];
+  const legacyRecoveryByCurrency: NetWorthCurrencyRow[] = [];
   const netWorthByCurrency: NetWorthCurrencyRow[] = [];
 
   const netByCcy: Record<string, Decimal> = {};
@@ -375,7 +388,13 @@ export function calculateNetWorth(
       .filter((a) => a.type === "credit_card" && a.currency === ccy)
       .reduce((acc, a) => acc.plus(money(String(a.balance))), new Decimal(0));
 
-    const net = assets.minus(cardDebt);
+    const getPosition = (rows: NetWorthCurrencyRow[] | undefined) =>
+      new Decimal(rows?.find((row) => row.currency === ccy)?.amount ?? "0");
+    const contactCredit = getPosition(positions?.contactCreditByCurrency);
+    const contactDebt = getPosition(positions?.contactDebtByCurrency);
+    const legacyRecovery = getPosition(positions?.legacyRecoveryByCurrency);
+
+    const net = assets.plus(contactCredit).plus(legacyRecovery).minus(cardDebt).minus(contactDebt);
     netByCcy[ccy] = net;
 
     assetsByCurrency.push({
@@ -386,6 +405,9 @@ export function calculateNetWorth(
       currency: ccy,
       amount: roundMoney(cardDebt).toString(),
     });
+    contactCreditByCurrency.push({ currency: ccy, amount: roundMoney(contactCredit).toString() });
+    contactDebtByCurrency.push({ currency: ccy, amount: roundMoney(contactDebt).toString() });
+    legacyRecoveryByCurrency.push({ currency: ccy, amount: roundMoney(legacyRecovery).toString() });
     netWorthByCurrency.push({
       currency: ccy,
       amount: roundMoney(net).toString(),
@@ -396,8 +418,13 @@ export function calculateNetWorth(
   let netWorthUsd: string | null = null;
 
   if (fxRateUsdArs !== null && fxRateUsdArs !== undefined && String(fxRateUsdArs).trim() !== "") {
-    const rate = money(String(fxRateUsdArs));
-    if (!rate.isZero()) {
+    let rate: Decimal;
+    try {
+      rate = new Decimal(String(fxRateUsdArs));
+    } catch {
+      rate = new Decimal(NaN);
+    }
+    if (rate.isFinite() && rate.gt(0)) {
       const arsNet = netByCcy.ARS ?? new Decimal(0);
       const usdNet = netByCcy.USD ?? new Decimal(0);
 
@@ -412,6 +439,9 @@ export function calculateNetWorth(
   return {
     assetsByCurrency,
     cardDebtByCurrency,
+    contactCreditByCurrency,
+    contactDebtByCurrency,
+    legacyRecoveryByCurrency,
     netWorthByCurrency,
     netWorthArs,
     netWorthUsd,

@@ -1,0 +1,10 @@
+export function auditRenderedUI(){
+ const canvas=document.createElement('canvas');canvas.width=canvas.height=1;const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ const rgba=color=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data].map((v,i)=>i===3?v/255:v);};
+ const blend=(a,b)=>[0,1,2].map(i=>a[i]*a[3]+b[i]*(1-a[3])).concat(1);
+ const bg=el=>{let colors=[];for(let n=el;n;n=n.parentElement)colors.unshift(rgba(getComputedStyle(n).backgroundColor));return colors.reduce((b,a)=>blend(a,b),[255,255,255,1]);};
+ const luminance=c=>c.slice(0,3).map(x=>{x/=255;return x<=.04045?x/12.92:((x+.055)/1.055)**2.4;}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+ const failures=[];let textSamples=0;for(const el of document.querySelectorAll('body *')){const rect=el.getBoundingClientRect();const style=getComputedStyle(el);if(rect.width<3||rect.height<3||style.visibility!=='visible'||el.closest('[hidden],[aria-hidden=true],button:disabled,fieldset:disabled')||Number(style.opacity)<1)continue;const text=[...el.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent.trim()).join(' ').trim();if(!text||el.matches('option,script,style'))continue;const background=bg(el),foreground=blend(rgba(style.color),background);const l=[luminance(background),luminance(foreground)].sort((a,b)=>a-b),ratio=(l[1]+.05)/(l[0]+.05);const large=parseFloat(style.fontSize)>=24||(parseFloat(style.fontSize)>=18.66&&parseInt(style.fontWeight)>=700);textSamples++;if(ratio<(large?3:4.5)-.02)failures.push({text:text.slice(0,70),ratio:Number(ratio.toFixed(2)),threshold:large?3:4.5,color:style.color,background});}
+ const clipped=[...document.querySelectorAll('button,input:not([type=hidden]),select')].filter(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&(r.width>innerWidth+1||(el.tagName==='BUTTON'&&(el.scrollWidth>el.clientWidth+2||el.scrollHeight>el.clientHeight+2)));}).map(el=>el.textContent?.trim().slice(0,60)||el.getAttribute('aria-label'));
+ return {textSamples,contrastFailures:failures,clippedControls:clipped,overflow:document.documentElement.scrollWidth>innerWidth};
+}

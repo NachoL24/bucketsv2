@@ -1,5 +1,6 @@
 "use client";
 
+import { QueryState } from "@/features/shared/query-state";
 import Link from "next/link";
 import { api } from "@/trpc/react";
 import {
@@ -15,15 +16,17 @@ export function AccountDetail({ id }: { id: string }) {
   if (detail.isLoading) {
     return <p className="text-sm text-muted-foreground">Cargando...</p>;
   }
+  if (detail.error) return <QueryState error="No pudimos cargar esta cuenta." onRetry={() => { void detail.refetch(); }} />;
   if (!detail.data) {
-    return <p className="text-sm text-red-500">Cuenta no encontrada.</p>;
+    return <p className="text-sm text-destructive">Cuenta no encontrada.</p>;
   }
 
   const { name, type, currency, balance, movements } = detail.data;
 
   return (
-    <div className="flex flex-col gap-6">
-      <Link href="/" className="text-sm text-muted-foreground hover:underline w-fit">
+    <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(16rem,0.7fr)_minmax(0,1.3fr)] lg:items-start">
+      <div className="min-w-0 space-y-3 rounded-3xl border bg-card p-5 sm:p-6">
+      <Link href="/" className="flex min-h-11 w-fit items-center text-sm text-muted-foreground hover:underline">
         ← Resumen
       </Link>
 
@@ -34,22 +37,23 @@ export function AccountDetail({ id }: { id: string }) {
         </p>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-sm text-muted-foreground">Saldo</CardTitle>
+      <Card className="border-0 bg-background/70 shadow-none">
+        <CardHeader className="px-0 pb-1 pt-3">
+          <CardTitle className="text-sm text-muted-foreground">Saldo actual</CardTitle>
         </CardHeader>
-        <CardContent>
-          <p className="text-2xl font-semibold tabular-nums">
+        <CardContent className="px-0 pb-0">
+          <p className="break-words text-3xl font-semibold tabular-nums tracking-tight">
             {formatCurrency(balance, currency)}
           </p>
         </CardContent>
       </Card>
+      </div>
 
-      <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium text-muted-foreground">
+      <section className="flex min-w-0 flex-col gap-3 lg:col-start-2 lg:row-start-1">
+        <h2 className="text-lg font-semibold">
           Movimientos
         </h2>
-        <Link href={`/historial?accountId=${id}`} className="text-sm text-primary underline">Buscar y exportar movimientos</Link>
+        <Link href={`/historial?accountId=${id}`} className="flex min-h-11 w-fit items-center text-sm text-primary underline underline-offset-2">Buscar y exportar movimientos</Link>
         {movements.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No hay movimientos todavía.
@@ -61,21 +65,21 @@ export function AccountDetail({ id }: { id: string }) {
             return (
               <div
                 key={m.id}
-                className="flex items-center justify-between rounded-lg border px-4 py-3"
+                className="flex min-w-0 flex-col gap-2 rounded-lg border px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-4"
               >
-                <div className="flex flex-col gap-0.5">
+                <div className="min-w-0 flex flex-col gap-0.5">
                   <span className="text-sm">
                     {MOVEMENT_TYPE_LABELS[m.type] ?? m.type}
                   </span>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="break-words text-xs text-muted-foreground">
                     {new Date(m.occurredAt).toLocaleDateString("es-AR")}
                     {m.description && ` · ${m.description}`}
                     {counterpart && ` · ${counterpart}`}
                   </span>
                 </div>
                 <span
-                  className={`text-sm tabular-nums font-medium ${
-                    positive ? "text-green-600" : "text-red-600"
+                  className={`block max-w-full shrink-0 overflow-x-auto whitespace-nowrap text-sm tabular-nums font-medium sm:max-w-[55%] ${
+                    positive ? "text-positive" : "text-destructive"
                   }`}
                 >
                   {positive ? "+" : ""}

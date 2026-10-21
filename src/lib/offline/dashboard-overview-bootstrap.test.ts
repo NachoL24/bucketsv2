@@ -9,13 +9,17 @@ import { MemoryOverviewSnapshotRepository } from "@/lib/offline/overview-snapsho
 const userId = "nacho";
 const cachedOverview = {
   accounts: [], buckets: [], toAssign: [], reconciliation: [], fxRateUsdArs: null,
-  netWorth: { assetsByCurrency: [], cardDebtByCurrency: [], netWorthByCurrency: [], netWorthArs: null, netWorthUsd: null },
+  netWorth: {
+    assetsByCurrency: [], cardDebtByCurrency: [], contactCreditByCurrency: [],
+    contactDebtByCurrency: [], legacyRecoveryByCurrency: [], netWorthByCurrency: [],
+    netWorthArs: null, netWorthUsd: null,
+  },
 };
 
 describe("dashboard overview cache bootstrap", () => {
   it("keeps the Android overview query disabled until its cache read settles", async () => {
     const repository = new MemoryOverviewSnapshotRepository();
-    await repository.save({ userId, version: "dashboard-overview-v1", capturedAt: "2026-09-07T12:00:00.000Z", payload: cachedOverview });
+    await repository.save({ userId, version: "dashboard-overview-v2", capturedAt: "2026-09-07T12:00:00.000Z", payload: cachedOverview });
 
     expect(dashboardOverviewQueryEnabled(true, false)).toBe(false);
     await expect(loadDashboardOverviewCache({ isAndroid: true, userId, repository })).resolves.toEqual({
@@ -36,7 +40,7 @@ describe("dashboard overview cache bootstrap", () => {
     const repository = new MemoryOverviewSnapshotRepository();
     await repository.save({
       userId,
-      version: "dashboard-overview-v1",
+      version: "dashboard-overview-v2",
       capturedAt: "2026-09-07T12:00:00.000Z",
       payload: { ...cachedOverview, accounts: [{ id: "account-1", name: "Cash", type: "cash", currency: "ARS", paymentBucketId: null, balance: 1000 }] },
     });

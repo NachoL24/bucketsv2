@@ -1,6 +1,12 @@
+import type { AccountAction } from "@/components/account-card";
+import { Button } from "@/components/ui/button";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { NativeNotificationsPage } from "@/features/notifications/native-page";
 import React, {
   useEffect,
+  useCallback,
   useState,
   useRef,
   useMemo,
@@ -10,13 +16,24 @@ import { useNotificationCapture } from "@/lib/offline/use-notification-capture";
 import { isCapacitorClient } from "@/lib/offline/submit";
 import { SecureSession } from "@/lib/mobile/secure-session";
 import { ReportsPage } from "@/features/reports/page";
+import { AppNavigation } from "@/features/shell/app-navigation";
 import { ContactsWorkspace } from "@/features/contacts/page";
 import { RulesPage } from "@/features/rules/page";
 import { InstallmentsPage } from "@/features/installments/page";
 import { MovementHistory } from "@/features/movements/history";
+import { SharedMovementForm } from "@/features/movements/shared-form";
+import { createMovementFeatureClient } from "@/features/movements/transport";
+import type { MovementOptions } from "@/features/movements/command";
 import { createFeatureClient } from "@/features/shared/client";
+import { NativeAccountCreate, NativeAccountDetail } from "./account-workspace";
+import { IndexedDbOutboxRepository, type OutboxEntry } from "@/lib/offline/outbox";
+import { syncOutbox } from "@/lib/offline/sync";
 import { getMobileApiBaseUrl } from "./auth-client";
-import { MobileOverview } from "./overview";
+import { createNativeMovementTransport } from "./movement-transport";
+import { MobileOverview, type MobileOverviewData } from "./overview";
+import { NativeBucketCreate, NativeBucketDetail } from "./bucket-workspace";
+import { NativeRecurringWorkspace, NativeRecoveryWorkspace } from "./recurring-workspace";
+import { NativeRecentMovements } from "./recent-movements";
 import type { MobileSecureSession } from "@/lib/mobile/secure-session";
 import { mobileAuthClient } from "./auth-client";
 import {
@@ -29,29 +46,51 @@ export type MobileShellRoute =
   | "summary"
   | "accounts"
   | "buckets"
+  | "register"
+  | "history"
   | "movements"
   | "notifications"
   | "reports"
   | "contacts"
   | "rules"
   | "installments"
+  | "currentAccount"
+  | "accountDetail"
+  | "bucketDetail"
+  | "recurring"
+  | "recoveries"
   | "login";
 
 export interface MobileShellProps {
   initialRoute?: MobileShellRoute;
 }
 
-const TABS: { route: MobileShellRoute; label: string }[] = [
-  { route: "summary", label: "Summary" },
-  { route: "accounts", label: "Accounts" },
-  { route: "buckets", label: "Buckets" },
-  { route: "movements", label: "Movements" },
-  { route: "notifications", label: "Notifications" },
-  { route: "installments", label: "Cuotas" },
-  { route: "rules", label: "Reglas" },
-  { route: "contacts", label: "Contactos" },
-  { route: "reports", label: "Reportes" },
-];
+const supportedNativeLinks = new Set([
+  "/", "/cuentas", "/buckets", "/movimientos", "/historial",
+  "/notificaciones", "/reportes", "/contactos", "/cuenta-corriente",
+  "/reglas", "/cuotas",
+  "/recurrentes", "/recuperos",
+]);
+
+function routeFromPath(pathname: string): MobileShellRoute | undefined {
+  const routes: Record<string, MobileShellRoute> = {
+    "/": "summary",
+    "/cuentas": "accounts",
+    "/buckets": "buckets",
+    "/movimientos": "register",
+    "/movimientos/nuevo": "register",
+    "/historial": "history",
+    "/notificaciones": "notifications",
+    "/reportes": "reports",
+    "/contactos": "contacts",
+    "/cuenta-corriente": "currentAccount",
+    "/reglas": "rules",
+    "/cuotas": "installments",
+    "/recurrentes": "recurring",
+    "/recuperos": "recoveries",
+  };
+  return routes[pathname];
+}
 
 /**
  * Local Capacitor web shell entrypoint.
@@ -69,6 +108,20 @@ export function MobileShell({
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [currentRoute, setCurrentRoute] =
     useState<MobileShellRoute>(initialRoute);
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+  const [selectedAccountAction, setSelectedAccountAction] = useState<AccountAction | undefined>(undefined);
+  const [selectedBucketId, setSelectedBucketId] = useState<string | null>(null);
+  const [overviewRefreshVersion, setOverviewRefreshVersion] = useState(0);
+  const [overviewSnapshot, setOverviewSnapshot] = useState<{
+    userId: string;
+    data: MobileOverviewData;
+  } | null>(null);
+  const [movementOptions, setMovementOptions] = useState<MovementOptions | null>(null);
+  const [optionsStatus, setOptionsStatus] = useState<"loading" | "error" | "ready">("loading");
+  const [optionsAttempt, setOptionsAttempt] = useState(0);
+  const [pendingSnapshot, setPendingSnapshot] = useState<{ ownerUserId: string; entries: OutboxEntry[] } | null>(null);
+  const [pendingRefreshErrorOwner, setPendingRefreshErrorOwner] = useState<string | null>(null);
+  const [syncFailed, setSyncFailed] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -88,6 +141,180 @@ export function MobileShell({
       }),
     [localSession],
   );
+  const movementClient = useMemo(
+    () => createMovementFeatureClient(featureClient),
+    [featureClient],
+  );
+  const outbox = useMemo(() => new IndexedDbOutboxRepository(), []);
+  const ownerUserId = localSession?.user.id;
+  const pendingOwnerRef = useRef(ownerUserId);
+  pendingOwnerRef.current = ownerUserId;
+  const pendingMovements = pendingSnapshot && pendingSnapshot.ownerUserId === ownerUserId
+    ? pendingSnapshot.entries
+    : [];
+  const [workspaceOptionsState, setWorkspaceOptionsState] = useState<{
+    client: typeof featureClient;
+    ownerUserId: string;
+    options: Awaited<ReturnType<typeof featureClient.featureOptions>> | null;
+    status: "loading" | "error" | "ready";
+  } | null>(null);
+  const workspaceOptionsStateRef = useRef(workspaceOptionsState);
+  workspaceOptionsStateRef.current = workspaceOptionsState;
+  const workspaceIdentity = useRef({
+    client: featureClient,
+    ownerUserId,
+    generation: 0,
+    request: 0,
+  });
+  if (workspaceIdentity.current.client !== featureClient || workspaceIdentity.current.ownerUserId !== ownerUserId) {
+    workspaceIdentity.current = {
+      client: featureClient,
+      ownerUserId,
+      generation: workspaceIdentity.current.generation + 1,
+      request: 0,
+    };
+  }
+  const currentWorkspaceOptions = workspaceOptionsState?.client === featureClient &&
+    workspaceOptionsState.ownerUserId === ownerUserId
+    ? workspaceOptionsState
+    : null;
+  const workspaceOptions = currentWorkspaceOptions?.options ?? null;
+  const workspaceOptionsError = currentWorkspaceOptions?.status === "error";
+  const overviewForUser = overviewSnapshot && overviewSnapshot.userId === ownerUserId
+    ? overviewSnapshot.data
+    : undefined;
+  const captureOverview = useCallback((data: MobileOverviewData) => {
+    if (ownerUserId) setOverviewSnapshot({ userId: ownerUserId, data });
+  }, [ownerUserId]);
+
+  useEffect(() => {
+    if (currentRoute !== "register" || !ownerUserId) return;
+    let active = true;
+    setOptionsStatus("loading");
+    void movementClient.options().then((options) => {
+      if (!active) return;
+      setMovementOptions(options);
+      setOptionsStatus("ready");
+    }).catch(() => {
+      if (!active) return;
+      setOptionsStatus("error");
+    });
+    return () => { active = false; };
+  }, [currentRoute, movementClient, optionsAttempt, ownerUserId]);
+
+  const refreshWorkspaceOptions = useCallback(async () => {
+    if (!ownerUserId) return;
+    const identity = workspaceIdentity.current;
+    const request = ++identity.request;
+    const isCurrent = () => workspaceIdentity.current === identity && identity.request === request;
+    const previousState = workspaceOptionsStateRef.current;
+    const existingOptions = previousState?.client === featureClient &&
+      previousState.ownerUserId === ownerUserId
+      ? previousState.options
+      : null;
+    setWorkspaceOptionsState({ client: featureClient, ownerUserId, options: existingOptions, status: "loading" });
+    try {
+      const options = await featureClient.featureOptions({});
+      if (isCurrent()) setWorkspaceOptionsState({ client: featureClient, ownerUserId, options, status: "ready" });
+    } catch {
+      if (isCurrent()) setWorkspaceOptionsState({ client: featureClient, ownerUserId, options: existingOptions, status: "error" });
+    }
+  }, [featureClient, ownerUserId]);
+  useEffect(() => {
+    if (currentRoute === "recurring" || currentRoute === "recoveries")
+      void refreshWorkspaceOptions();
+  }, [currentRoute, refreshWorkspaceOptions]);
+
+  useEffect(() => {
+    if (!ownerUserId) {
+      setPendingSnapshot(null);
+      setPendingRefreshErrorOwner(null);
+      return;
+    }
+    let active = true;
+    const refresh = async () => {
+      try {
+        const entries = await outbox.pending(ownerUserId);
+        if (active) {
+          setPendingSnapshot({ ownerUserId, entries });
+          setPendingRefreshErrorOwner(null);
+        }
+      } catch {
+        if (active) setPendingRefreshErrorOwner(ownerUserId);
+      }
+    };
+    const sync = async () => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      try {
+        const result = await syncOutbox(outbox, async (entry) => {
+          await movementClient.create(entry.payload as Parameters<typeof movementClient.create>[0]);
+        }, ownerUserId);
+        if (active) setSyncFailed(result.failed > 0);
+      } catch {
+        if (active) setSyncFailed(true);
+      }
+      await refresh();
+    };
+    const onOnline = () => void sync();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") void sync();
+    };
+    void refresh();
+    void sync();
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      active = false;
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [movementClient, outbox, ownerUserId]);
+
+  const movementTransport = useMemo(() => {
+    if (!ownerUserId) return undefined;
+    const transport = createNativeMovementTransport({
+      client: movementClient,
+      outbox,
+      ownerUserId,
+      isCapacitor: isCapacitorClient,
+      isOnline: () => typeof navigator === "undefined" || navigator.onLine,
+    });
+    return {
+      ...transport,
+      create: async (...args: Parameters<typeof transport.create>) => {
+        const result = await transport.create(...args);
+        void outbox.pending(ownerUserId).then((entries) => {
+          if (pendingOwnerRef.current === ownerUserId) {
+            setPendingSnapshot({ ownerUserId, entries });
+            setPendingRefreshErrorOwner(null);
+          }
+        }).catch(() => {
+          if (pendingOwnerRef.current === ownerUserId) setPendingRefreshErrorOwner(ownerUserId);
+        });
+        return result;
+      },
+    };
+  }, [movementClient, outbox, ownerUserId]);
+
+  const navigate = (href: string) => {
+    const url = new URL(href, window.location.href);
+    const route = routeFromPath(url.pathname);
+    if (url.origin !== window.location.origin) return;
+    const accountDetailMatch = url.pathname.match(/^\/accounts\/([^/]+)$/);
+    const bucketDetailMatch = url.pathname.match(/^\/buckets\/([^/]+)$/);
+    if (accountDetailMatch) {
+      setSelectedAccountAction(undefined);
+      setSelectedAccountId(decodeURIComponent(accountDetailMatch[1]));
+      setCurrentRoute("accountDetail");
+    } else if (bucketDetailMatch) {
+      setSelectedBucketId(decodeURIComponent(bucketDetailMatch[1]));
+      setCurrentRoute("bucketDetail");
+    } else if (route) {
+      setCurrentRoute(route);
+    }
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+    window.scrollTo(0, 0);
+  };
   useNotificationCapture(isAuthenticated === true && isCapacitorClient());
 
   useEffect(() => {
@@ -173,12 +400,13 @@ export function MobileShell({
 
   if (!isAuthenticated) {
     return (
-      <div data-testid="mobile-login-screen">
-        <h2>Iniciar sesión</h2>
-        <form onSubmit={handleLoginSubmit}>
+      <main data-testid="mobile-login-screen" className="app-surface flex min-h-screen items-center justify-center px-5 py-24">
+        <Card className="w-full max-w-md">
+        <CardHeader><CardTitle className="text-2xl">Iniciar sesión</CardTitle><p className="text-sm text-muted-foreground">Volvé a tus cuentas y sobres.</p></CardHeader>
+        <CardContent><form className="grid gap-5" onSubmit={handleLoginSubmit}>
           <div>
-            <label htmlFor="login-email">Email</label>
-            <input
+            <Label htmlFor="login-email">Email</Label>
+            <Input
               id="login-email"
               name="email"
               type="email"
@@ -192,8 +420,8 @@ export function MobileShell({
             />
           </div>
           <div>
-            <label htmlFor="login-password">Contraseña</label>
-            <input
+            <Label htmlFor="login-password">Contraseña</Label>
+            <Input
               id="login-password"
               name="password"
               type="password"
@@ -211,32 +439,23 @@ export function MobileShell({
               {error}
             </div>
           )}
-          <button
+          <Button
+            className="w-full"
             type="submit"
             data-testid="login-submit-button"
             disabled={isSubmitting}
           >
             {isSubmitting ? "Ingresando..." : "Iniciar sesión"}
-          </button>
-        </form>
-      </div>
+          </Button>
+        </form></CardContent></Card>
+      </main>
     );
   }
 
   return (
     <div data-testid="mobile-dashboard-shell">
-      <header>
-        <button
-          type="button"
-          data-testid="logout-button"
-          aria-label="Cerrar sesión"
-          onClick={handleLogout}
-          disabled={isLoggingOut}
-        >
-          {isLoggingOut ? "Cerrando sesión..." : "Cerrar sesión"}
-        </button>
-      </header>
       <main
+        className="app-main app-surface"
         onClick={(event) => {
           const target =
             event.target instanceof Element ? event.target.closest("a") : null;
@@ -245,36 +464,14 @@ export function MobileShell({
             target.getAttribute("href") ?? "",
             window.location.href,
           );
-          const routes: Record<string, MobileShellRoute> = {
-            "/historial": "movements",
-            "/cuotas": "installments",
-            "/reglas": "rules",
-            "/cuenta-corriente": "contacts",
-            "/reportes": "reports",
-            "/cuentas": "accounts",
-            "/buckets": "buckets",
-            "/movimientos": "movements",
-          };
-          const route =
-            routes[url.pathname] ??
-            (url.pathname.startsWith("/accounts/")
-              ? "accounts"
-              : url.pathname.startsWith("/buckets/")
-                ? "buckets"
-                : undefined);
-          if (url.origin === window.location.origin && route) {
+          if (url.origin === window.location.origin) {
             event.preventDefault();
-            window.history.replaceState(
-              null,
-              "",
-              url.search || window.location.pathname,
-            );
-            setCurrentRoute(route);
+            navigate(`${url.pathname}${url.search}`);
           }
         }}
       >
         {currentRoute === "reports" && <ReportsPage client={featureClient} />}
-        {currentRoute === "contacts" && (
+        {(currentRoute === "contacts" || currentRoute === "currentAccount") && (
           <ContactsWorkspace client={featureClient} />
         )}
         {currentRoute === "rules" && <RulesPage client={featureClient} />}
@@ -287,8 +484,32 @@ export function MobileShell({
               client={featureClient}
               userId={localSession.user.id}
               route={currentRoute}
+              refreshVersion={overviewRefreshVersion}
+              onOverview={captureOverview}
+              onSelectAccount={(id) => { setSelectedAccountAction(undefined); setSelectedAccountId(id); setCurrentRoute("accountDetail"); }}
+              onAccountAction={(id, action) => { setSelectedAccountAction(action); setSelectedAccountId(id); setCurrentRoute("accountDetail"); }}
+              onSelectBucket={(id) => { setSelectedBucketId(id); setCurrentRoute("bucketDetail"); }}
             />
           )}
+        {currentRoute === "accounts" && <NativeAccountCreate client={featureClient} onCreated={() => setOverviewRefreshVersion((value) => value + 1)} />}
+        {currentRoute === "buckets" && <NativeBucketCreate client={featureClient} onCreated={() => setOverviewRefreshVersion((value) => value + 1)} />}
+        {currentRoute === "accountDetail" && selectedAccountId && <NativeAccountDetail
+          client={featureClient}
+          id={selectedAccountId}
+          initialAction={selectedAccountAction}
+          onBack={() => navigate("/cuentas")}
+          onRefresh={() => setOverviewRefreshVersion((value) => value + 1)}
+          onArchive={() => navigate("/cuentas")}
+        />}
+        {currentRoute === "bucketDetail" && selectedBucketId && <NativeBucketDetail
+          client={featureClient}
+          id={selectedBucketId}
+          accounts={overviewForUser?.accounts ?? []}
+          buckets={overviewForUser?.buckets ?? []}
+          onBack={() => navigate("/buckets")}
+          onRefresh={() => setOverviewRefreshVersion((value) => value + 1)}
+          onArchive={() => navigate("/buckets")}
+        />}
         {currentRoute === "summary" && (
           <div data-testid="route-summary">Summary</div>
         )}
@@ -298,15 +519,42 @@ export function MobileShell({
         {currentRoute === "buckets" && (
           <div data-testid="route-buckets">Buckets</div>
         )}
-        {currentRoute === "movements" && (
+        {(currentRoute === "history" || currentRoute === "movements") && (
           <div data-testid="route-movements">
-            Movements
+            <div data-testid={currentRoute === "history" ? "route-history" : undefined}>
+              <h1 className="text-2xl font-semibold">Historial</h1>
+            </div>
             <MovementHistory client={featureClient} />
           </div>
         )}
+        {currentRoute === "register" && movementTransport && (
+          <section data-testid="route-register" className="space-y-4">
+            <h1 className="text-2xl font-semibold">Registrar movimiento</h1>
+            <p role="status">
+              {pendingMovements.length > 0
+                ? `${pendingMovements.length} movimiento(s) pendiente(s) de sincronización.`
+                : "Sin movimientos pendientes de sincronización."}
+            </p>
+            {syncFailed && <p role="alert">No se pudieron sincronizar todos los movimientos pendientes. Se reintentará al recuperar la conexión.</p>}
+            {pendingRefreshErrorOwner === ownerUserId && <p role="alert">No se pudo actualizar el estado de sincronización.</p>}
+            {pendingMovements.map((entry) => (
+              <p key={entry.clientMutationId} data-testid="pending-movement">
+                {entry.status === "failed" ? "Error; se reintentará" : "Pendiente"}
+                {entry.lastError ? ` · ${entry.lastError}` : ""}
+              </p>
+            ))}
+            <SharedMovementForm
+              options={movementOptions}
+              optionsStatus={optionsStatus}
+              onRefresh={() => setOptionsAttempt((attempt) => attempt + 1)}
+              transport={movementTransport}
+              origin="mobile"
+            />
+            <NativeRecentMovements client={featureClient} />
+          </section>
+        )}
         {currentRoute === "notifications" && (
           <div data-testid="route-notifications">
-            Notifications
             {localSession && (
               <NativeNotificationsPage
                 userId={localSession.user.id}
@@ -315,23 +563,55 @@ export function MobileShell({
             )}
           </div>
         )}
+        {(currentRoute === "recurring" || currentRoute === "recoveries") && workspaceOptionsError && (
+          <div role="alert" className="mb-4 flex flex-wrap items-center gap-3">
+            <span>No se pudieron cargar las cuentas y buckets.</span>
+            <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => void refreshWorkspaceOptions()}>Reintentar</button>
+          </div>
+        )}
+        {currentRoute === "recurring" && (
+          <NativeRecurringWorkspace
+            client={featureClient}
+            accounts={workspaceOptions?.accounts ?? []}
+            buckets={workspaceOptions?.buckets ?? []}
+            onRefresh={() => setOverviewRefreshVersion((value) => value + 1)}
+          />
+        )}
+        {currentRoute === "recoveries" && localSession && (
+          <NativeRecoveryWorkspace
+            client={featureClient}
+            userId={localSession.user.id}
+            accounts={workspaceOptions?.accounts ?? []}
+            onRefresh={() => setOverviewRefreshVersion((value) => value + 1)}
+          />
+        )}
       </main>
-      <nav
-        role="tablist"
-        aria-label="Bottom Navigation"
-        style={{ display: "flex", flexWrap: "wrap", gap: 8 }}
-      >
-        {TABS.map((tab) => (
-          <button
-            key={tab.route}
-            role="tab"
-            aria-selected={currentRoute === tab.route}
-            onClick={() => setCurrentRoute(tab.route)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </nav>
+      {(() => {
+        return <AppNavigation
+          tools={<Button type="button" variant="ghost" data-testid="logout-button" aria-label="Cerrar sesión" onClick={handleLogout} disabled={isLoggingOut}>{isLoggingOut ? "Cerrando…" : "Salir"}</Button>}
+          pathname={window.location.pathname}
+          itemFilter={({ href, label }) => supportedNativeLinks.has(href) || label === "Recuperos"}
+          onSignOut={handleLogout}
+          renderLink={({ href, label, children, className, onClick, "aria-current": ariaCurrent, "aria-label": ariaLabel }) => {
+            const destination = label === "Recuperos" ? "/recuperos" : href;
+            return (
+              <a
+                aria-current={ariaCurrent}
+                aria-label={ariaLabel}
+                href={destination}
+                className={className}
+                onClick={(event) => {
+                  event.preventDefault();
+                  onClick?.();
+                  navigate(destination);
+                }}
+              >
+                {children}
+              </a>
+            );
+          }}
+        />;
+      })()}
     </div>
   );
 }

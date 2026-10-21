@@ -52,6 +52,26 @@ describe("bucket.create", () => {
 });
 
 describe("bucket.update", () => {
+  it("clears, preserves, and replaces a goal deadline with explicit patch semantics", async () => {
+    const api = await authedCaller(userId);
+    const bucket = await api.bucket.create({
+      name: "Meta",
+      currency: "ARS",
+      goalTarget: "1000",
+      goalDeadline: "2027-04-15",
+    });
+
+    const unchanged = await api.bucket.update({ id: bucket.id, name: "Meta edit" });
+    expect(unchanged.goalDeadline?.toISOString().slice(0, 10)).toBe("2027-04-15");
+
+    await expect(api.bucket.update({ id: bucket.id, goalDeadline: null })).resolves.toMatchObject({
+      goalDeadline: null,
+    });
+
+    const replaced = await api.bucket.update({ id: bucket.id, goalDeadline: "2027-05-01" });
+    expect(replaced.goalDeadline?.toISOString().slice(0, 10)).toBe("2027-05-01");
+  });
+
   it("renombra y setea meta de un bucket propio", async () => {
     const api = await authedCaller(userId);
     const b = await api.bucket.create({ name: "Super", currency: "ARS" });

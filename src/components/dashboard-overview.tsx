@@ -1,5 +1,6 @@
 "use client";
-import { NotificationsShortcut } from "@/components/notifications-shortcut";
+import { QueryState } from "@/features/shared/query-state";
+import { UpcomingReminders } from "@/features/recurring/upcoming";
 import { api } from "@/trpc/react";
 import {
   useDashboardOverviewCacheBootstrap,
@@ -9,8 +10,9 @@ import { isCapacitorAndroidClient } from "@/lib/offline/submit";
 import { DashboardSettings } from "@/features/dashboard/settings";
 import { DashboardContent } from "@/features/dashboard/content";
 import { webFeatures } from "@/features/shared/client";
+import { Settings2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 export function DashboardOverview({
-  greeting,
   userId,
 }: {
   greeting: string;
@@ -21,6 +23,7 @@ export function DashboardOverview({
   const overview = api.overview.get.useQuery(undefined, {
     enabled: cacheBootstrap.queryEnabled,
   });
+  const setFxRate = api.user.setFxRate.useMutation();
   const dashboardOverview = useDashboardOverviewSnapshot(
     overview,
     isAndroid,
@@ -39,49 +42,33 @@ export function DashboardOverview({
   }
   if (dashboardOverview.error || !dashboardOverview.data) {
     return (
-      <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">
-        No pudimos cargar tu resumen. Reintentá en unos segundos.
-      </div>
+      <QueryState error="No pudimos cargar tu resumen." onRetry={() => void overview.refetch()} />
     );
   }
 
   return (
-    <div className="space-y-8 motion-safe:animate-[zaos-fade-up_450ms_ease-out_both]">
-      <header className="relative flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-sm font-medium text-primary">Resumen financiero</p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">
-            {greeting ? `Hola, ${greeting}` : "Tu dinero, claro"}
-          </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Todo lo importante de tus cuentas y buckets en un solo lugar.
-          </p>
-          {dashboardOverview.capturedAt && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              {dashboardOverview.source === "snapshot"
-                ? "Sin conexión · snapshot offline"
-                : "Datos actuales del servidor"}{" "}
-              · {new Date(dashboardOverview.capturedAt).toLocaleString("es-AR")}
-            </p>
-          )}
-        </div>
-        <div className="absolute right-0 top-0 flex items-center justify-end sm:static">
-          <NotificationsShortcut />
-        </div>
-      </header>
-
-      {dashboardOverview.data.accounts.length === 0 && (
-        <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-          Arrancá creando una cuenta y algunos buckets.
-        </div>
-      )}
-
-      <DashboardSettings key={userId} userId={userId} client={webFeatures}>
-        {(preferences) => (
-          <DashboardContent
-            data={dashboardOverview.data!}
-            preferences={preferences}
-          />
+    <div className="daily-page">
+      <DashboardSettings key={userId} userId={userId} client={webFeatures} settingsPanelPlacement="caller">
+        {(preferences, { openSettings, settingsPanel }) => (
+          <>
+            {settingsPanel}
+            {dashboardOverview.data!.accounts.length === 0 && (
+              <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+                Arrancá creando una cuenta y algunos buckets.
+              </div>
+            )}
+            <DashboardContent
+              data={dashboardOverview.data!}
+              preferences={preferences}
+              settingsAction={<Button type="button" variant="ghost" className="daily-settings" onClick={openSettings} aria-label="Personalizar"><Settings2 aria-hidden="true" className="size-4" /></Button>}
+              upcoming={<UpcomingReminders client={webFeatures} />}
+              onEditFxRate={async (rate) => {
+                await setFxRate.mutateAsync({ rate });
+                await overview.refetch();
+              }}
+            />
+            {dashboardOverview.capturedAt && <p className="daily-freshness">{dashboardOverview.source === "snapshot" ? "Sin conexión · resumen guardado" : "Datos actuales del servidor"} · {new Date(dashboardOverview.capturedAt).toLocaleString("es-AR")}</p>}
+          </>
         )}
       </DashboardSettings>
     </div>
