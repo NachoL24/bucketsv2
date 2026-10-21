@@ -16,9 +16,9 @@ export default function SignupPage() {
   });
 
   return (
-    <main className="flex flex-1 items-center justify-center p-8">
+    <main className="app-surface flex min-h-screen items-center justify-center px-5 py-24">
       <form
-        className="flex w-full max-w-sm flex-col gap-4"
+        className="auth-form flex w-full max-w-sm flex-col gap-4 rounded-2xl border bg-card p-6"
         onSubmit={(e) => {
           e.preventDefault();
           signup.mutate({
@@ -29,7 +29,10 @@ export default function SignupPage() {
         }}
       >
         <h1 className="text-2xl font-semibold">Crear cuenta</h1>
+        <label htmlFor="auth-email">Email</label>
         <input
+          id="auth-email"
+          autoComplete="email"
           className="rounded border px-3 py-2"
           type="email"
           placeholder="Email"
@@ -37,7 +40,10 @@ export default function SignupPage() {
           onChange={(e) => setEmail(e.target.value)}
           required
         />
+        <label htmlFor="auth-password">Contraseña</label>
         <input
+          id="auth-password"
+          autoComplete="new-password"
           className="rounded border px-3 py-2"
           type="password"
           placeholder="Password (mín. 8)"
@@ -46,7 +52,10 @@ export default function SignupPage() {
           minLength={8}
           required
         />
+        <label htmlFor="auth-name">Nombre (opcional)</label>
         <input
+          id="auth-name"
+          autoComplete="name"
           className="rounded border px-3 py-2"
           type="text"
           placeholder="Nombre (opcional)"
@@ -54,16 +63,16 @@ export default function SignupPage() {
           onChange={(e) => setDisplayName(e.target.value)}
         />
         <button
-          className="rounded bg-black py-2 text-white disabled:opacity-50"
+          className="rounded bg-primary py-2 text-primary-foreground disabled:opacity-50"
           type="submit"
           disabled={signup.isPending}
         >
           {signup.isPending ? "Creando..." : "Crear cuenta"}
         </button>
         {signup.error && (
-          <p className="text-sm text-red-600">{signup.error.message}</p>
+          <p className="text-sm text-destructive">{signup.error.message}</p>
         )}
-        <a className="text-sm text-zinc-600 underline" href="/login">
+        <a className="text-sm text-muted-foreground underline" href="/login">
           Ya tengo cuenta
         </a>
       </form>

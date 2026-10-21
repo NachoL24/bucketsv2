@@ -31,10 +31,13 @@ export default function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
   }
 
   return (
-    <main className="flex flex-1 items-center justify-center p-8">
-      <form className="flex w-full max-w-sm flex-col gap-4" onSubmit={onSubmit}>
+    <main className="app-surface flex min-h-screen items-center justify-center px-5 py-24">
+      <form className="auth-form flex w-full max-w-sm flex-col gap-4 rounded-2xl border bg-card p-6" onSubmit={onSubmit}>
         <h1 className="text-2xl font-semibold">Entrar</h1>
+        <label htmlFor="auth-email">Email</label>
         <input
+          id="auth-email"
+          autoComplete="email"
           className="rounded border px-3 py-2"
           type="email"
           placeholder="Email"
@@ -42,7 +45,10 @@ export default function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
           onChange={(e) => setEmail(e.target.value)}
           required
         />
+        <label htmlFor="auth-password">Contraseña</label>
         <input
+          id="auth-password"
+          autoComplete="current-password"
           className="rounded border px-3 py-2"
           type="password"
           placeholder="Password"
@@ -51,14 +57,14 @@ export default function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
           required
         />
         <button
-          className="rounded bg-black py-2 text-white disabled:opacity-50"
+          className="rounded bg-primary py-2 text-primary-foreground disabled:opacity-50"
           type="submit"
           disabled={pending}
         >
           {pending ? "Entrando..." : "Entrar"}
         </button>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <a className="text-sm text-zinc-600 underline" href="/signup">
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        <a className="text-sm text-muted-foreground underline" href="/signup">
           Crear cuenta
         </a>
       </form>
