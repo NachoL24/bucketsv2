@@ -52,7 +52,7 @@ describe("AppNavigation shared presentation", () => {
     renderNavigation("/cuentas/123");
 
     const mobileNavigation = within(
-      screen.getByRole("navigation", { name: "Navegación móvil" }),
+      screen.getByRole("navigation", { name: "Navegación principal" }),
     );
     expect(mobileNavigation.getByRole("link", { name: "Cuentas" })).toHaveAttribute(
       "aria-current",
@@ -60,22 +60,20 @@ describe("AppNavigation shared presentation", () => {
     );
   });
 
-  it("keeps one prominent, touch-sized Register destination in the mobile dock", () => {
+  it("keeps A's four primary destinations and movement registration accessible in More", () => {
     renderNavigation("/movimientos");
-    const mobileNavigation = within(
-      screen.getByRole("navigation", { name: "Navegación móvil" }),
-    );
-    const registerLinks = mobileNavigation.getAllByRole("link", { name: "Registrar" });
-
-    expect(registerLinks).toHaveLength(1);
-    expect(registerLinks[0]).toHaveClass("min-h-11", "bg-primary", "text-primary-foreground");
-    expect(registerLinks[0]).toHaveAttribute("aria-current", "page");
+    const nav = within(screen.getByRole("navigation", { name: "Navegación principal" }));
+    expect(nav.getAllByRole("link").map(link => link.textContent)).toEqual(["Resumen", "Cuentas", "Sobres", "Historial"]);
+    fireEvent.click(nav.getByRole("button", { name: "Más" }));
+    const register = within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Registrar movimiento" });
+    expect(register).toHaveAttribute("href", "/movimientos");
+    expect(register).toHaveAttribute("aria-current", "page");
   });
 
   it("delegates selected destinations and sign-out to injected callbacks", () => {
     const { navigate, signOut } = renderNavigation();
     fireEvent.click(
-      within(screen.getByRole("navigation", { name: "Navegación móvil" })).getByRole(
+      within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole(
         "button",
         { name: /más/i },
       ),
@@ -101,7 +99,7 @@ describe("AppNavigation shared presentation", () => {
     const noticeLinks = screen.getAllByRole("link", { name: "Avisos, 3 sin leer" });
     expect(noticeLinks.length).toBeGreaterThan(0);
     noticeLinks.forEach((link) => expect(link).toHaveAttribute("href", "/notificaciones"));
-    expect(screen.getAllByText("3").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Avisos (3)").length).toBeGreaterThan(0);
   });
 
   it("filters navigation by explicit href, label, and group metadata", () => {
@@ -116,7 +114,7 @@ describe("AppNavigation shared presentation", () => {
     expect(moreMenu.getByRole("link", { name: "Recurrentes" })).toBeInTheDocument();
     expect(moreMenu.getByRole("link", { name: "Recuperos" })).toBeInTheDocument();
     expect(moreMenu.queryByRole("link", { name: "Vincular Google" })).not.toBeInTheDocument();
-    expect(seen).toContainEqual({ href: "/movimientos", label: "Registrar", group: "primary" });
+    expect(seen).toContainEqual({ href: "/movimientos", label: "Registrar movimiento", group: "more" });
     expect(seen).toContainEqual({ href: "/movimientos", label: "Recuperos", group: "more" });
     expect(seen).toContainEqual({ href: "/notificaciones", label: "Avisos", group: "notice" });
   });

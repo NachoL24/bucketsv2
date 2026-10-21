@@ -11,6 +11,7 @@ vi.mock("@/lib/offline/overview-snapshot-repository", () => ({
 }));
 vi.mock("./session-lifecycle", () => ({ refreshSession: mocks.refresh }));
 const client = {
+  recurrentRuleListReminders: vi.fn().mockResolvedValue([]),
   dashboardGet: vi.fn().mockResolvedValue(preset("budget")),
   userSetFxRate: vi.fn().mockResolvedValue({ ok: true }),
 } as unknown as FeatureClient;
@@ -25,6 +26,7 @@ const data = {
 };
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(client.recurrentRuleListReminders).mockResolvedValue([]);
   vi.mocked(client.dashboardGet).mockResolvedValue(preset("budget"));
   vi.stubEnv("VITE_MOBILE_API_BASE_URL", "https://api.test");
   mocks.latest.mockResolvedValue({ userId: "user-a", version: "dashboard-overview-v2", capturedAt: "2026-01-01T00:00:00Z", payload: data });

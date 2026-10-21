@@ -1,5 +1,6 @@
 "use client";
-import { NotificationsShortcut } from "@/components/notifications-shortcut";
+import { QueryState } from "@/features/shared/query-state";
+import { UpcomingReminders } from "@/features/recurring/upcoming";
 import { api } from "@/trpc/react";
 import {
   useDashboardOverviewCacheBootstrap,
@@ -41,38 +42,15 @@ export function DashboardOverview({
   }
   if (dashboardOverview.error || !dashboardOverview.data) {
     return (
-      <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">
-        No pudimos cargar tu resumen. Reintentá en unos segundos.
-      </div>
+      <QueryState error="No pudimos cargar tu resumen." onRetry={() => void overview.refetch()} />
     );
   }
 
   return (
-    <div className="space-y-8 motion-safe:animate-[zaos-fade-up_450ms_ease-out_both]">
+    <div className="daily-page">
       <DashboardSettings key={userId} userId={userId} client={webFeatures} settingsPanelPlacement="caller">
         {(preferences, { openSettings, settingsPanel }) => (
           <>
-            <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-4">
-              <div className="min-w-0">
-                <p className="text-xs font-medium uppercase tracking-[0.14em] text-primary">Resumen financiero</p>
-                <h1 className="mt-1 text-xl font-semibold tracking-tight">Resumen</h1>
-                {dashboardOverview.capturedAt && (
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {dashboardOverview.source === "snapshot"
-                      ? "Sin conexión · snapshot offline"
-                      : "Datos actuales del servidor"}{" "}
-                    · {new Date(dashboardOverview.capturedAt).toLocaleString("es-AR")}
-                  </p>
-                )}
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <Button type="button" variant="outline" className="min-h-11" onClick={openSettings} aria-label="Personalizar" title="Personalizar resumen">
-                  <Settings2 aria-hidden="true" className="size-4" />
-                  <span className="sr-only">Personalizar</span>
-                </Button>
-                <NotificationsShortcut />
-              </div>
-            </header>
             {settingsPanel}
             {dashboardOverview.data!.accounts.length === 0 && (
               <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
@@ -82,11 +60,14 @@ export function DashboardOverview({
             <DashboardContent
               data={dashboardOverview.data!}
               preferences={preferences}
+              settingsAction={<Button type="button" variant="ghost" className="daily-settings" onClick={openSettings} aria-label="Personalizar"><Settings2 aria-hidden="true" className="size-4" /></Button>}
+              upcoming={<UpcomingReminders client={webFeatures} />}
               onEditFxRate={async (rate) => {
                 await setFxRate.mutateAsync({ rate });
                 await overview.refetch();
               }}
             />
+            {dashboardOverview.capturedAt && <p className="daily-freshness">{dashboardOverview.source === "snapshot" ? "Sin conexión · resumen guardado" : "Datos actuales del servidor"} · {new Date(dashboardOverview.capturedAt).toLocaleString("es-AR")}</p>}
           </>
         )}
       </DashboardSettings>

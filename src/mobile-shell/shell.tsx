@@ -1,3 +1,8 @@
+import type { AccountAction } from "@/components/account-card";
+import { Button } from "@/components/ui/button";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { NativeNotificationsPage } from "@/features/notifications/native-page";
 import React, {
   useEffect,
@@ -73,6 +78,7 @@ function routeFromPath(pathname: string): MobileShellRoute | undefined {
     "/cuentas": "accounts",
     "/buckets": "buckets",
     "/movimientos": "register",
+    "/movimientos/nuevo": "register",
     "/historial": "history",
     "/notificaciones": "notifications",
     "/reportes": "reports",
@@ -103,6 +109,7 @@ export function MobileShell({
   const [currentRoute, setCurrentRoute] =
     useState<MobileShellRoute>(initialRoute);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+  const [selectedAccountAction, setSelectedAccountAction] = useState<AccountAction | undefined>(undefined);
   const [selectedBucketId, setSelectedBucketId] = useState<string | null>(null);
   const [overviewRefreshVersion, setOverviewRefreshVersion] = useState(0);
   const [overviewSnapshot, setOverviewSnapshot] = useState<{
@@ -296,6 +303,7 @@ export function MobileShell({
     const accountDetailMatch = url.pathname.match(/^\/accounts\/([^/]+)$/);
     const bucketDetailMatch = url.pathname.match(/^\/buckets\/([^/]+)$/);
     if (accountDetailMatch) {
+      setSelectedAccountAction(undefined);
       setSelectedAccountId(decodeURIComponent(accountDetailMatch[1]));
       setCurrentRoute("accountDetail");
     } else if (bucketDetailMatch) {
@@ -305,6 +313,7 @@ export function MobileShell({
       setCurrentRoute(route);
     }
     window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+    window.scrollTo(0, 0);
   };
   useNotificationCapture(isAuthenticated === true && isCapacitorClient());
 
@@ -391,12 +400,13 @@ export function MobileShell({
 
   if (!isAuthenticated) {
     return (
-      <div data-testid="mobile-login-screen">
-        <h2>Iniciar sesión</h2>
-        <form onSubmit={handleLoginSubmit}>
+      <main data-testid="mobile-login-screen" className="app-surface flex min-h-screen items-center justify-center px-5 py-24">
+        <Card className="w-full max-w-md">
+        <CardHeader><CardTitle className="text-2xl">Iniciar sesión</CardTitle><p className="text-sm text-muted-foreground">Volvé a tus cuentas y sobres.</p></CardHeader>
+        <CardContent><form className="grid gap-5" onSubmit={handleLoginSubmit}>
           <div>
-            <label htmlFor="login-email">Email</label>
-            <input
+            <Label htmlFor="login-email">Email</Label>
+            <Input
               id="login-email"
               name="email"
               type="email"
@@ -410,8 +420,8 @@ export function MobileShell({
             />
           </div>
           <div>
-            <label htmlFor="login-password">Contraseña</label>
-            <input
+            <Label htmlFor="login-password">Contraseña</Label>
+            <Input
               id="login-password"
               name="password"
               type="password"
@@ -429,33 +439,23 @@ export function MobileShell({
               {error}
             </div>
           )}
-          <button
+          <Button
+            className="w-full"
             type="submit"
             data-testid="login-submit-button"
             disabled={isSubmitting}
           >
             {isSubmitting ? "Ingresando..." : "Iniciar sesión"}
-          </button>
-        </form>
-      </div>
+          </Button>
+        </form></CardContent></Card>
+      </main>
     );
   }
 
   return (
     <div data-testid="mobile-dashboard-shell">
-      <header>
-        <button
-          type="button"
-          data-testid="logout-button"
-          aria-label="Cerrar sesión"
-          onClick={handleLogout}
-          disabled={isLoggingOut}
-        >
-          {isLoggingOut ? "Cerrando sesión..." : "Cerrar sesión"}
-        </button>
-      </header>
       <main
-        className="app-main min-h-screen px-4 pt-20 pb-[calc(5rem+env(safe-area-inset-bottom))] md:ml-64 md:px-8 md:pb-8 md:pt-24"
+        className="app-main app-surface"
         onClick={(event) => {
           const target =
             event.target instanceof Element ? event.target.closest("a") : null;
@@ -486,7 +486,8 @@ export function MobileShell({
               route={currentRoute}
               refreshVersion={overviewRefreshVersion}
               onOverview={captureOverview}
-              onSelectAccount={(id) => { setSelectedAccountId(id); setCurrentRoute("accountDetail"); }}
+              onSelectAccount={(id) => { setSelectedAccountAction(undefined); setSelectedAccountId(id); setCurrentRoute("accountDetail"); }}
+              onAccountAction={(id, action) => { setSelectedAccountAction(action); setSelectedAccountId(id); setCurrentRoute("accountDetail"); }}
               onSelectBucket={(id) => { setSelectedBucketId(id); setCurrentRoute("bucketDetail"); }}
             />
           )}
@@ -495,6 +496,7 @@ export function MobileShell({
         {currentRoute === "accountDetail" && selectedAccountId && <NativeAccountDetail
           client={featureClient}
           id={selectedAccountId}
+          initialAction={selectedAccountAction}
           onBack={() => navigate("/cuentas")}
           onRefresh={() => setOverviewRefreshVersion((value) => value + 1)}
           onArchive={() => navigate("/cuentas")}
@@ -527,7 +529,7 @@ export function MobileShell({
         )}
         {currentRoute === "register" && movementTransport && (
           <section data-testid="route-register" className="space-y-4">
-            <h1 className="text-2xl font-semibold">Registrar</h1>
+            <h1 className="text-2xl font-semibold">Registrar movimiento</h1>
             <p role="status">
               {pendingMovements.length > 0
                 ? `${pendingMovements.length} movimiento(s) pendiente(s) de sincronización.`
@@ -553,7 +555,6 @@ export function MobileShell({
         )}
         {currentRoute === "notifications" && (
           <div data-testid="route-notifications">
-            Notifications
             {localSession && (
               <NativeNotificationsPage
                 userId={localSession.user.id}
@@ -587,13 +588,16 @@ export function MobileShell({
       </main>
       {(() => {
         return <AppNavigation
+          tools={<Button type="button" variant="ghost" data-testid="logout-button" aria-label="Cerrar sesión" onClick={handleLogout} disabled={isLoggingOut}>{isLoggingOut ? "Cerrando…" : "Salir"}</Button>}
           pathname={window.location.pathname}
           itemFilter={({ href, label }) => supportedNativeLinks.has(href) || label === "Recuperos"}
           onSignOut={handleLogout}
-          renderLink={({ href, label, children, className, onClick }) => {
+          renderLink={({ href, label, children, className, onClick, "aria-current": ariaCurrent, "aria-label": ariaLabel }) => {
             const destination = label === "Recuperos" ? "/recuperos" : href;
             return (
               <a
+                aria-current={ariaCurrent}
+                aria-label={ariaLabel}
                 href={destination}
                 className={className}
                 onClick={(event) => {

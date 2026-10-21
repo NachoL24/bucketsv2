@@ -27,6 +27,7 @@ vi.mock("./overview", () => ({
     onSelectBucket?: (id: string) => void;
   }) => (
     <div>
+      {route === "summary" && <a href="/movimientos/nuevo">Registrar movimiento</a>}
       {route === "accounts" && <button type="button" onClick={() => onSelectAccount?.("account-1")}>Select test account</button>}
       {route === "buckets" && <button type="button" onClick={() => onSelectBucket?.("bucket-1")}>Select test bucket</button>}
     </div>
@@ -63,6 +64,7 @@ const mockSession: MobileSecureSession = {
 describe("MobileShell (Local Capacitor Static Bundle)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(window, "scrollTo").mockImplementation(() => {});
     vi.mocked(readSession).mockResolvedValue(null);
   });
 
@@ -104,9 +106,9 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
       vi.mocked(refreshSession).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
       render(<MobileShell />);
       await screen.findByTestId("mobile-dashboard-shell");
-      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación móvil" })).getByRole("link", { name: "Cuentas" }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Cuentas" }));
       expect(screen.getByTestId("route-accounts")).toBeInTheDocument();
-      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación móvil" })).getByRole("link", { name: "Buckets" }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Sobres" }));
       expect(screen.getByTestId("route-buckets")).toBeInTheDocument();
       expect(refreshSession).toHaveBeenCalledTimes(1);
       await act(async () => { finish(mockSession); });
@@ -234,6 +236,13 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
       expect(screen.queryByTestId("mobile-login-screen")).not.toBeInTheDocument();
     });
 
+    it("opens the shared movement form from the summary action and resets scroll", async () => {
+      render(<MobileShell initialRoute="summary" />);
+      fireEvent.click(await screen.findByRole("link", { name: "Registrar movimiento" }));
+      expect(await screen.findByTestId("route-register")).toBeInTheDocument();
+      expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+    });
+
     it("navigates between supported routes via shared navigation", async () => {
       render(<MobileShell initialRoute="summary" />);
 
@@ -242,19 +251,19 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
       });
 
       // Navigate to Accounts
-      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación móvil" })).getByRole("link", { name: "Cuentas" }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Cuentas" }));
+      expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
       await waitFor(() => {
         expect(screen.getByTestId("route-accounts")).toBeInTheDocument();
       });
 
       // Navigate to Buckets
-      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación móvil" })).getByRole("link", { name: "Buckets" }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Sobres" }));
       await waitFor(() => {
         expect(screen.getByTestId("route-buckets")).toBeInTheDocument();
       });
 
-      fireEvent.click(screen.getByRole("button", { name: "Más" }));
-      fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Historial" }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Historial" }));
       await waitFor(() => expect(screen.getByTestId("route-history")).toBeInTheDocument());
     });
 
@@ -270,15 +279,11 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
       render(<MobileShell initialRoute="summary" />);
       await screen.findByTestId("route-summary");
 
-      expect(
-        within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Registrar" }),
-      ).toBeInTheDocument();
-
-      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación móvil" })).getByRole("link", { name: "Registrar" }));
+      fireEvent.click(screen.getByRole("button", { name: "Más" }));
+      fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Registrar movimiento" }));
       await screen.findByTestId("route-register");
 
-      fireEvent.click(screen.getByRole("button", { name: "Más" }));
-      fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Historial" }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Historial" }));
       await screen.findByTestId("route-history");
     });
 
@@ -295,7 +300,8 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
       });
       render(<MobileShell initialRoute="summary" />);
       await screen.findByTestId("route-summary");
-      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación móvil" })).getByRole("link", { name: "Registrar" }));
+      fireEvent.click(screen.getByRole("button", { name: "Más" }));
+      fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Registrar movimiento" }));
 
       expect(await screen.findByText("Todavía no hay movimientos recientes.")).toBeInTheDocument();
       expect(fetchSpy).toHaveBeenCalledWith("https://localhost:3000/api/features", expect.objectContaining({ body: expect.stringContaining('"operation":"history"') }));
@@ -476,11 +482,11 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
 
       const navTargets = [
         { link: "Cuentas", testId: "route-accounts" },
-        { link: "Buckets", testId: "route-buckets" },
+        { link: "Sobres", testId: "route-buckets" },
       ];
 
       for (const target of navTargets) {
-        fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación móvil" })).getByRole("link", { name: target.link }));
+        fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: target.link }));
         await waitFor(() => {
           expect(screen.getByTestId(target.testId)).toBeInTheDocument();
         });

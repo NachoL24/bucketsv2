@@ -1,3 +1,7 @@
+import { AccountCard, type AccountAction } from "@/components/account-card";
+import { Settings2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { UpcomingReminders } from "@/features/recurring/upcoming";
 import { DashboardSettings } from "@/features/dashboard/settings";
 import { DashboardContent } from "@/features/dashboard/content";
 import type { FeatureClient } from "@/features/shared/client";
@@ -22,6 +26,7 @@ export function MobileOverview({
   route,
   client,
   onSelectAccount,
+  onAccountAction,
   onSelectBucket,
   onOverview,
   refreshVersion = 0,
@@ -30,6 +35,7 @@ export function MobileOverview({
   route: string;
   client: FeatureClient;
   onSelectAccount?: (id: string) => void;
+  onAccountAction?: (id: string, action: AccountAction) => void;
   onSelectBucket?: (id: string) => void;
   onOverview?: (data: Overview) => void;
   refreshVersion?: number;
@@ -134,17 +140,17 @@ export function MobileOverview({
   const { accounts, buckets } = current.data;
   return (
     <section aria-label="Resumen local">
-      {retry}
-      <p role="status">
-        {current.cached ? "Último resumen guardado" : "Resumen actualizado"} ·{" "}
-        {new Date(current.capturedAt).toLocaleString("es-AR")}
-      </p>
+      {route !== "summary" && retry}
       {route === "summary" && (
-        <DashboardSettings key={userId} userId={userId} client={client}>
-          {(preferences) => (
+        <DashboardSettings key={userId} userId={userId} client={client} settingsPanelPlacement="caller">
+          {(preferences, { openSettings, settingsPanel }) => (
+            <>
+            {settingsPanel}
             <DashboardContent
               data={current.data}
               preferences={preferences}
+              settingsAction={<Button variant="ghost" className="daily-settings" aria-label="Personalizar" onClick={openSettings}><Settings2 aria-hidden="true" className="size-4" /></Button>}
+              upcoming={<UpcomingReminders client={client} />}
               onEditFxRate={async (rate) => {
                 const ownerId = userId;
                 if (currentUserId.current !== ownerId) {
@@ -156,24 +162,17 @@ export function MobileOverview({
                 }
               }}
             />
+            </>
           )}
         </DashboardSettings>
       )}
       {route === "accounts" && (
         <div>
           <h2>Cuentas</h2>
-          {accounts.map((a) => (
-            <button
-              type="button"
-              key={a.id}
-              aria-label={`Abrir cuenta ${a.name}`}
-              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3 text-left"
-              onClick={() => onSelectAccount?.(a.id)}
-            >
-              <span>{a.name}</span>
-              <span className="shrink-0 tabular-nums">{formatCurrency(a.balance, a.currency)}</span>
-            </button>
-          ))}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{accounts.map(account => <AccountCard key={account.id} account={account}
+            renderOpen={children => <button type="button" className="account-card-open" aria-label={`Abrir cuenta ${account.name}`} onClick={() => onSelectAccount?.(account.id)}>{children}</button>}
+            onAction={action => onAccountAction ? onAccountAction(account.id, action) : onSelectAccount?.(account.id)}
+          />)}</div>
         </div>
       )}
       {route === "buckets" && (
@@ -193,6 +192,10 @@ export function MobileOverview({
           ))}
         </div>
       )}
+      <p role="status" className={route === "summary" ? "daily-freshness" : undefined}>
+        {current.cached ? "Último resumen guardado" : "Resumen actualizado"} ·{" "}
+        {new Date(current.capturedAt).toLocaleString("es-AR")}
+      </p>
     </section>
   );
 }

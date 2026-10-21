@@ -1,4 +1,5 @@
 "use client";
+import { DailySummary } from "./daily-summary";
 import { FeatureLink } from "@/features/shared/link";
 import React, { useState, type ReactNode } from "react";
 import {
@@ -41,7 +42,7 @@ function SignedAmount({
   return (
     <span
       className={
-        positive ? "text-emerald-600 dark:text-emerald-400" : "tabular-nums"
+        positive ? "text-positive text-positive" : "tabular-nums"
       }
     >
       {positive ? "+" : ""}
@@ -112,9 +113,9 @@ function RecoverySummary({ aRecuperar }: TrustSummaryProps) {
   if (aRecuperar.length === 0) return null;
 
   return (
-    <Card className="glass-panel border border-amber-500/20 bg-amber-500/5">
+    <Card className="glass-panel border border-warning/20 bg-warning/5">
       <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-sm font-semibold text-amber-600 dark:text-amber-400">
+        <CardTitle className="flex items-center gap-2 text-sm font-semibold text-warning text-warning">
           <AlertTriangle className="size-4" />
           A recuperar
         </CardTitle>
@@ -144,7 +145,7 @@ function RecoverySummary({ aRecuperar }: TrustSummaryProps) {
 
 type Overview = Awaited<ReturnType<typeof getOverview>>;
 type Total = Overview["summary"]["totals"][number];
-type DashboardData = Omit<Overview, "summary"> & {
+export type DashboardData = Omit<Overview, "summary"> & {
   summary?: Omit<Overview["summary"], "totals"> & {
     totals: (Omit<Total, "reconciliation"> & {
       reconciliation?: Total["reconciliation"];
@@ -217,66 +218,15 @@ function WealthHero({
 }) {
   const { netWorth } = data;
   return (
-    <section aria-label="Patrimonio total" role="region">
-      <Card className="glass-panel overflow-hidden border-primary/30 bg-gradient-to-br from-primary/10 via-card to-card">
-        <CardHeader className="pb-3">
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-primary">
-            Patrimonio inclusivo
-          </p>
-          <CardTitle className="text-lg">Tu patrimonio total</CardTitle>
-          <p className="max-w-2xl text-xs text-muted-foreground">
-            {data.accounts.length === 0
-              ? "Agregá una cuenta para empezar a ver tu patrimonio."
-              : "Activos y saldos a cobrar, menos deudas y saldos a pagar."}
-          </p>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2">
-            {([
-              ["ARS", netWorth.netWorthArs],
-              ["USD", netWorth.netWorthUsd],
-            ] as const).map(([currency, value]) => (
-              <div key={currency} className="rounded-xl border border-border/70 bg-background/45 p-4">
-                <p className="text-xs text-muted-foreground">Equivalente total en {currency}</p>
-                <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl">
-                  {value === null ? "—" : formatCurrency(value, currency)}
-                </p>
-                {value === null && (
-                  <p className="mt-1 text-xs text-warning">
-                    Requiere una cotización de referencia válida.
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
-            <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-              {netWorth.netWorthByCurrency.map((row) => (
-                <p key={row.currency}>
-                  <span className="text-muted-foreground">Nominal {row.currency} </span>
-                  <span className="font-semibold tabular-nums">{formatCurrency(row.amount, row.currency)}</span>
-                </p>
-              ))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              {data.fxRateUsdArs ? (
-                <span>Cotización de referencia: {formatCurrency(data.fxRateUsdArs, "ARS")} por USD</span>
-              ) : (
-                <span>Cotización de referencia sin configurar</span>
-              )}
-              {onEditFxRate ? (
-                <Button type="button" variant="outline" className="min-h-11" onClick={onOpenFxEditor}>
-                  Editar cotización
-                </Button>
-              ) : (
-                <FeatureLink href="/buckets" className="inline-flex min-h-11 items-center rounded-lg px-2 font-medium text-primary underline-offset-4 hover:underline">
-                  Configurar cotización en Buckets
-                </FeatureLink>
-              )}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+    <section aria-label="Patrimonio total" role="region" className="summary-wealth space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="text-base font-semibold">Patrimonio neto</h2><p className="text-xs text-muted-foreground">{data.accounts.length === 0 ? "Agregá una cuenta para empezar a ver tu patrimonio." : "Activos y saldos a cobrar, menos deudas y saldos a pagar."}</p></div>
+        {onEditFxRate ? <Button type="button" variant="outline" onClick={onOpenFxEditor}>Editar cotización</Button> : <FeatureLink href="/buckets" className="inline-flex min-h-11 items-center text-sm text-primary underline">Configurar cotización en Buckets</FeatureLink>}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        {([["ARS", netWorth.netWorthArs], ["USD", netWorth.netWorthUsd]] as const).map(([currency, value]) => <div key={currency}><p className="text-xs text-muted-foreground">Equivalente total en {currency}</p><p className="mt-1 text-lg font-semibold tabular-nums">{value === null ? "—" : formatCurrency(value, currency)}</p>{value === null && <p className="text-xs text-warning">Requiere una cotización de referencia válida.</p>}</div>)}
+      </div>
+      <details><summary className="min-h-11 cursor-pointer text-sm text-muted-foreground">Importes nominales y tasa de referencia</summary><div className="space-y-2 py-3 text-sm">{netWorth.netWorthByCurrency.map((row) => <p key={row.currency}>Nominal {row.currency}: <span className="tabular-nums">{formatCurrency(row.amount, row.currency)}</span></p>)}<p className="text-xs text-muted-foreground">Cotización de referencia: {data.fxRateUsdArs ? `${formatCurrency(data.fxRateUsdArs, "ARS")} por USD` : "sin configurar"}. Las equivalencias representan el mismo patrimonio; no se suman entre sí.</p></div></details>
     </section>
   );
 }
@@ -285,9 +235,13 @@ export function DashboardContent({
   data,
   preferences,
   onEditFxRate,
+  upcoming,
+  settingsAction,
 }: {
   data: DashboardData;
   preferences: DashboardPreferences;
+  upcoming?: ReactNode;
+  settingsAction?: ReactNode;
   onEditFxRate?: (rate: string) => Promise<void>;
 }) {
   const [fxEditorOpen, setFxEditorOpen] = useState(false);
@@ -330,7 +284,7 @@ export function DashboardContent({
           return (
             <Card
               key={t.currency}
-              className="glass-panel overflow-hidden border-0 bg-gradient-to-br from-card to-muted/40 shadow-sm"
+              className="glass-panel"
             >
               <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
                 <div>
@@ -349,7 +303,7 @@ export function DashboardContent({
                 <div>
                   <p className="text-xs text-muted-foreground">Para asignar</p>
                   <p
-                    className={`mt-1 whitespace-nowrap text-lg font-semibold tabular-nums ${negative ? "text-destructive" : "text-emerald-600 dark:text-emerald-400"}`}
+                    className={`mt-1 whitespace-nowrap text-lg font-semibold tabular-nums ${negative ? "text-destructive" : "text-positive text-positive"}`}
                   >
                     {formatCurrency(t.toAssign, t.currency)}
                   </p>
@@ -374,10 +328,10 @@ export function DashboardContent({
       <Card className="glass-panel">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <PiggyBank className="size-4 text-primary" /> Salud de tus buckets
+            <PiggyBank className="size-4 text-primary" /> Tus sobres
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="grid grid-cols-2 gap-3">
           {activeBuckets.length === 0 && (
             <p className="text-sm text-muted-foreground">
               Todavía no tenés buckets.
@@ -397,9 +351,9 @@ export function DashboardContent({
               <FeatureLink
                 key={b.id}
                 href={`/buckets/${b.id}`}
-                className="block rounded-lg p-2 transition hover:bg-muted/60"
+                className="block min-w-0 rounded-xl border p-4 transition-colors hover:border-primary hover:bg-muted/60"
               >
-                <div className="flex items-center justify-between gap-3 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
                   <span className="truncate font-medium">{b.name}</span>
                   <span
                     className={`shrink-0 font-semibold ${negative ? "text-destructive" : "tabular-nums"}`}
@@ -491,7 +445,7 @@ export function DashboardContent({
                 className="flex items-center gap-3 rounded-lg px-2 py-2.5"
               >
                 <div
-                  className={`rounded-full p-2 ${incoming ? "bg-emerald-500/10 text-emerald-600" : "bg-muted text-muted-foreground"}`}
+                  className={`rounded-full p-2 ${incoming ? "bg-positive/10 text-positive" : "bg-muted text-muted-foreground"}`}
                 >
                   {incoming ? (
                     <ArrowDownLeft className="size-4" />
@@ -573,17 +527,9 @@ export function DashboardContent({
     data.reconciliation.filter((row) => !row.isReconciled);
   const integrityCount = reconciliationIssues.length + overspent.length;
   return (
-    <div className="space-y-4">
-      <WealthHero
-        data={data}
-        onEditFxRate={onEditFxRate}
-        onOpenFxEditor={() => {
-          setFxDraft(data.fxRateUsdArs ?? "");
-          setFxError("");
-          setFxEditorOpen(true);
-        }}
-      />
-      <section aria-label="Integridad financiera" role="region">
+    <>
+      <DailySummary data={data} preferences={preferences} upcoming={upcoming} settingsAction={settingsAction}
+        integrity={<>      <section aria-label="Integridad financiera" role="region">
         <details className="rounded-xl border bg-card/70">
           <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <span className="flex min-w-0 items-center gap-2">
@@ -655,15 +601,28 @@ export function DashboardContent({
           </div>
         </details>
       </section>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+</>}
+        details={<>      <div className="summary-modules">
         {preferences.order
           .filter((id) => !preferences.hidden.includes(id))
           .map((id) => (
             <section key={id} data-dashboard-module={id}>
-              {modules[id]}
+              {["distribution", "worth", "accounts"].includes(id) ? <details className="rounded-xl border bg-card p-4"><summary className="min-h-11 cursor-pointer text-sm font-semibold">{id === "distribution" ? "Distribución de fondos" : id === "worth" ? "Desglose patrimonial" : "Tus cuentas"}</summary><div className="mt-3">{modules[id]}</div></details> : modules[id]}
             </section>
           ))}
       </div>
+</>}
+        wealth={<>      <WealthHero
+        data={data}
+        onEditFxRate={onEditFxRate}
+        onOpenFxEditor={() => {
+          setFxDraft(data.fxRateUsdArs ?? "");
+          setFxError("");
+          setFxEditorOpen(true);
+        }}
+      />
+</>}
+      />
       <Dialog open={fxEditorOpen} onOpenChange={setFxEditorOpen}>
         <DialogContent>
           <form onSubmit={saveFxRate} className="space-y-4">
@@ -694,6 +653,6 @@ export function DashboardContent({
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }

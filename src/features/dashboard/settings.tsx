@@ -103,7 +103,7 @@ export function DashboardSettings({
         <DialogHeader>
           <DialogTitle>Personalizar resumen</DialogTitle>
           <DialogDescription>
-            Elegí qué módulos mostrar y en qué orden. La riqueza total y las alertas de integridad siempre permanecen visibles.
+            Elegí qué módulos mostrar. Las flechas ordenan los módulos de Más detalles de tus finanzas; la vista diaria mantiene su distribución. El panorama patrimonial y las alertas de integridad siempre permanecen disponibles.
           </DialogDescription>
         </DialogHeader>
         <fieldset disabled={loading || busy} className="space-y-4">
@@ -120,7 +120,8 @@ export function DashboardSettings({
               </Button>
             ))}
           </div>
-          <ol className="space-y-2">
+          <p id="dashboard-order-help" className="text-sm text-muted-foreground">Orden de los detalles. Ocultar Dinero y presupuesto, Salud de buckets o Actividad reciente también oculta su bloque en la vista diaria.</p>
+          <ol aria-describedby="dashboard-order-help" className="space-y-2">
             {draft.order.map((id, index) => (
               <li key={id} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">
                 <label className="flex min-h-11 min-w-40 flex-1 items-center gap-2">

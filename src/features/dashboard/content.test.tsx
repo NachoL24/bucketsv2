@@ -49,7 +49,7 @@ function overview(): Overview {
 }
 
 describe("dashboard summary modules", () => {
-  it("puts complete inclusive wealth above reconciliation even when optional modules are hidden", () => {
+  it("keeps complete inclusive wealth secondary to reconciliation even when optional modules are hidden", () => {
     render(
       <DashboardContent
         data={overview()}
@@ -63,7 +63,7 @@ describe("dashboard summary modules", () => {
     expect(within(wealth).getByText(/Equivalente total en USD/)).toBeInTheDocument();
     expect(within(wealth).getByText(/300\.000/)).toBeInTheDocument();
     expect(wealth.compareDocumentPosition(document.querySelector('[aria-label="Reconciliación"]')!))
-      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      .toBe(Node.DOCUMENT_POSITION_PRECEDING);
     expect(within(wealth).getByText(/145\.000,00/)).toBeInTheDocument();
     expect(within(wealth).getByText(/155,00/)).toBeInTheDocument();
   });
@@ -97,7 +97,7 @@ describe("dashboard summary modules", () => {
   it("renders all eight modules and keeps each currency nominal in money", () => {
     render(<DashboardContent data={overview()} preferences={preset("budget")} />);
 
-    expect([...document.querySelectorAll("[data-dashboard-module]")].map((node) => node.getAttribute("data-dashboard-module"))).toEqual(moduleIds);
+    expect([...document.querySelectorAll("[data-dashboard-module]")].map((node) => node.getAttribute("data-dashboard-module"))).toEqual(preset("budget").order);
     const money = screen.getByRole("region", { name: "Dinero por moneda" });
     expect(within(money).getByText(/Dinero real · ARS/)).toBeInTheDocument();
     expect(within(money).getByText(/Dinero real · USD/)).toBeInTheDocument();
@@ -145,6 +145,7 @@ describe("dashboard summary modules", () => {
   it("keeps every negative-bucket and reconciliation detail actionable outside customization", () => {
     render(<DashboardContent data={overview()} preferences={{ ...preset("budget"), hidden: [...moduleIds] }} />);
 
+    fireEvent.click(document.querySelector(".daily-notice > summary")!);
     const integrity = screen.getByRole("region", { name: "Integridad financiera" });
     fireEvent.click(within(integrity).getByText("Integridad financiera"));
     expect(within(integrity).getByRole("link", { name: /Imprevistos/ })).toHaveAttribute("href", "/buckets/over");
@@ -167,6 +168,7 @@ describe("dashboard summary modules", () => {
   it("leaves reconciled detail available but collapsed while keeping issues visible", () => {
     render(<DashboardContent data={overview()} preferences={preset("budget")} />);
 
+    fireEvent.click(document.querySelector(".daily-notice > summary")!);
     const integrity = screen.getByRole("region", { name: "Integridad financiera" });
     fireEvent.click(within(integrity).getByText("Integridad financiera"));
     const healthy = screen.getByText("Reconciliación · USD").closest("details");

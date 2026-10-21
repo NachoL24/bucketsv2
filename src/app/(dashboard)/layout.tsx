@@ -20,7 +20,7 @@ export default async function DashboardLayout({
     <div className="ambient-glow min-h-full bg-background">
       <OfflineSyncRuntime ownerUserId={ownerUserId} />
       <DashboardNav />
-      <main className="app-main min-h-full px-4 pt-20 sm:px-6 md:ml-64 md:px-8 md:pb-8 md:pt-24 lg:px-10">
+      <main className="app-main app-surface">
         <div className="mx-auto w-full max-w-7xl">
           {children}
         </div>

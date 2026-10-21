@@ -64,7 +64,7 @@ export function preset(
       ],
       hidden: ["distribution", "health"],
     };
-  return { version: 1, order: [...moduleIds], hidden: [] };
+  return { version: 1, order: ["health", "money", "cards", "activity", "accounts", "recoveries", "distribution", "worth"], hidden: [] };
 }
 export function parsePreferences(value: unknown): DashboardPreferences {
   const parsed = dashboardPreferences.safeParse(value);

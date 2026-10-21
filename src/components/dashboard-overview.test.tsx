@@ -26,12 +26,13 @@ beforeEach(() => {
   recoveries.mockImplementation(() => { throw new Error("Dashboard must not fetch recovery lists"); });
 });
 describe("dashboard read model", () => {
-  it("keeps personalization and notices in the compact summary header without a duplicate Register CTA", () => {
+  it("keeps one primary movement action and personalization in the A summary header", () => {
     render(<DashboardOverview greeting="Synthetic" userId="test-user" />);
     expect(screen.queryByRole("link", { name: "Registrar" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Avisos" })).toHaveAttribute("href", "/notificaciones");
+    expect(screen.getAllByRole("link", { name: "Registrar movimiento" })).toHaveLength(1);
+    expect(screen.getByRole("link", {name: "Registrar movimiento"})).toHaveAttribute("href", "/movimientos/nuevo");
     fireEvent.click(screen.getByRole("button", { name: "Personalizar" }));
-    expect(screen.getByText(/La riqueza total y las alertas de integridad siempre permanecen visibles/)).toBeVisible();
+    expect(screen.getByText(/El panorama patrimonial y las alertas de integridad/)).toBeVisible();
   });
   it("uses backend recovery totals without requesting history or recovery lists", () => {
     render(<DashboardOverview greeting="Synthetic" userId="test-user" />);

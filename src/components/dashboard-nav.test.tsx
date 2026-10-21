@@ -18,10 +18,10 @@ describe("DashboardNav responsive navigation", () => {
   it("shows the five primary destinations in the mobile navigation", () => {
     render(<DashboardNav />);
     const mobileNavigation = within(
-      screen.getByRole("navigation", { name: "Navegación móvil" }),
+      screen.getByRole("navigation", { name: "Navegación principal" }),
     );
 
-    for (const label of ["Resumen", "Cuentas", "Registrar", "Buckets"]) {
+    for (const label of ["Resumen", "Cuentas", "Sobres", "Historial"]) {
       expect(mobileNavigation.getByRole("link", { name: label })).toBeInTheDocument();
     }
     expect(mobileNavigation.getByRole("button", { name: /más/i })).toBeInTheDocument();
@@ -33,7 +33,7 @@ describe("DashboardNav responsive navigation", () => {
 
     const moreMenu = within(screen.getByLabelText("Más opciones"));
     for (const [label, href] of [
-      ["Historial", "/historial"],
+      ["Registrar movimiento", "/movimientos"],
       ["Contactos", "/contactos"],
       ["Cuenta corriente", "/cuenta-corriente"],
       ["Recuperos", "/movimientos"],
@@ -41,7 +41,7 @@ describe("DashboardNav responsive navigation", () => {
       ["Cuotas", "/cuotas"],
       ["Reglas", "/reglas"],
       ["Reportes", "/reportes"],
-      ["Avisos", "/notificaciones"],
+
       ["Vincular Google", "/google-link"],
       ["Conexiones", "/oauth/connections"],
     ]) {
@@ -51,9 +51,8 @@ describe("DashboardNav responsive navigation", () => {
 
   it("keeps Contactos available in the desktop navigation", () => {
     render(<DashboardNav />);
-    const contacts = within(
-      screen.getByRole("navigation", { name: "Navegación principal" }),
-    ).getByRole("link", { name: "Contactos" });
+    fireEvent.click(screen.getByRole("button", {name: "Más"}));
+    const contacts = within(screen.getByRole("region", {name: "Más opciones"})).getByRole("link", {name: "Contactos"});
     expect(contacts).toHaveAttribute("href", "/contactos");
   });
 });
