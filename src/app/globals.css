@@ -1,13 +1,14 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "../features/dashboard/daily-summary.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-geist-sans, ui-sans-serif, system-ui, sans-serif);
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -55,18 +56,18 @@
 :root,
 .dark {
   color-scheme: dark;
-  --background: #0c110f;
+  --background: #101714;
   --foreground: #e8f0eb;
-  --card: #151c18;
+  --card: #18221d;
   --card-foreground: #e8f0eb;
-  --popover: #151c18;
+  --popover: #18221d;
   --popover-foreground: #e8f0eb;
-  --primary: #82e6b8;
-  --primary-foreground: #0c110f;
+  --primary: #a5edb1;
+  --primary-foreground: #101714;
   --secondary: #1d2822;
   --secondary-foreground: #e8f0eb;
   --muted: #1d2822;
-  --muted-foreground: #b0beb5;
+  --muted-foreground: #b3c4b8;
   --accent: #19382c;
   --accent-foreground: #e8f0eb;
   --destructive: #f29a9e;
@@ -74,23 +75,62 @@
   --warning-foreground: #f6e5c8;
   --warning-surface: #352a1e;
   --positive: #90dfb3;
-  --border: #304038;
-  --input: #304038;
-  --ring: #82e6b8;
-  --chart-1: #82e6b8;
+  --border: #34483a;
+  --input: #34483a;
+  --ring: #a5edb1;
+  --chart-1: #a5edb1;
   --chart-2: #90dfb3;
-  --chart-3: #8fc8db;
+  --chart-3: #c6b4e9;
   --chart-4: #efbd77;
   --chart-5: #f29a9e;
   --radius: 0.85rem;
   --sidebar: #101714;
   --sidebar-foreground: #e8f0eb;
-  --sidebar-primary: #82e6b8;
-  --sidebar-primary-foreground: #0c110f;
+  --sidebar-primary: #a5edb1;
+  --sidebar-primary-foreground: #101714;
   --sidebar-accent: #1d2822;
   --sidebar-accent-foreground: #e8f0eb;
-  --sidebar-border: #304038;
-  --sidebar-ring: #82e6b8;
+  --sidebar-border: #34483a;
+  --sidebar-ring: #a5edb1;
+}
+
+:root.light {
+  color-scheme: light;
+  --background: #f5f8f5;
+  --foreground: #182c21;
+  --card: #ffffff;
+  --card-foreground: #182c21;
+  --popover: #ffffff;
+  --popover-foreground: #182c21;
+  --primary: #24633c;
+  --primary-foreground: #ffffff;
+  --secondary: #e8f0e9;
+  --secondary-foreground: #24472f;
+  --muted: #e8f0e9;
+  --muted-foreground: #526858;
+  --accent: #dceede;
+  --accent-foreground: #24472f;
+  --destructive: #ad263b;
+  --warning: #805716;
+  --warning-foreground: #654009;
+  --warning-surface: #fff5df;
+  --positive: #24633c;
+  --border: #cbd9ce;
+  --input: #aebfb2;
+  --ring: #24633c;
+  --chart-1: #24633c;
+  --chart-2: #486dae;
+  --chart-3: #8561a4;
+  --chart-4: #95691d;
+  --chart-5: #ad263b;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #182c21;
+  --sidebar-primary: #24633c;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e8f0e9;
+  --sidebar-accent-foreground: #24472f;
+  --sidebar-border: #cbd9ce;
+  --sidebar-ring: #24633c;
 }
 
 @layer base {
@@ -108,7 +148,7 @@
     padding-top: env(safe-area-inset-top);
     width: 100%;
     max-width: 100vw;
-    overflow-x: hidden;
+    overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
   }
 
@@ -182,34 +222,6 @@
       font-size: 16px;
     }
 
-    .app-main select {
-      appearance: none;
-      padding-right: 3.25rem;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%2382E6B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-      background-repeat: no-repeat;
-      background-position: right 1rem center;
-      background-size: 1.15rem;
-    }
-
-    .app-main select:focus {
-      background-position: right 1rem center;
-    }
-
-    .app-main input[type="date"] {
-      appearance: none;
-      -webkit-appearance: none;
-      padding-right: 3.25rem;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%2382E6B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z'/%3E%3C/svg%3E");
-      background-repeat: no-repeat;
-      background-position: right 1rem center;
-      background-size: 1.15rem;
-    }
-
-    .app-main input[type="date"]::-webkit-calendar-picker-indicator {
-      display: none;
-      -webkit-appearance: none;
-    }
-
     .app-bottom-nav {
       position: fixed !important;
       inset-inline: 0;
@@ -237,9 +249,62 @@
   .glass-panel {
     background: var(--card);
     border: 1px solid var(--border);
-    box-shadow: 0 1px 3px oklch(0.2 0.03 165 / 6%);
+    box-shadow: none;
   }
   .ambient-glow {
     background-color: var(--background);
   }
+}
+
+/* Shared operational surfaces, including forms not built with UI primitives. */
+@layer base {
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+  ::selection { background: var(--primary); color: var(--primary-foreground); }
+  html { scrollbar-color: var(--border) var(--background); }
+  input, textarea { caret-color: var(--primary); }
+  h1 { letter-spacing: -.03em; text-wrap: balance; }
+  h2, h3 { letter-spacing: -.015em; }
+  :where(button, input:not([type=checkbox]):not([type=radio]), select) { min-height: 2.75rem; }
+  :where(input:not([type=checkbox]):not([type=radio]), select, textarea) {
+    background-color: var(--card); color: var(--foreground); border-color: var(--input); border-radius: .6rem;
+  }
+  :where(input, textarea)::placeholder { color: var(--muted-foreground); opacity: 1; }
+  :where(button):disabled { cursor: not-allowed; opacity: .6; }
+  :where(table) { font-variant-numeric: tabular-nums; }
+}
+@layer components {
+  .theme-control { position: fixed; top: calc(.6rem + env(safe-area-inset-top)); right: 1rem; z-index: 45; display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; padding: 0 .75rem; border: 1px solid var(--border); border-radius: .7rem; background: var(--popover); color: var(--foreground); }
+  .theme-control select { border: 0; background: transparent; min-height: 2.75rem; font-size: .875rem; padding-right: .25rem; }
+  .app-surface { min-width: 0; }
+  .app-surface > :is(section, article, form) { min-width: 0; }
+  .app-surface form :where(label) { display: grid; align-content: start; gap: .45rem; font-size: .875rem; }
+  .app-surface form :where(label:has(input[type=checkbox]), label:has(input[type=radio])) { display: flex; align-items: center; }
+  .app-surface :where(input:not([type=checkbox]):not([type=radio]), select, textarea) { padding: .65rem .8rem; }
+  .app-surface :where(button:not([data-slot=button])) { border-radius: .6rem; }
+  .app-surface :where(p[role=alert], div[role=alert]) { color: var(--destructive); }
+  .app-surface :where(p[role=status]) { color: var(--muted-foreground); font-size: .875rem; }
+  .app-surface :where(form.rounded-xl, article.rounded-xl) { background: var(--card); }
+  .app-surface :where(thead) { background: var(--muted); color: var(--muted-foreground); }
+  .app-surface :where(th, td) { padding: .75rem; text-align: start; }
+  .app-surface :where(th) { font-size: .75rem; font-weight: 600; }
+  .app-surface :where(td) { border-bottom: 1px solid var(--border); }
+  .app-surface :where(a) { text-underline-offset: .2em; }
+  .app-surface :where(button, a) { touch-action: manipulation; }
+  .summary-modules { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 1.25rem; }
+  .summary-wealth { border-top: 1px solid var(--border); padding-top: 1rem; }
+  .summary-wealth > summary { display: flex; min-height: 3rem; cursor: pointer; align-items: center; justify-content: space-between; gap: 1rem; font-weight: 600; }
+}
+@media (max-width: 767px) {
+  .summary-modules { grid-template-columns: minmax(0, 1fr); }
+  .app-surface :where(form) { max-width: 100%; }
+  .app-surface :where(th,td) { padding: .6rem; }
+  .app-surface :where(input:not([type=checkbox]):not([type=radio]), select, textarea) { font-size: 1rem; }
+}
+@layer base {
+  html { scroll-padding-block: 5rem 6rem; }
+  :focus-visible { scroll-margin-block: 5rem 6rem; }
+  button[data-slot=button]:has(> svg:only-child) { min-width: 2.75rem; }
+}
+@layer components {
+  .app-surface #movement-amount { min-height: 4rem; padding-left: 2.25rem; font-size: 2rem; line-height: 1.2; }
 }
