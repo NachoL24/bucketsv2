@@ -1,0 +1,38 @@
+[
+  {
+    "width": 390,
+    "theme": "dark",
+    "primary": true,
+    "allSecondary": true,
+    "details": true,
+    "back": true,
+    "activeState": true
+  },
+  {
+    "width": 390,
+    "theme": "light",
+    "primary": true,
+    "allSecondary": true,
+    "details": true,
+    "back": true,
+    "activeState": true
+  },
+  {
+    "width": 1440,
+    "theme": "dark",
+    "primary": true,
+    "allSecondary": true,
+    "details": true,
+    "back": true,
+    "activeState": true
+  },
+  {
+    "width": 1440,
+    "theme": "light",
+    "primary": true,
+    "allSecondary": true,
+    "details": true,
+    "back": true,
+    "activeState": true
+  }
+]

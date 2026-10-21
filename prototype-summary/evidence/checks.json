@@ -1,0 +1,46 @@
+[
+  {
+    "variant": "a",
+    "width": 390,
+    "overflow": false,
+    "clippedControls": 0,
+    "registration": "passed",
+    "wealth": "passed",
+    "focus": "passed",
+    "switch": "passed",
+    "pageErrors": []
+  },
+  {
+    "variant": "a",
+    "width": 1440,
+    "overflow": false,
+    "clippedControls": 0,
+    "registration": "passed",
+    "wealth": "passed",
+    "focus": "passed",
+    "switch": "passed",
+    "pageErrors": []
+  },
+  {
+    "variant": "b",
+    "width": 390,
+    "overflow": false,
+    "clippedControls": 0,
+    "registration": "passed",
+    "wealth": "passed",
+    "focus": "passed",
+    "switch": "passed",
+    "pageErrors": []
+  },
+  {
+    "variant": "b",
+    "width": 1440,
+    "overflow": false,
+    "clippedControls": 0,
+    "registration": "passed",
+    "wealth": "passed",
+    "focus": "passed",
+    "switch": "passed",
+    "pageErrors": []
+  }
+]

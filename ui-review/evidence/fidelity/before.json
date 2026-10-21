@@ -1,0 +1,182 @@
+[
+  {
+    "name": "approved",
+    "width": 390,
+    "h1": {
+      "x": 20,
+      "y": 166,
+      "width": 280,
+      "height": 35,
+      "fontSize": "30px",
+      "fontWeight": "650",
+      "font": "Inter, -apple-system, \"system-ui\", \"Segoe UI\", sans-serif"
+    },
+    "main": {
+      "x": 0,
+      "y": 117,
+      "width": 390,
+      "height": 1924,
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "font": "Inter, -apple-system, \"system-ui\", \"Segoe UI\", sans-serif"
+    },
+    "sidebar": {
+      "x": 0,
+      "y": 117,
+      "width": 390,
+      "height": 0,
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "font": "Inter, -apple-system, \"system-ui\", \"Segoe UI\", sans-serif"
+    },
+    "heading": "Tu día, en orden.",
+    "actions": [
+      {
+        "text": "Registrar gasto",
+        "x": 20,
+        "y": 248,
+        "width": 350,
+        "height": 48,
+        "fontSize": "14px",
+        "fontWeight": "650",
+        "font": "Inter, -apple-system, \"system-ui\", \"Segoe UI\", sans-serif"
+      }
+    ],
+    "bodyHeight": 2040
+  },
+  {
+    "name": "actual",
+    "width": 390,
+    "h1": {
+      "x": 20,
+      "y": 294,
+      "width": 166,
+      "height": 28,
+      "fontSize": "20px",
+      "fontWeight": "600",
+      "font": "ui-sans-serif, system-ui, sans-serif"
+    },
+    "main": {
+      "x": 0,
+      "y": 0,
+      "width": 390,
+      "height": 3003,
+      "fontSize": "16px",
+      "fontWeight": "400",
+      "font": "ui-sans-serif, system-ui, sans-serif"
+    },
+    "sidebar": {
+      "x": 0,
+      "y": 843,
+      "width": 390,
+      "height": 57,
+      "fontSize": "16px",
+      "fontWeight": "400",
+      "font": "ui-sans-serif, system-ui, sans-serif"
+    },
+    "heading": "Resumen",
+    "actions": [
+      {
+        "text": "Registrar movimiento",
+        "x": 20,
+        "y": 403,
+        "width": 184,
+        "height": 44,
+        "fontSize": "14px",
+        "fontWeight": "600",
+        "font": "ui-sans-serif, system-ui, sans-serif"
+      }
+    ],
+    "bodyHeight": 3003
+  },
+  {
+    "name": "approved",
+    "width": 1440,
+    "h1": {
+      "x": 254,
+      "y": 149,
+      "width": 299,
+      "height": 41,
+      "fontSize": "36px",
+      "fontWeight": "650",
+      "font": "Inter, -apple-system, \"system-ui\", \"Segoe UI\", sans-serif"
+    },
+    "main": {
+      "x": 210,
+      "y": 83,
+      "width": 1230,
+      "height": 1210,
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "font": "Inter, -apple-system, \"system-ui\", \"Segoe UI\", sans-serif"
+    },
+    "sidebar": {
+      "x": 0,
+      "y": 83,
+      "width": 210,
+      "height": 1210,
+      "fontSize": "14px",
+      "fontWeight": "400",
+      "font": "Inter, -apple-system, \"system-ui\", \"Segoe UI\", sans-serif"
+    },
+    "heading": "Tu día, en orden.",
+    "actions": [
+      {
+        "text": "Registrar gasto",
+        "x": 1223,
+        "y": 148,
+        "width": 173,
+        "height": 48,
+        "fontSize": "14px",
+        "fontWeight": "650",
+        "font": "Inter, -apple-system, \"system-ui\", \"Segoe UI\", sans-serif"
+      }
+    ],
+    "bodyHeight": 1293
+  },
+  {
+    "name": "actual",
+    "width": 1440,
+    "h1": {
+      "x": 288,
+      "y": 210,
+      "width": 166,
+      "height": 28,
+      "fontSize": "20px",
+      "fontWeight": "600",
+      "font": "ui-sans-serif, system-ui, sans-serif"
+    },
+    "main": {
+      "x": 256,
+      "y": 0,
+      "width": 1184,
+      "height": 1845,
+      "fontSize": "16px",
+      "fontWeight": "400",
+      "font": "ui-sans-serif, system-ui, sans-serif"
+    },
+    "sidebar": {
+      "x": 0,
+      "y": 0,
+      "width": 256,
+      "height": 900,
+      "fontSize": "16px",
+      "fontWeight": "400",
+      "font": "ui-sans-serif, system-ui, sans-serif"
+    },
+    "heading": "Resumen",
+    "actions": [
+      {
+        "text": "Registrar movimiento",
+        "x": 1224,
+        "y": 287,
+        "width": 184,
+        "height": 44,
+        "fontSize": "14px",
+        "fontWeight": "600",
+        "font": "ui-sans-serif, system-ui, sans-serif"
+      }
+    ],
+    "bodyHeight": 1845
+  }
+]
