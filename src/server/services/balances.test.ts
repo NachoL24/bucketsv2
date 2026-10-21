@@ -389,6 +389,59 @@ describe("bucketAvailableFromSlices", () => {
 });
 
 describe("calculateNetWorth", () => {
+  it("adds contact credit and unrepresented legacy recoveries and subtracts payables by currency", () => {
+    const result = calculateNetWorth(
+      [
+        { type: "bank", currency: "ARS", balance: "1000" },
+        { type: "wallet", currency: "USD", balance: "100" },
+        { type: "credit_card", currency: "ARS", balance: "200" },
+        { type: "credit_card", currency: "USD", balance: "10" },
+      ],
+      "1000",
+      {
+        contactCreditByCurrency: [{ currency: "ARS", amount: "37" }, { currency: "USD", amount: "4" }],
+        contactDebtByCurrency: [{ currency: "ARS", amount: "11" }, { currency: "USD", amount: "9" }],
+        legacyRecoveryByCurrency: [{ currency: "ARS", amount: "30" }, { currency: "USD", amount: "15" }],
+      },
+    );
+
+    expect(result.assetsByCurrency).toEqual([
+      { currency: "ARS", amount: "1000" }, { currency: "USD", amount: "100" },
+    ]);
+    expect(result.cardDebtByCurrency).toEqual([
+      { currency: "ARS", amount: "200" }, { currency: "USD", amount: "10" },
+    ]);
+    expect(result.contactCreditByCurrency).toEqual([
+      { currency: "ARS", amount: "37" }, { currency: "USD", amount: "4" },
+    ]);
+    expect(result.contactDebtByCurrency).toEqual([
+      { currency: "ARS", amount: "11" }, { currency: "USD", amount: "9" },
+    ]);
+    expect(result.legacyRecoveryByCurrency).toEqual([
+      { currency: "ARS", amount: "30" }, { currency: "USD", amount: "15" },
+    ]);
+    expect(result.netWorthByCurrency).toEqual([
+      { currency: "ARS", amount: "856" }, { currency: "USD", amount: "100" },
+    ]);
+    expect(result.netWorthArs).toBe("100856");
+    expect(result.netWorthUsd).toBe("100.856");
+  });
+
+  it.each(["0", "-1", "NaN", "Infinity", ""]) (
+    "keeps nominal totals but withholds converted totals for invalid reference quote %s",
+    (rate) => {
+      const result = calculateNetWorth(
+        [{ type: "bank", currency: "ARS", balance: "12" }],
+        rate,
+      );
+      expect(result.netWorthByCurrency).toEqual([
+        { currency: "ARS", amount: "12" }, { currency: "USD", amount: "0" },
+      ]);
+      expect(result.netWorthArs).toBeNull();
+      expect(result.netWorthUsd).toBeNull();
+    },
+  );
+
   it("separa activos no tarjeta y deuda de tarjetas por ARS y USD", () => {
     const accounts = [
       { id: "1", name: "Galicia", type: "bank", currency: "ARS", balance: "100000" },

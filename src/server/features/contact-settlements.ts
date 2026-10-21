@@ -11,6 +11,8 @@ import {
 import { createMovement } from "@/server/services/movements";
 import { settleRecovery } from "@/server/services/recoveries";
 import { bucketSlicesFor } from "@/server/services/bucket-queries";
+import { contactGross } from "@/server/services/contact-wealth";
+export { contactGross } from "@/server/services/contact-wealth";
 type Db = PrismaClient | Prisma.TransactionClient;
 const bad = (message: string): never => {
   throw new TRPCError({ code: "BAD_REQUEST", message });
@@ -46,34 +48,6 @@ export const contactReversalInput = z.object({
   reason: reasonInput,
 });
 export const migrationInput = z.object({ movementId: uuid, contactId: uuid });
-export function contactGross(
-  entries: {
-    amount: { toString(): string };
-    kind: string;
-    sourceMovement?: { source: string; type: string } | null;
-  }[],
-) {
-  let credit = new Decimal(0),
-    debt = new Decimal(0);
-  for (const e of entries) {
-    const amount = new Decimal(e.amount.toString());
-    const kind =
-      e.kind === "adjustment" && e.sourceMovement
-        ? e.sourceMovement.source === "recovery"
-          ? "receipt"
-          : e.sourceMovement.type === "contact_expense"
-            ? "expense_debt"
-            : ["expense", "credit_expense"].includes(e.sourceMovement.type)
-              ? "credit_adjustment"
-              : e.kind
-        : e.kind;
-    if (["expense_debt", "payment", "offset_debt"].includes(kind))
-      debt = debt.minus(amount);
-    else if (kind === "adjustment" && amount.lt(0)) debt = debt.minus(amount);
-    else credit = credit.plus(amount);
-  }
-  return { credit, debt, net: credit.minus(debt) };
-}
 async function ownedContact(db: Db, userId: string, id: string) {
   const contact = await db.contact.findFirst({
     where: { id, userId, archivedAt: null },

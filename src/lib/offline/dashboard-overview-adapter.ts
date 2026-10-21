@@ -8,7 +8,7 @@ import {
   type OverviewSnapshotRepository,
 } from "./overview-snapshot-repository";
 
-export const DASHBOARD_OVERVIEW_SNAPSHOT_VERSION = "dashboard-overview-v1";
+export const DASHBOARD_OVERVIEW_SNAPSHOT_VERSION = "dashboard-overview-v2";
 
 export function dashboardOverviewQueryEnabled(isAndroid: boolean, cacheBootstrapSettled: boolean): boolean {
   return !isAndroid || cacheBootstrapSettled;
@@ -169,7 +169,7 @@ export function isDashboardOverview(value: unknown): value is {
   ) && toAssign.every(isMoneyRow) && reconciliation.every((row) =>
     hasStringFields(row, ["currency", "realBalance", "allocations", "toAssign", "unexplainedDifference"]) &&
     typeof row.isReconciled === "boolean",
-  ) && ["assetsByCurrency", "cardDebtByCurrency", "netWorthByCurrency"].every((field) =>
+  ) && ["assetsByCurrency", "cardDebtByCurrency", "contactCreditByCurrency", "contactDebtByCurrency", "legacyRecoveryByCurrency", "netWorthByCurrency"].every((field) =>
     Array.isArray(netWorth[field]) && netWorth[field].every(isMoneyRow),
   ) && isNullableString(netWorth.netWorthArs) && isNullableString(netWorth.netWorthUsd);
 }

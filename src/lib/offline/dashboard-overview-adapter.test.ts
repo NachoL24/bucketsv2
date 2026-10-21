@@ -16,6 +16,9 @@ const dashboardPayload = {
   netWorth: {
     assetsByCurrency: [{ currency: "ARS", amount: "1000" }],
     cardDebtByCurrency: [{ currency: "ARS", amount: "0" }],
+    contactCreditByCurrency: [{ currency: "ARS", amount: "0" }, { currency: "USD", amount: "0" }],
+    contactDebtByCurrency: [{ currency: "ARS", amount: "0" }, { currency: "USD", amount: "0" }],
+    legacyRecoveryByCurrency: [{ currency: "ARS", amount: "0" }, { currency: "USD", amount: "0" }],
     netWorthByCurrency: [{ currency: "ARS", amount: "1000" }],
     netWorthArs: null,
     netWorthUsd: null,
@@ -39,8 +42,28 @@ describe("dashboard overview adapter", () => {
 
   it("requires all nested dashboard fields consumed by the component", () => {
     expect(isDashboardOverview(dashboardPayload)).toBe(true);
+    expect(isDashboardOverview({ ...dashboardPayload, netWorth: {
+      assetsByCurrency: dashboardPayload.netWorth.assetsByCurrency,
+      cardDebtByCurrency: dashboardPayload.netWorth.cardDebtByCurrency,
+      netWorthByCurrency: dashboardPayload.netWorth.netWorthByCurrency,
+      netWorthArs: dashboardPayload.netWorth.netWorthArs,
+      netWorthUsd: dashboardPayload.netWorth.netWorthUsd,
+    } })).toBe(false);
     expect(isDashboardOverview({ ...dashboardPayload, reconciliation: [{ ...dashboardPayload.reconciliation[0], isReconciled: "true" }] })).toBe(false);
     expect(isDashboardOverview({ ...dashboardPayload, netWorth: { ...dashboardPayload.netWorth, cardDebtByCurrency: null } })).toBe(false);
+  });
+
+  it("does not fall back to a v1 account-only snapshot for inclusive wealth", async () => {
+    const repository = new MemoryOverviewSnapshotRepository();
+    await repository.save({ userId, version: "dashboard-overview-v1", capturedAt, payload: dashboardPayload });
+    expect(DASHBOARD_OVERVIEW_SNAPSHOT_VERSION).toBe("dashboard-overview-v2");
+    await expect(loadDashboardOverview({
+      isAndroid: true,
+      userId,
+      fetchOverview: async () => { throw new Error("Network unavailable"); },
+      repository,
+      now: () => capturedAt,
+    })).rejects.toThrow("Network unavailable");
   });
   it("uses a valid stored Android snapshot and labels it snapshot when the server fetch fails", async () => {
     const repository = new MemoryOverviewSnapshotRepository();

@@ -2,6 +2,7 @@ import Decimal from "decimal.js";
 import type { PrismaClient } from "@prisma/client";
 
 import { sum } from "@/lib/money";
+import { getContactWealthPositions } from "./contact-wealth";
 import {
   accountBalance,
   bucketSliceEffects,
@@ -22,7 +23,7 @@ import {
 // como STRING (no Prisma.Decimal): el tipo del cliente coincide con el runtime.
 // Calcula todo con UNA query de movimientos + una de períodos + reducers en memoria.
 export async function getOverview(db: PrismaClient, userId: string) {
-  const [accounts, buckets, movementsRaw, periodsRaw, user, recoveryGroups, recentMovements] = await Promise.all([
+  const [accounts, buckets, movementsRaw, periodsRaw, user, recoveryGroups, recentMovements, contactPositions] = await Promise.all([
     db.account.findMany({
       where: { userId, archivedAt: null },
       orderBy: { createdAt: "asc" },
@@ -45,6 +46,7 @@ export async function getOverview(db: PrismaClient, userId: string) {
       where: { userId }, take: 6, orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
       select: { id: true, type: true, description: true, occurredAt: true, currencyFrom: true, currencyTo: true, amountFrom: true, amountTo: true },
     }),
+    getContactWealthPositions(db, userId),
   ]);
   const legs = movementsRaw.map(toLeg);
   const fxRef = user.fxRateUsdArs?.toString() ?? null;
@@ -144,7 +146,7 @@ export async function getOverview(db: PrismaClient, userId: string) {
     toAssignDtos,
   );
 
-  const netWorth = calculateNetWorth(accountDtos, fxRef);
+  const netWorth = calculateNetWorth(accountDtos, fxRef, contactPositions);
 
   return {
     accounts: accountDtos,
