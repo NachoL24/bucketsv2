@@ -52,4 +52,6 @@ La hoja de estilos sufrió una escritura errónea de TypeScript durante la edici
 
 No hay pendientes funcionales conocidos dentro del alcance local autorizado. Pulido estético adicional queda para feedback posterior; el usuario aprobó la base y pidió dejar detalles para después. Siguen fuera de esta entrega DB/ledger reales, rendimiento productivo, OAuth con cuentas reales y Android físico. El chunk móvil709.92 kB conserva advertencia >500kB; no se perfiló en dispositivo. Los adaptadores son stateless: prueban UI/comandos, no la persistencia contable posterior.
 
+Los informes generados JSON y PNG permanecen locales; se publican scripts, fixtures y resúmenes de QA, evitando miles de líneas de resultados generados.
+
 Los commits locales se organizan por fundamentos, cuentas, shell, resumen, superficies operativas, auth y evidencia de QA. Rollback por esas unidades; no revertir el cambio de espacios ajeno de src/server/features/options-handlers.ts en el checkout fuente. Sin push/merge/deploy/APK ni cambios de backend/datos reales.
