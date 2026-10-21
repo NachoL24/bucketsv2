@@ -205,6 +205,8 @@ describe("SharedMovementForm", () => {
     fireEvent.change(screen.getByLabelText(/monto/i), { target: { value: "12" } });
     fireEvent.change(screen.getByRole("combobox", { name: "Cuenta" }), { target: { value: "bank" } });
     fireEvent.click(screen.getByLabelText(/es un gasto compartido/i));
+    fireEvent.change(screen.getByLabelText("Categoría"), { target: { value: "food" } });
+    fireEvent.change(screen.getByLabelText("A recuperar de (opcional)"), { target: { value: "Ana" } });
     fireEvent.change(screen.getByLabelText(/mi parte/i), { target: { value: "10" } });
     fireEvent.click(screen.getByRole("button", { name: /revisar movimiento/i }));
     expect(screen.getByRole("region", { name: /revisar movimiento/i }).textContent).toMatch(/importe pendiente de recuperar/i);

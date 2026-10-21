@@ -1,5 +1,7 @@
 "use client";
 import React from "react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import type { FeatureClient } from "@/features/shared/client";
 type Decision = Awaited<ReturnType<FeatureClient["rulesPreview"]>>;
 export function RuleReview({
@@ -7,20 +9,22 @@ export function RuleReview({
   onApply,
   onBypass,
   onCancel,
+  error,
+  busy = false,
 }: {
   decision: Decision;
+  error?: string | null;
+  busy?: boolean;
   onApply: () => void;
   onBypass: () => void;
   onCancel: () => void;
 }) {
   return (
-    <section
-      role="dialog"
-      aria-label="Revisar regla"
-      className="space-y-3 rounded-xl border p-4"
-    >
-      <h2 className="font-semibold">Revisar propuesta</h2>
+    <Dialog open onOpenChange={(open) => { if (!open && !busy) onCancel(); }}>
+      <DialogContent aria-label="Revisar regla" aria-describedby={undefined} className="max-h-[85dvh] overflow-y-auto">
+      <DialogTitle>Revisar regla</DialogTitle>
       <p>{decision.explanation}</p>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       <p>
         Modo:{" "}
         {decision.chosen?.mode === "ignore"
@@ -39,17 +43,17 @@ export function RuleReview({
       )}
       <div className="flex flex-wrap gap-3">
         {decision.chosen?.mode !== "ignore" && (
-          <button className="rounded border p-2" onClick={onApply}>
+          <Button type="button" disabled={busy} onClick={onApply}>
             Registrar aplicando propuesta
-          </button>
+          </Button>
         )}
-        <button className="rounded border p-2" onClick={onBypass}>
+        <Button type="button" disabled={busy} onClick={onBypass}>
           Registrar con mis datos, sin regla
-        </button>
-        <button className="rounded border p-2" onClick={onCancel}>
+        </Button>
+        <Button type="button" disabled={busy} onClick={onCancel}>
           Volver a editar
-        </button>
+        </Button>
       </div>
-    </section>
+    </DialogContent></Dialog>
   );
 }

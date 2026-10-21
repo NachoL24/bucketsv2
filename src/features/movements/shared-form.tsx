@@ -252,11 +252,11 @@ export function SharedMovementForm({
 
   function getImpactSummary(): string {
     if (type === "contact_expense") return "Registra el consumo propio y la deuda pendiente con el contacto.";
-    if (type === "expense" && sharedExpense) return "Registra el gasto y el importe pendiente de recuperar.";
-    if (type === "credit_payment") return "El servidor valida el saldo firme del sobre de pago y registra el pago de la tarjeta.";
+    if (type === "expense" && sharedExpense) return sharedWith.trim() ? "Registra el gasto y el importe pendiente de recuperar." : "Registra tu parte en el sobre. Agregá quién te debe para llevar el recupero pendiente.";
+    if (type === "credit_payment") return "Usa la reserva de pago para reducir la deuda de la tarjeta.";
     if (type === "income") return `Aumenta el saldo real de ${to?.name ?? "la cuenta destino"}.`;
     if (isCrossCurrencyTransfer) return `Cambio ${from?.currency} → ${to?.currency}. La cotización define el importe de destino.`;
-    return `El movimiento afecta ${from?.name ?? "la cuenta elegida"}${bucket ? ` y ${bucket.name}` : ""}. Los saldos finales los determina el servidor.`;
+    return `El movimiento afecta ${from?.name ?? "la cuenta elegida"}${bucket ? ` y ${bucket.name}` : ""}. Revisá el importe y la cuenta antes de confirmar.`;
   }
 
   const pendingAmount = pendingCommand && "amountFrom" in pendingCommand
@@ -318,6 +318,8 @@ export function SharedMovementForm({
       <div className="space-y-4">
         {onBack && <div className="flex justify-end"><Button type="button" variant="outline" onClick={onBack}>Volver</Button></div>}
         {ruleReview && <RuleReview
+          error={error}
+          busy={saving}
           decision={ruleReview.decision}
           onApply={() => void finishRuleReview("apply")}
           onBypass={() => void finishRuleReview("bypass")}
@@ -361,7 +363,7 @@ export function SharedMovementForm({
                   <p className="text-xs font-medium uppercase tracking-wide text-primary">Paso 1 de 2</p>
                   <h2 className="mt-1 text-lg font-semibold">¿Cuánto fue?</h2>
                 </div>
-                <p className="text-right text-xs text-muted-foreground">Primero el monto;<br />después, los datos necesarios.</p>
+                <p className="text-right text-xs text-muted-foreground">Elegí el tipo y revisá<br />los datos antes de confirmar.</p>
               </div>
               <div className="sm:col-span-2 rounded-2xl border border-border bg-card p-4 sm:p-5">
                 <div className="flex flex-col gap-2">
@@ -393,7 +395,7 @@ export function SharedMovementForm({
               {type === "income" && accountSelect("Cuenta destino", accountToId, setAccountToId, realAccounts)}
               {type === "transfer" && accountSelect("Cuenta destino", accountToId, setAccountToId, realAccounts)}
               {type === "credit_payment" && accountSelect("Tarjeta", accountToId, setAccountToId, cardAccounts)}
-              {type === "expense" && bucketSelect(from?.type === "credit_card" ? "Categoría" : "Categoría (opcional)", from?.type !== "credit_card")}
+              {type === "expense" && bucketSelect(from?.type === "credit_card" || sharedExpense ? "Categoría" : "Categoría (opcional)", from?.type !== "credit_card" && !sharedExpense)}
               {type === "expense" && from?.type === "credit_card" && assignableBuckets.length === 0 && <p className="text-sm text-muted-foreground sm:col-span-2">Creá una categoría disponible antes de cargar un gasto con tarjeta.</p>}
               {type === "transfer" && realAccounts.length < 2 && <p className="text-sm text-muted-foreground sm:col-span-2">Necesitás dos cuentas reales para transferir o cambiar moneda.</p>}
               {type === "income" && realAccounts.length === 0 && <p className="text-sm text-muted-foreground sm:col-span-2">Necesitás una cuenta real como destino del ingreso.</p>}
@@ -423,11 +425,11 @@ export function SharedMovementForm({
                   <span>Es un gasto compartido</span>
                 </label>
                 {sharedExpense && <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="flex flex-col gap-2"><Label htmlFor="movement-shared-with">A recuperar de (opcional)</Label><Input id="movement-shared-with" value={sharedWith} onChange={(event) => setSharedWith(event.target.value)} placeholder="Nombre o referencia" /></div>
+                  <div className="flex flex-col gap-2"><Label htmlFor="movement-shared-with">A recuperar de (opcional)</Label><Input id="movement-shared-with" value={sharedWith} onChange={(event) => setSharedWith(event.target.value)} placeholder="Nombre o referencia" /><p className="text-xs text-muted-foreground">Indicá quién te debe para llevar el recupero pendiente.</p></div>
                   <div className="flex flex-col gap-2"><Label htmlFor="movement-own-share">Mi parte</Label><Input id="movement-own-share" aria-label="Mi parte" inputMode="decimal" value={myShare} onChange={(event) => setMyShare(event.target.value)} placeholder={amount || "0"} required /></div>
                 </div>}
                 {sharedExpense && amount && myShare && (() => {
-                  try { return money(amount).gt(money(myShare)) ? <p className="text-sm text-primary">A recuperar: {formatCurrency(money(amount).minus(money(myShare)).toString(), from?.currency ?? "ARS")}</p> : null; } catch { return null; }
+                  try { return money(amount).gt(money(myShare)) ? <p className="text-sm text-primary">{sharedWith.trim() ? "A recuperar" : "Parte restante"}: {formatCurrency(money(amount).minus(money(myShare)).toString(), from?.currency ?? "ARS")}</p> : null; } catch { return null; }
                 })()}
               </div>}
 
@@ -470,7 +472,7 @@ export function SharedMovementForm({
               {fxPreviewError && <p role="status" className="mt-3 text-muted-foreground">{fxPreviewError}</p>}
             </>
               : type === "income" ? <p className="mt-2 text-muted-foreground">Aumenta el saldo real de {to?.name ?? "la cuenta destino"}; se refleja en Para asignar.</p>
-                : <p className="mt-2 text-muted-foreground">El movimiento afecta {from?.name ?? "la cuenta elegida"}{bucket ? ` y ${bucket.name}` : ""}. Los saldos finales los determina el servidor.</p>}
+                : <p className="mt-2 text-muted-foreground">El movimiento afecta {from?.name ?? "la cuenta elegida"}{bucket ? ` y ${bucket.name}` : ""}. Revisá el importe y la cuenta antes de confirmar.</p>}
       </aside>
     </div>
   );

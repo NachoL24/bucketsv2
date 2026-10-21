@@ -1,4 +1,5 @@
 "use client";
+import { QueryState } from "@/features/shared/query-state";
 import React, { useState } from "react";
 import { type FeatureClient, webFeatures } from "@/features/shared/client";
 import { useFeatureQuery } from "@/features/shared/query";
@@ -38,6 +39,7 @@ export function ContactsWorkspace({
   return (
     <section className="space-y-5" aria-label="Cuenta corriente por contacto">
       <h1 className="text-2xl font-semibold">Cuenta corriente compartida</h1>
+      <QueryState loading={query.loading || options.loading} error={query.error || options.error} onRetry={() => { query.reload(); options.reload(); }} empty={query.data?.contacts.length === 0} emptyText="No tenés contactos todavía. Podés agregarlos desde Contactos." />
       {(error || query.error || options.error) && (
         <p role="alert">{error || query.error || options.error}</p>
       )}

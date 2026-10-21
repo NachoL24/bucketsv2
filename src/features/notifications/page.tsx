@@ -279,7 +279,7 @@ export function NotificationReviewPage({
                       "El texto original ya no está disponible. Podés revisar y completar los datos del movimiento."}
                   </p>
                   {candidate.confidence === "low" && (
-                    <p className="text-sm text-amber-600">
+                    <p className="text-sm text-warning">
                       Revisá los datos detectados antes de confirmar.
                     </p>
                   )}

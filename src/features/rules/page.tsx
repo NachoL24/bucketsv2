@@ -1,4 +1,5 @@
 "use client";
+import { QueryState } from "@/features/shared/query-state";
 import React, { useState } from "react";
 import { type FeatureClient, webFeatures } from "@/features/shared/client";
 import { useFeatureQuery } from "@/features/shared/query";
@@ -54,6 +55,7 @@ export function RulesPage({
   return (
     <section className="space-y-5" aria-label="Reglas de categorización">
       <h1 className="text-2xl font-semibold">Reglas por comercio</h1>
+      <QueryState loading={query.loading || options.loading} error={query.error || options.error} onRetry={() => { query.reload(); options.reload(); }} empty={query.data?.length === 0} emptyText="No tenés reglas todavía. Creá una para clasificar tus próximos movimientos." />
       <p>
         Se elige una sola regla: menor prioridad numérica primero; los empates
         conservan orden de creación. Crear o previsualizar una regla nunca crea
@@ -62,6 +64,7 @@ export function RulesPage({
       {(message || query.error || options.error) && (
         <p role="alert">{message || query.error || options.error}</p>
       )}
+      <details className="workspace-editor" key={editing ?? "create-rule"} open={editing ? true : undefined}><summary>{editing ? "Editar regla actual" : "Nueva regla"}</summary>
       <form
         key={current?.id ?? "new"}
         className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2"
@@ -257,7 +260,7 @@ export function RulesPage({
             Cancelar edición
           </button>
         )}
-      </form>
+      </form></details>
       {query.data?.map((r) => (
         <article key={r.id} className="rounded border p-3">
           <p>
@@ -349,7 +352,8 @@ export function RulesPage({
           ))}
         </section>
       )}
-      <h2 className="font-semibold">Corregir un gasto ya registrado</h2>
+      <details className="workspace-editor" open={move ? true : undefined}>
+      <summary>Corregir un gasto ya registrado</summary>
       <p>
         Conserva cuenta, total y fecha. Cambia categoría/parte propia con
         auditoría. No admite gastos con cuotas o recuperos ya cobrados.
@@ -423,6 +427,7 @@ export function RulesPage({
           Confirmar reclasificación
         </button>
       </form>
+      </details>
     </section>
   );
 }

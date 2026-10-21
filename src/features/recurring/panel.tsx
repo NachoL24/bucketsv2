@@ -43,7 +43,7 @@ export function RecurringPanel() {
                     : "semanal"}
                 </p>
               </div>
-              <span className="text-xs text-emerald-400">Activa</span>
+              <span className="text-xs text-positive">Activa</span>
             </CardContent>
           </Card>
         ))}

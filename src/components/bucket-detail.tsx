@@ -1,5 +1,6 @@
 "use client";
 
+import { QueryState } from "@/features/shared/query-state";
 import { FondearForm } from "@/features/buckets/funding-form";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -188,7 +189,8 @@ export function BucketDetail({ id }: { id: string }) {
   if (detail.isLoading) {
     return <p className="text-sm text-muted-foreground">Cargando...</p>;
   }
-  if (detail.error || !detail.data) {
+  if (detail.error) return <QueryState error="No pudimos cargar este sobre." onRetry={() => { void detail.refetch(); }} />;
+  if (!detail.data) {
     return (
       <p className="text-sm text-muted-foreground">
         Bucket no encontrado.{" "}
@@ -875,7 +877,7 @@ export function BucketDetail({ id }: { id: string }) {
                 {impact !== null && (
                   <span
                     className={`text-sm tabular-nums font-medium ${
-                      positive ? "text-green-600" : "text-red-600"
+                      positive ? "text-positive" : "text-destructive"
                     }`}
                   >
                     {positive ? "+" : ""}

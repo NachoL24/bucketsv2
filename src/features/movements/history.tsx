@@ -70,12 +70,9 @@ export function MovementHistory({
       </header>
       <form
         onSubmit={(event) => event.preventDefault()}
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))",
-          gap: 12,
-        }}
+        className="history-filters"
       >
+        <div className="history-filter-grid">
         <label>
           Comercio, descripción, persona o importe
           <input
@@ -126,6 +123,8 @@ export function MovementHistory({
             <option>USD</option>
           </select>
         </label>
+        </div>
+        <details className="history-advanced"><summary>Más filtros</summary><div className="history-filter-grid">
         <label>
           Flujo financiero
           <select
@@ -204,6 +203,7 @@ export function MovementHistory({
         >
           Limpiar filtros
         </button>
+        </div></details>
       </form>
       {error && <p role="alert">{error}</p>}
       {loading ? (
@@ -224,8 +224,7 @@ export function MovementHistory({
               ))}
             </div>
             <p className="text-xs text-muted-foreground">
-              Totales de las patas de cuenta del conjunto filtrado; incluyen
-              transferencias. No representan ingresos/gastos de un reporte.
+              Entradas y salidas de las cuentas seleccionadas, incluidas las transferencias. Para ver ingresos y gastos propios, abrí Reportes.
             </p>
             {result.rows.length === 0 && (
               <p>
@@ -234,7 +233,7 @@ export function MovementHistory({
               </p>
             )}
             {result.rows.map((row) => (
-              <article key={row.id} className="rounded-xl border p-3">
+              <article key={row.id} className="history-movement">
                 <p className="font-medium">
                   {row.description || MOVEMENT_TYPE_LABELS[row.type]} ·{" "}
                   {new Date(row.occurredAt).toLocaleDateString("es-AR")}
@@ -257,7 +256,7 @@ export function MovementHistory({
                     row.ownCurrency &&
                     `Gasto propio: ${formatCurrency(row.ownAmount, row.ownCurrency)}`}
                 </p>
-                <small>
+                <details className="history-reference"><summary>Referencia y clasificación</summary><small>
                   {row.ruleInfo && (
                     <span>
                       Regla: {row.ruleInfo.name} · {row.ruleInfo.reason} ·{" "}
@@ -270,7 +269,7 @@ export function MovementHistory({
                     </span>
                   )}
                   {row.source} · {row.id}
-                </small>
+                </small></details>
               </article>
             ))}
             <div className="flex flex-wrap gap-3">

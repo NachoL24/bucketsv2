@@ -1,5 +1,6 @@
 "use client";
 
+import { QueryState } from "@/features/shared/query-state";
 import Link from "next/link";
 import { api } from "@/trpc/react";
 import {
@@ -15,8 +16,9 @@ export function AccountDetail({ id }: { id: string }) {
   if (detail.isLoading) {
     return <p className="text-sm text-muted-foreground">Cargando...</p>;
   }
+  if (detail.error) return <QueryState error="No pudimos cargar esta cuenta." onRetry={() => { void detail.refetch(); }} />;
   if (!detail.data) {
-    return <p className="text-sm text-red-500">Cuenta no encontrada.</p>;
+    return <p className="text-sm text-destructive">Cuenta no encontrada.</p>;
   }
 
   const { name, type, currency, balance, movements } = detail.data;
@@ -77,7 +79,7 @@ export function AccountDetail({ id }: { id: string }) {
                 </div>
                 <span
                   className={`block max-w-full shrink-0 overflow-x-auto whitespace-nowrap text-sm tabular-nums font-medium sm:max-w-[55%] ${
-                    positive ? "text-green-600" : "text-red-600"
+                    positive ? "text-positive" : "text-destructive"
                   }`}
                 >
                   {positive ? "+" : ""}

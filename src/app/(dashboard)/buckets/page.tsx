@@ -1,6 +1,8 @@
 "use client";
 
+import { QueryState } from "@/features/shared/query-state";
 import Link from "next/link";
+import { Pencil } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -179,7 +181,7 @@ export default function BucketsPage() {
                 </span>
                 <span
                   className={`font-semibold tabular-nums ${
-                    negative ? "text-red-600" : "text-green-600"
+                    negative ? "text-destructive" : "text-positive"
                   }`}
                 >
                   {formatCurrency(t.amount, t.currency)}
@@ -207,30 +209,31 @@ export default function BucketsPage() {
             </>
           ) : (
             <button
-              className="text-muted-foreground underline-offset-2 hover:underline"
+              className="inline-flex items-center gap-2 text-muted-foreground underline-offset-2 hover:underline"
               onClick={() => { setFxDraft(fxRef ?? ""); setEditingFx(true); }}
             >
-              Dólar ref: {fxRef ? `$${fxRef}` : "sin configurar"} ✏️
+              Dólar ref: {fxRef ? `$${fxRef}` : "sin configurar"} <Pencil aria-hidden="true" className="size-4" />
             </button>
           )}
         </div>
       )}
 
+      <QueryState error={overview.error?.message} onRetry={() => { void overview.refetch(); }} />
       {overview.isLoading && (
         <p className="text-sm text-muted-foreground">Cargando...</p>
       )}
 
-      {!overview.isLoading && buckets.length === 0 && (
+      {!overview.isLoading && !overview.error && buckets.length === 0 && (
         <p className="text-sm text-muted-foreground">
           Todavía no tenés buckets. Creá el primero.
         </p>
       )}
 
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="bucket-overview-list">
         {buckets.map((b) => (
           <Link key={b.id} href={`/buckets/${b.id}`} className="min-w-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <Card className="h-full min-w-0 transition-colors hover:bg-secondary/40">
-              <CardContent className="grid min-h-20 min-w-0 grid-cols-[minmax(0,1fr)_minmax(5rem,auto)] items-center gap-3 p-4">
+              <CardContent className="bucket-overview-content">
                 <div className="min-w-0">
                   <p className="break-words font-medium">
                     {b.name}
