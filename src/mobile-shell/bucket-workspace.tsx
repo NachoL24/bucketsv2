@@ -144,6 +144,7 @@ export function NativeBucketDetail({
   const [loadErrorId, setLoadErrorId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [panel, setPanel] = useState<string | null>(null);
+  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -157,6 +158,7 @@ export function NativeBucketDetail({
     setLoadError(null);
     setLoadErrorId(null);
     setPanel(null);
+    setMoreActionsOpen(false);
     setBusy(false);
     setError(null);
     setValues({});
@@ -269,47 +271,52 @@ export function NativeBucketDetail({
     <div className="grid gap-1" key={key}><label htmlFor={`bucket-${key}`}>{label}</label><select id={`bucket-${key}`} className="min-h-11 w-full rounded-xl border bg-background px-3 text-base" value={effectiveAccountId(key, currencies, seed)} onChange={(event) => setValue(key, event.target.value)}><option value="">Elegí una cuenta</option>{realAccounts.filter((account) => currencies.includes(account.currency)).map((account) => <option key={account.id} value={account.id}>{account.name} ({account.currency})</option>)}</select></div>
   );
   return (
-    <section className="space-y-5" aria-label={`Detalle de ${d.name}`}>
-      <header className="space-y-2">
+    <section className="grid gap-5 lg:grid-cols-[minmax(16rem,0.7fr)_minmax(0,1.3fr)] lg:items-start" aria-label={`Detalle de ${d.name}`}>
+      <header className="min-w-0 space-y-3 rounded-3xl border bg-card p-5 sm:p-6">
         {onBack && <button type="button" className="min-h-11 underline" onClick={onBack}>← Buckets</button>}
         <h1 className="text-2xl font-semibold">{d.name}</h1>
         <p className="text-sm text-muted-foreground">{d.currency}{d.isPaymentBucket ? " · pago de tarjeta" : ""}</p>
-        <p className="text-2xl font-semibold tabular-nums">{formatCurrency(d.available, d.currency)}</p>
-        {d.isPaymentBucket && <p className="text-sm text-muted-foreground">Firme: {formatCurrency(d.firm, d.currency)} · Deuda: {formatCurrency(d.debt ?? "0", d.currency)}</p>}
+        <p className="break-words text-3xl font-semibold tabular-nums tracking-tight">{formatCurrency(d.available, d.currency)}</p>
+        {d.isPaymentBucket && <div className="grid grid-cols-2 gap-2 border-t pt-3 text-sm"><p><span className="block text-xs text-muted-foreground">Firme</span><span className="font-medium tabular-nums">{formatCurrency(d.firm, d.currency)}</span></p><p><span className="block text-xs text-muted-foreground">Deuda</span><span className="font-medium tabular-nums">{formatCurrency(d.debt ?? "0", d.currency)}</span></p></div>}
       </header>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert" className="lg:col-start-1">{error}</p>}
 
-      {!d.isPaymentBucket && <ActionPanel title="Fondear" open={panel === "fund"} onToggle={() => openPanel("fund")}>
+      {!d.isPaymentBucket && <div className="lg:col-start-1"><ActionPanel title="Fondear" open={panel === "fund"} onToggle={() => openPanel("fund")}>
         <FondearForm bucketCurrency={d.currency} isMultiCurrency={isMultiCurrency} accounts={accounts} amount={fundAmount} setAmount={setFundAmount} isPending={busy} onSubmit={(payload) => { void run(d.id, () => client.bucketFund({ bucketId: d.id, ...payload })); }} />
-      </ActionPanel>}
+      </ActionPanel></div>}
 
-      {!d.isPaymentBucket && <div className="grid gap-2 sm:grid-cols-2">
-        <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => openPanel("edit")}>Editar</button>
-        <button type="button" className="min-h-11 rounded-xl border px-3" disabled={busy} onClick={() => void archive()}>Archivar</button>
-        <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => openPanel("withdraw")}>Devolver a Para asignar</button>
-        <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => openPanel("reassign")}>Reasignar a otro bucket</button>
-        {foreignFunding.length > 0 && <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => openPanel("convert")}>Convertir reserva</button>}
+      {!d.isPaymentBucket && <div className="rounded-2xl border bg-card p-4 lg:col-start-1">
+        <button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 text-left font-medium" aria-expanded={moreActionsOpen} aria-controls="bucket-secondary-actions" onClick={() => setMoreActionsOpen((open) => !open)}>
+          Más acciones <span aria-hidden="true" className={`text-muted-foreground transition-transform ${moreActionsOpen ? "rotate-180" : ""}`}>⌄</span>
+        </button>
+        {moreActionsOpen && <div id="bucket-secondary-actions" className="mt-2 grid gap-2 sm:grid-cols-2">
+          <button type="button" className="min-h-11 rounded-xl border px-3 text-left" onClick={() => { setMoreActionsOpen(false); openPanel("edit"); }}>Editar</button>
+          <button type="button" className="min-h-11 rounded-xl border px-3 text-left" disabled={busy} onClick={() => void archive()}>Archivar</button>
+          <button type="button" className="min-h-11 rounded-xl border px-3 text-left" onClick={() => { setMoreActionsOpen(false); openPanel("withdraw"); }}>Devolver a Para asignar</button>
+          <button type="button" className="min-h-11 rounded-xl border px-3 text-left" onClick={() => { setMoreActionsOpen(false); openPanel("reassign"); }}>Reasignar a otro bucket</button>
+          {foreignFunding.length > 0 && <button type="button" className="min-h-11 rounded-xl border px-3 text-left" onClick={() => { setMoreActionsOpen(false); openPanel("convert"); }}>Convertir reserva</button>}
+        </div>}
       </div>}
 
-      {panel === "edit" && <form className="space-y-3 rounded-2xl border p-4" onSubmit={(event) => { event.preventDefault(); void run(d.id, () => client.bucketUpdate({ id: d.id, name: value("name").trim() || undefined, monthlyTarget: value("monthlyTarget").trim() || undefined, goalTarget: value("goalTarget").trim() || undefined, goalDeadline: value("goalDeadline") || null })); }}>
+      {panel === "edit" && <form className="space-y-3 rounded-2xl border bg-card p-4 lg:col-start-1" onSubmit={(event) => { event.preventDefault(); void run(d.id, () => client.bucketUpdate({ id: d.id, name: value("name").trim() || undefined, monthlyTarget: value("monthlyTarget").trim() || undefined, goalTarget: value("goalTarget").trim() || undefined, goalDeadline: value("goalDeadline") || null })); }}>
         {field("Nombre del bucket", "name", "text")}{field("Meta mensual", "monthlyTarget")}{field("Meta objetivo", "goalTarget")}
         <div className="grid gap-1"><label htmlFor="bucket-goalDeadline">Fecha objetivo</label><input id="bucket-goalDeadline" type="date" className="min-h-11 w-full rounded-xl border bg-background px-3 text-base" value={value("goalDeadline")} onChange={(event) => setValue("goalDeadline", event.target.value)} /></div>
         <button type="submit" className="min-h-11 rounded-xl bg-primary px-4 text-primary-foreground" disabled={busy}>{busy ? "Guardando…" : "Guardar bucket"}</button>
       </form>}
 
-      {panel === "withdraw" && <form className="space-y-3 rounded-2xl border p-4" onSubmit={(event) => { event.preventDefault(); if (withdrawCurrency) void run(d.id, () => client.bucketWithdraw({ bucketId: d.id, sourceCurrency: withdrawCurrency as Currency, amount: value("withdrawAmount").trim() })); }}>
+      {panel === "withdraw" && <form className="space-y-3 rounded-2xl border bg-card p-4 lg:col-start-1" onSubmit={(event) => { event.preventDefault(); if (withdrawCurrency) void run(d.id, () => client.bucketWithdraw({ bucketId: d.id, sourceCurrency: withdrawCurrency as Currency, amount: value("withdrawAmount").trim() })); }}>
         <div className="grid gap-1"><label htmlFor="bucket-withdrawCurrency">Moneda de origen</label><select id="bucket-withdrawCurrency" className="min-h-11 w-full rounded-xl border bg-background px-3 text-base" value={withdrawCurrency} onChange={(event) => setValue("withdrawCurrency", event.target.value)}>{d.funding.map((funding) => <option key={funding.sourceCurrency} value={funding.sourceCurrency}>{funding.sourceCurrency} disponible: {formatCurrency(funding.amount, funding.sourceCurrency)}</option>)}</select></div>
         {field("Monto a devolver", "withdrawAmount")}
         <button type="submit" className="min-h-11 rounded-xl bg-primary px-4 text-primary-foreground" disabled={busy || !withdrawCurrency}>{busy ? "Guardando…" : "Devolver"}</button>
       </form>}
 
-      {panel === "reassign" && <form className="space-y-3 rounded-2xl border p-4" onSubmit={(event) => { event.preventDefault(); void run(d.id, () => client.bucketReassign({ fromId: d.id, toId: value("toBucketId"), amount: value("reassignAmount").trim() })); }}>
+      {panel === "reassign" && <form className="space-y-3 rounded-2xl border bg-card p-4 lg:col-start-1" onSubmit={(event) => { event.preventDefault(); void run(d.id, () => client.bucketReassign({ fromId: d.id, toId: value("toBucketId"), amount: value("reassignAmount").trim() })); }}>
         <div className="grid gap-1"><label htmlFor="bucket-toBucketId">Bucket destino</label><select id="bucket-toBucketId" className="min-h-11 w-full rounded-xl border bg-background px-3 text-base" value={value("toBucketId")} onChange={(event) => setValue("toBucketId", event.target.value)}><option value="">Elegí un bucket</option>{otherBuckets.map((bucket) => <option key={bucket.id} value={bucket.id}>{bucket.name}</option>)}</select></div>
         {field("Monto a reasignar", "reassignAmount")}
         <button type="submit" className="min-h-11 rounded-xl bg-primary px-4 text-primary-foreground" disabled={busy || !value("toBucketId")}>{busy ? "Guardando…" : "Reasignar"}</button>
       </form>}
 
-      {panel === "convert" && <form className="space-y-3 rounded-2xl border p-4" onSubmit={(event) => { event.preventDefault(); if (convertCurrency && convertFromAccount && convertToAccount) void run(d.id, () => client.bucketConvert({ bucketId: d.id, sourceCurrency: convertCurrency as Currency, amount: value("convertAmount").trim(), rate: value("convertRate").trim(), fromAccountId: convertFromAccount, toAccountId: convertToAccount })); }}>
+      {panel === "convert" && <form className="space-y-3 rounded-2xl border bg-card p-4 lg:col-start-1" onSubmit={(event) => { event.preventDefault(); if (convertCurrency && convertFromAccount && convertToAccount) void run(d.id, () => client.bucketConvert({ bucketId: d.id, sourceCurrency: convertCurrency as Currency, amount: value("convertAmount").trim(), rate: value("convertRate").trim(), fromAccountId: convertFromAccount, toAccountId: convertToAccount })); }}>
         <div className="grid gap-1"><label htmlFor="bucket-convertCurrency">Moneda reservada</label><select id="bucket-convertCurrency" className="min-h-11 w-full rounded-xl border bg-background px-3 text-base" value={convertCurrency} onChange={(event) => setValue("convertCurrency", event.target.value)}>{foreignFunding.map((row) => <option key={row.sourceCurrency} value={row.sourceCurrency}>{row.sourceCurrency}</option>)}</select></div>
         {field("Monto a convertir", "convertAmount")}{field(`Cotización (1 ${convertCurrency} = ? ${d.currency})`, "convertRate")}
         {accountSelect("Cuenta de origen", "fromAccount", convertCurrency ? [convertCurrency] : [], realAccounts.find((account) => account.currency === convertCurrency)?.id)}
@@ -317,7 +324,7 @@ export function NativeBucketDetail({
         <button type="submit" className="min-h-11 rounded-xl bg-primary px-4 text-primary-foreground" disabled={busy || !convertCurrency || !convertFromAccount || !convertToAccount}>{busy ? "Guardando…" : "Convertir reserva"}</button>
       </form>}
 
-      {d.isPaymentBucket && <section className="space-y-3 rounded-2xl border p-4">
+      {d.isPaymentBucket && <section className="space-y-3 rounded-2xl border bg-card p-4 lg:col-start-1">
         <h2 className="font-semibold">Reserva de pago</h2>
         {d.slices.map((slice) => <article key={slice.currency} className="space-y-2 rounded-xl border p-3"><p>{formatCurrency(slice.amount, slice.currency)} sin convertir</p><div className="flex flex-wrap gap-2"><button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => { setValue("sliceCurrency", slice.currency); setValue("sliceAmount", slice.amount); setValue("sliceRate", d.fxRateUsdArs ?? ""); openPanel("convertSlice"); }}>Convertir</button>{money(d.firm).gte(money(d.debt ?? "0")) && <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => { setValue("releaseCurrency", slice.currency); setValue("releaseAmount", slice.amount); openPanel("releaseSlice"); }}>Liberar</button>}</div></article>)}
         {money(d.firm).gt(money(d.debt ?? "0")) && <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => { setValue("excessAmount", money(d.firm).minus(money(d.debt ?? "0")).toString()); openPanel("excess"); }}>Sacar excedente</button>}
@@ -332,11 +339,11 @@ export function NativeBucketDetail({
       {panel === "excess" && <form className="space-y-3 rounded-2xl border p-4" onSubmit={(event) => { event.preventDefault(); void run(d.id, () => client.bucketPaymentWithdrawExcess({ bucketId: d.id, amount: value("excessAmount").trim() })); }}>{field(`Monto a sacar (${d.currency})`, "excessAmount")}<button type="submit" className="min-h-11 rounded-xl bg-primary px-4 text-primary-foreground" disabled={busy}>{busy ? "Guardando…" : "Sacar excedente"}</button></form>}
       {panel === "cover" && <form className="space-y-3 rounded-2xl border p-4" onSubmit={(event) => { event.preventDefault(); void run(d.id, () => client.bucketPaymentCover({ bucketId: d.id, amount: value("coverAmount").trim(), fromBucketId: value("coverBucket") || undefined })); }}>{field(`Monto a cubrir (${d.currency})`, "coverAmount")}<div className="grid gap-1"><label htmlFor="bucket-coverBucket">Sobre de origen (vacío = Para asignar)</label><select id="bucket-coverBucket" className="min-h-11 w-full rounded-xl border bg-background px-3 text-base" value={value("coverBucket")} onChange={(event) => setValue("coverBucket", event.target.value)}><option value="">Para asignar</option>{otherBuckets.map((bucket) => <option key={bucket.id} value={bucket.id}>{bucket.name}</option>)}</select></div><button type="submit" className="min-h-11 rounded-xl bg-primary px-4 text-primary-foreground" disabled={busy}>{busy ? "Guardando…" : "Cubrir faltante"}</button></form>}
 
-      <section className="space-y-2">
+      <section className="min-w-0 space-y-2 lg:col-start-2 lg:row-span-2 lg:row-start-1">
         <h2 className="text-lg font-semibold">Histórico mensual</h2>
         {d.history.length === 0 ? <p className="text-sm text-muted-foreground">Sin movimientos todavía.</p> : d.history.map((row) => <article key={row.month} className="grid grid-cols-2 gap-2 rounded-xl border p-3 text-sm"><h3 className="col-span-2 font-medium">{row.month.slice(0, 7)}</h3><p>Asignado: {formatCurrency(row.allocated, d.currency)}</p><p>Movido: {formatCurrency(row.transferred, d.currency)}</p><p>Gastado: {formatCurrency(row.spent, d.currency)}</p><p>Disponible: {formatCurrency(row.available, d.currency)}</p></article>)}
       </section>
-      <section className="space-y-2">
+      <section className="min-w-0 space-y-2 lg:col-start-2">
         <h2 className="text-lg font-semibold">Movimientos</h2>
         {d.movements.length === 0 && <p className="text-sm text-muted-foreground">No hay movimientos todavía.</p>}
         {d.movements.map((movement) => {

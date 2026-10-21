@@ -133,11 +133,11 @@ export default function CuentasPage() {
   const accounts = overview.data?.accounts ?? [];
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl font-semibold">Cuentas</h1>
         <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger render={<Button>Nueva cuenta</Button>} />
+          <DialogTrigger render={<Button className="min-h-11 w-full sm:w-auto">Nueva cuenta</Button>} />
           <DialogContent>
             <form onSubmit={onSubmit} className="flex flex-col gap-4">
               <DialogHeader>
@@ -229,33 +229,32 @@ export default function CuentasPage() {
         </p>
       )}
 
-      <div className="flex flex-col gap-2">
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {accounts.map((a) => {
           const isCard = a.type === "credit_card";
           return (
             <Card key={a.id} className="glass-panel rounded-2xl">
-              <CardContent className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 p-4 pb-3 sm:flex sm:items-center sm:justify-between">
-                <Link href={`/accounts/${a.id}`} className="min-w-0 hover:underline">
-                  <p className="text-lg font-semibold leading-tight tracking-tight">{a.name}</p>
+              <CardContent className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(5.5rem,auto)] items-start gap-x-3 gap-y-3 p-4">
+                <Link href={`/accounts/${a.id}`} className="flex min-h-11 min-w-0 flex-col justify-center hover:underline">
+                  <p className="break-words text-base font-semibold leading-tight tracking-tight sm:text-lg">{a.name}</p>
                   <p className="mt-1 text-sm text-muted-foreground">
                     {ACCOUNT_TYPE_LABELS[a.type]} · {a.currency}
                   </p>
                 </Link>
-                <div className="contents sm:flex sm:min-w-0 sm:items-center sm:gap-4">
-                  <div className="text-right">
-                    <p className="text-xl font-bold leading-tight tracking-tight tabular-nums">
+                <div className="min-w-0 self-center text-right">
+                    <p className="break-all text-lg font-bold leading-tight tracking-tight tabular-nums sm:text-xl">
                       {formatCurrency(a.balance, a.currency)}
                     </p>
                     {isCard && (
                       <p className="text-xs text-muted-foreground">deuda</p>
                     )}
-                  </div>
-                  <div className="col-span-2 flex flex-wrap justify-end gap-2 pt-1 sm:col-span-1 sm:pt-0">
+                </div>
+                  <div className="col-span-2 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
                   {!isCard && (
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="w-auto"
+                      className="min-h-11 w-full sm:w-auto"
                       onClick={() => {
                         setAdjustFor({ id: a.id, name: a.name });
                         setTarget("");
@@ -268,7 +267,7 @@ export default function CuentasPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="w-auto"
+                      className="min-h-11 w-full sm:w-auto"
                       onClick={() => {
                         setReconcileFor({ id: a.id, name: a.name });
                         setObservedBalance("");
@@ -281,7 +280,7 @@ export default function CuentasPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="w-auto"
+                    className="min-h-11 w-full sm:w-auto"
                     onClick={() => {
                       setEditId(a.id);
                       setEditName(a.name);
@@ -289,11 +288,10 @@ export default function CuentasPage() {
                   >
                     Editar
                   </Button>
-                  <Button variant="ghost" size="sm" className="w-auto text-muted-foreground" disabled={archive.isPending} onClick={() => archive.mutate({ id: a.id })}>
-                    <span className="sm:hidden">Más</span><span className="hidden sm:inline">Archivar</span>
+                  <Button variant="ghost" size="sm" className="min-h-11 w-full text-muted-foreground sm:w-auto" disabled={archive.isPending} onClick={() => archive.mutate({ id: a.id })}>
+                    Archivar
                   </Button>
                   </div>
-                </div>
               </CardContent>
             </Card>
           );

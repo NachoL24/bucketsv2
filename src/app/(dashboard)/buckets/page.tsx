@@ -87,11 +87,11 @@ export default function BucketsPage() {
   const currencies = new Set([...accounts.map((a) => a.currency), ...buckets.map((b) => b.currency)]);
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-2xl font-semibold">Buckets</h1>
         <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger render={<Button>Nuevo bucket</Button>} />
+          <DialogTrigger render={<Button className="min-h-11 w-full sm:w-auto">Nuevo bucket</Button>} />
           <DialogContent>
             <form onSubmit={onSubmit} className="flex flex-col gap-4">
               <DialogHeader>
@@ -226,16 +226,16 @@ export default function BucketsPage() {
         </p>
       )}
 
-      <div className="flex flex-col gap-2">
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {buckets.map((b) => (
-          <Link key={b.id} href={`/buckets/${b.id}`}>
-            <Card className="transition-colors hover:bg-secondary/40">
-              <CardContent className="flex items-center justify-between py-4">
-                <div>
-                  <p className="font-medium">
+          <Link key={b.id} href={`/buckets/${b.id}`} className="min-w-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Card className="h-full min-w-0 transition-colors hover:bg-secondary/40">
+              <CardContent className="grid min-h-20 min-w-0 grid-cols-[minmax(0,1fr)_minmax(5rem,auto)] items-center gap-3 p-4">
+                <div className="min-w-0">
+                  <p className="break-words font-medium">
                     {b.name}
                     {b.isPaymentBucket && (
-                      <span className="ml-2 rounded bg-secondary px-1.5 py-0.5 text-xs text-muted-foreground">
+                      <span className="ml-1 inline-block rounded bg-secondary px-1.5 py-0.5 align-middle text-xs text-muted-foreground sm:ml-2">
                         pago de tarjeta
                       </span>
                     )}
@@ -247,8 +247,8 @@ export default function BucketsPage() {
                       : ""}
                   </p>
                 </div>
-                <div className="text-right">
-                  <p className="font-medium tabular-nums">
+                <div className="min-w-0 text-right">
+                  <p className="break-all font-medium tabular-nums">
                     {formatCurrency(b.available, b.currency)}
                   </p>
                   {isMultiCurrency && (

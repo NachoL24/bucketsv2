@@ -149,6 +149,7 @@ export function NativeAccountDetail({
   const [loadError, setLoadError] = useState<{ accountId: string; message: string } | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [action, setAction] = useState<"rename" | "adjust" | "reconcile" | null>(null);
+  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
   const [name, setName] = useState("");
   const [targetBalance, setTargetBalance] = useState("");
   const [observedBalance, setObservedBalance] = useState("");
@@ -172,6 +173,7 @@ export function NativeAccountDetail({
     setDetail(null);
     setLoadError(null);
     setAction(null);
+    setMoreActionsOpen(false);
     setName("");
     setTargetBalance("");
     setObservedBalance("");
@@ -290,25 +292,32 @@ export function NativeAccountDetail({
     }
   }
   return (
-    <section className="space-y-5" aria-label={`Detalle de ${currentDetail.name}`}>
-      <div className="space-y-2">
+    <section className="grid gap-5 lg:grid-cols-[minmax(16rem,0.7fr)_minmax(0,1.3fr)] lg:items-start" aria-label={`Detalle de ${currentDetail.name}`}>
+      <header className="min-w-0 space-y-3 rounded-3xl border bg-card p-5 sm:p-6">
         {onBack && <button type="button" className="min-h-11 underline" onClick={onBack}>← Cuentas</button>}
         <h1 className="text-2xl font-semibold">{currentDetail.name}</h1>
         <p className="text-sm text-muted-foreground">{ACCOUNT_TYPE_LABELS[currentDetail.type]} · {currentDetail.currency}</p>
-        <p className="text-2xl font-semibold tabular-nums">{formatCurrency(currentDetail.balance, currentDetail.currency)}</p>
-      </div>
+        <p className="break-words text-3xl font-semibold tabular-nums tracking-tight">{formatCurrency(currentDetail.balance, currentDetail.currency)}</p>
 
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => { setAction("rename"); setName(currentDetail.name); }}>Renombrar</button>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {isRealAccount && <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => { setAction("adjust"); setTargetBalance(currentDetail.balance); }}>Ajustar saldo</button>}
         {isRealAccount && <button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => void openReconciliation()}>Reconciliar</button>}
-        <button type="button" className="min-h-11 rounded-xl border px-3" disabled={busy} onClick={() => void archive()}>Archivar</button>
       </div>
+      <div className="rounded-2xl border bg-background/70 p-3">
+        <button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 text-left font-medium" aria-expanded={moreActionsOpen} aria-controls="account-secondary-actions" onClick={() => setMoreActionsOpen((open) => !open)}>
+          Más acciones <span aria-hidden="true" className={`text-muted-foreground transition-transform ${moreActionsOpen ? "rotate-180" : ""}`}>⌄</span>
+        </button>
+        {moreActionsOpen && <div id="account-secondary-actions" className="mt-2 grid gap-2 sm:grid-cols-2">
+          <button type="button" className="min-h-11 rounded-xl border px-3 text-left" onClick={() => { setMoreActionsOpen(false); setAction("rename"); setName(currentDetail.name); }}>Renombrar</button>
+          <button type="button" className="min-h-11 rounded-xl border px-3 text-left" disabled={busy} onClick={() => void archive()}>Archivar</button>
+        </div>}
+      </div>
+      </header>
 
-      {actionError?.accountId === id && <p role="alert">{actionError.message}</p>}
+      {actionError?.accountId === id && <p role="alert" className="lg:col-start-1">{actionError.message}</p>}
 
       {action && (
-        <form className="space-y-3 rounded-2xl border p-4" onSubmit={submitAction}>
+        <form className="space-y-3 rounded-2xl border bg-card p-4 lg:col-start-1" onSubmit={submitAction}>
           {action === "rename" && <div className="space-y-1"><label htmlFor="account-name">Nombre</label><input id="account-name" className="min-h-11 w-full rounded-xl border bg-background px-3" value={name} onChange={(event) => setName(event.target.value)} required /></div>}
           {action === "adjust" && <div className="space-y-1"><label htmlFor="account-target-balance">Saldo real</label><input id="account-target-balance" className="min-h-11 w-full rounded-xl border bg-background px-3 text-base" inputMode="decimal" value={targetBalance} onChange={(event) => setTargetBalance(event.target.value)} required /><p className="text-sm text-muted-foreground">Se registra el ajuste necesario para llegar a ese saldo.</p></div>}
           {action === "reconcile" && <>
@@ -336,7 +345,7 @@ export function NativeAccountDetail({
         </form>
       )}
 
-      <div className="space-y-3">
+      <div className="min-w-0 space-y-3 lg:col-start-2 lg:row-span-3 lg:row-start-1">
         <h2 className="text-lg font-semibold">Movimientos de la cuenta</h2>
         {currentDetail.movements.length === 0 && <p className="text-sm text-muted-foreground">Todavía no hay movimientos.</p>}
         {currentDetail.movements.map((movement) => (

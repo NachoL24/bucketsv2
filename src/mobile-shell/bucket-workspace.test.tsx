@@ -52,6 +52,11 @@ function makeClient() {
   };
 }
 
+function openSecondaryActions() {
+  const trigger = screen.getByRole("button", { name: "Más acciones" });
+  if (trigger.getAttribute("aria-expanded") !== "true") fireEvent.click(trigger);
+}
+
 describe("NativeBucketDetail", () => {
   it("loads server-computed bucket availability, monthly history, and movement history", async () => {
     const client = makeClient();
@@ -62,6 +67,22 @@ describe("NativeBucketDetail", () => {
     expect(screen.getByText(/Train tickets/)).toBeInTheDocument();
     expect(screen.getByText("2026-10")).toBeInTheDocument();
     expect(client.bucketDetail).toHaveBeenCalledWith({ id: bucket.id });
+  });
+
+  it("keeps availability and funding in context while grouping secondary bucket actions", async () => {
+    const client = makeClient();
+    render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
+
+    await screen.findByRole("heading", { name: "Travel" });
+    expect(screen.getAllByText(/180,00/).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Fondear" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Más acciones"));
+    expect(screen.getByRole("button", { name: "Editar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Devolver a Para asignar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reasignar a otro bucket" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Archivar" })).toBeInTheDocument();
   });
 
   it("funds the selected bucket through the canonical server operation", async () => {
@@ -84,6 +105,7 @@ describe("NativeBucketDetail", () => {
     render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
 
     await screen.findByRole("heading", { name: "Travel" });
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Editar" }));
     fireEvent.change(screen.getByLabelText("Nombre del bucket"), { target: { value: "Holiday" } });
     fireEvent.change(screen.getByLabelText("Meta mensual"), { target: { value: "300" } });
@@ -104,6 +126,7 @@ describe("NativeBucketDetail", () => {
     render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
 
     await screen.findByRole("heading", { name: "Travel" });
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Editar" }));
 
     expect(screen.getByLabelText("Fecha objetivo")).toHaveValue("2026-12-31");
@@ -124,6 +147,7 @@ describe("NativeBucketDetail", () => {
     render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
 
     await screen.findByRole("heading", { name: "Travel" });
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Editar" }));
     fireEvent.change(screen.getByLabelText("Fecha objetivo"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar bucket" }));
@@ -150,6 +174,7 @@ describe("NativeBucketDetail", () => {
     render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
 
     await screen.findByRole("heading", { name: "Travel" });
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Devolver a Para asignar" }));
     expect(screen.getByLabelText("Moneda de origen")).toHaveValue("ARS");
     fireEvent.change(screen.getByLabelText("Monto a devolver"), { target: { value: "12" } });
@@ -175,13 +200,14 @@ describe("NativeBucketDetail", () => {
     render(<NativeBucketDetail client={client} id={bucket.id} accounts={accounts} buckets={[]} />);
 
     await screen.findByRole("heading", { name: "Travel" });
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Convertir reserva" }));
     expect(screen.getByLabelText("Moneda reservada")).toHaveValue("USD");
     expect(screen.getByLabelText("Cuenta de origen")).toHaveValue("usd-account");
     expect(screen.getByLabelText("Cuenta de destino")).toHaveValue("ars-account");
     fireEvent.change(screen.getByLabelText("Monto a convertir"), { target: { value: "10" } });
     fireEvent.change(screen.getByLabelText(/Cotización/), { target: { value: "1200" } });
-    const submit = screen.getAllByRole("button", { name: "Convertir reserva" })[1];
+    const submit = screen.getByRole("button", { name: "Convertir reserva" });
     expect(submit).toBeEnabled();
     fireEvent.click(submit);
 
@@ -208,6 +234,7 @@ describe("NativeBucketDetail", () => {
     const view = render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} onRefresh={onRefresh} />);
 
     await screen.findByRole("heading", { name: "Travel" });
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Editar" }));
     fireEvent.change(screen.getByLabelText("Nombre del bucket"), { target: { value: "Old bucket edit" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar bucket" }));
@@ -217,8 +244,10 @@ describe("NativeBucketDetail", () => {
     await screen.findByRole("heading", { name: "New bucket" });
     // The old edit panel may still be open; reopen it so it is seeded from bucket 2.
     if (screen.queryByLabelText("Nombre del bucket")) {
+      openSecondaryActions();
       fireEvent.click(screen.getByRole("button", { name: "Editar" }));
     }
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Editar" }));
     expect(screen.getByLabelText("Nombre del bucket")).toHaveValue("New bucket");
 
@@ -239,12 +268,14 @@ describe("NativeBucketDetail", () => {
     const view = render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
 
     await screen.findByRole("heading", { name: "Travel" });
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Devolver a Para asignar" }));
     fireEvent.change(screen.getByLabelText("Monto a devolver"), { target: { value: "99" } });
 
     view.rerender(<NativeBucketDetail client={client} id="bucket-2" accounts={[]} buckets={[]} />);
     await screen.findByRole("heading", { name: "New bucket" });
     expect(screen.queryByLabelText("Monto a devolver")).not.toBeInTheDocument();
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Devolver a Para asignar" }));
     expect(screen.getByLabelText("Monto a devolver")).toHaveValue("");
   });
@@ -282,12 +313,14 @@ describe("NativeBucketDetail", () => {
     const view = render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
 
     await screen.findByRole("heading", { name: "Travel" });
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Editar" }));
     fireEvent.click(screen.getByRole("button", { name: "Guardar bucket" }));
     await waitFor(() => expect(client.bucketUpdate).toHaveBeenCalled());
 
     view.rerender(<NativeBucketDetail client={client} id="bucket-2" accounts={[]} buckets={[]} />);
     await screen.findByRole("heading", { name: "New bucket" });
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Editar" }));
     fireEvent.change(screen.getByLabelText("Nombre del bucket"), { target: { value: "New bucket draft" } });
     await act(async () => rejectOldUpdate(new Error("Old bucket update failed")));

@@ -248,21 +248,21 @@ export function BucketDetail({ id }: { id: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <Link href="/buckets" className="text-sm text-muted-foreground underline">
+    <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(16rem,0.7fr)_minmax(0,1.3fr)] lg:items-start">
+      <header className="min-w-0 space-y-3 rounded-3xl border bg-card p-5 sm:p-6">
+        <Link href="/buckets" className="flex min-h-11 w-fit items-center text-sm text-muted-foreground underline">
           ← Buckets
         </Link>
-        <div className="mt-2 flex items-center justify-between">
-          <div>
+        <div className="grid min-w-0 gap-2">
+          <div className="min-w-0">
             <h1 className="text-2xl font-semibold">{d.name}</h1>
             <p className="text-sm text-muted-foreground">
               {d.currency}
               {d.isPaymentBucket ? " · pago de tarjeta" : ""}
             </p>
           </div>
-          <div className="text-right">
-            <p className="text-2xl font-semibold tabular-nums">
+          <div className="min-w-0 border-t pt-3">
+            <p className="break-words text-3xl font-semibold tabular-nums tracking-tight">
               {formatCurrency(d.available, d.currency)}
             </p>
             {isMultiCurrency && (
@@ -270,10 +270,10 @@ export function BucketDetail({ id }: { id: string }) {
             )}
           </div>
         </div>
-      </div>
+      </header>
 
       {!d.isPaymentBucket && (
-        <Card>
+        <Card className="min-w-0 lg:col-start-1">
           <CardContent className="py-4">
             <FondearForm
               bucketCurrency={d.currency}
@@ -290,21 +290,22 @@ export function BucketDetail({ id }: { id: string }) {
 
       {d.isPaymentBucket && (
         <>
-          <Card>
-            <CardContent className="flex flex-col gap-3 py-4">
+          <Card className="min-w-0 lg:col-start-1">
+            <CardContent className="flex min-w-0 flex-col gap-3 py-4">
               <p className="text-sm font-medium">Reserva de pago</p>
-              <p className="text-sm tabular-nums">
-                Firme: {formatCurrency(d.firm, d.currency)} · Deuda: {formatCurrency(d.debt ?? "0", d.currency)}
-              </p>
+              <div className="grid grid-cols-2 gap-2 border-b pb-3 text-sm">
+                <p className="min-w-0"><span className="block text-xs text-muted-foreground">Firme</span><span className="break-words font-medium tabular-nums">{formatCurrency(d.firm, d.currency)}</span></p>
+                <p className="min-w-0"><span className="block text-xs text-muted-foreground">Deuda</span><span className="break-words font-medium tabular-nums">{formatCurrency(d.debt ?? "0", d.currency)}</span></p>
+              </div>
               {d.slices.map((s) => (
-                <div key={s.currency} className="flex items-center justify-between text-sm">
+                <div key={s.currency} className="flex min-w-0 flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
                   <span>{formatCurrency(s.amount, s.currency)} sin convertir</span>
-                  <div className="flex gap-2">
-                    <Button size="sm" variant="outline" onClick={() => openConvertSlice(s.currency, s.amount)}>
+                  <div className="grid grid-cols-2 gap-2 sm:flex">
+                    <Button className="min-h-11 w-full sm:w-auto" size="sm" variant="outline" onClick={() => openConvertSlice(s.currency, s.amount)}>
                       Convertir
                     </Button>
                     {money(d.firm).gte(money(d.debt ?? "0")) && (
-                      <Button size="sm" variant="outline" onClick={() => openReleaseSlice(s.currency, s.amount)}>
+                      <Button className="min-h-11 w-full sm:w-auto" size="sm" variant="outline" onClick={() => openReleaseSlice(s.currency, s.amount)}>
                         Liberar
                       </Button>
                     )}
@@ -312,12 +313,12 @@ export function BucketDetail({ id }: { id: string }) {
                 </div>
               ))}
               {money(d.firm).gt(money(d.debt ?? "0")) && (
-                <Button size="sm" variant="outline" onClick={openWithdrawExcess}>
+                <Button className="min-h-11 w-full" size="sm" variant="outline" onClick={openWithdrawExcess}>
                   Sacar excedente ({formatCurrency(money(d.firm).minus(money(d.debt ?? "0")).toString(), d.currency)})
                 </Button>
               )}
               {money(d.firm).lt(money(d.debt ?? "0")) && (
-                <Button size="sm" variant="outline" onClick={openCover}>
+                <Button className="min-h-11 w-full" size="sm" variant="outline" onClick={openCover}>
                   Cubrir faltante ({formatCurrency(money(d.debt ?? "0").minus(money(d.firm)).toString(), d.currency)})
                 </Button>
               )}
@@ -543,7 +544,7 @@ export function BucketDetail({ id }: { id: string }) {
       )}
 
       {!d.isPaymentBucket && (
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 gap-2 lg:col-start-1 sm:flex sm:flex-wrap">
           <Dialog
             open={editOpen}
             onOpenChange={(o) => {
@@ -554,7 +555,7 @@ export function BucketDetail({ id }: { id: string }) {
               }
             }}
           >
-            <DialogTrigger render={<Button variant="outline" size="sm">Editar</Button>} />
+            <DialogTrigger render={<Button className="min-h-11 w-full sm:w-auto" variant="outline" size="sm">Editar</Button>} />
             <DialogContent>
               <form
                 onSubmit={(e) => {
@@ -595,6 +596,7 @@ export function BucketDetail({ id }: { id: string }) {
           <Button
             variant="ghost"
             size="sm"
+            className="min-h-11 w-full sm:w-auto"
             disabled={archive.isPending}
             onClick={() => archive.mutate({ id })}
           >
@@ -613,7 +615,7 @@ export function BucketDetail({ id }: { id: string }) {
                 }
               }}
             >
-              <DialogTrigger render={<Button variant="outline" size="sm">Convertir</Button>} />
+              <DialogTrigger render={<Button className="min-h-11 w-full sm:w-auto" variant="outline" size="sm">Convertir</Button>} />
               <DialogContent>
                 <form
                   onSubmit={(e) => {
@@ -789,15 +791,20 @@ export function BucketDetail({ id }: { id: string }) {
         </div>
       )}
 
-      <section className="flex flex-col gap-2">
+      <section className="min-w-0 flex flex-col gap-2 lg:col-start-2 lg:row-span-2 lg:row-start-1">
         <h2 className="text-sm font-medium text-muted-foreground">
           Histórico mensual
         </h2>
         {d.history.length === 0 ? (
           <p className="text-sm text-muted-foreground">Sin movimientos todavía.</p>
         ) : (
-          <div className="overflow-hidden rounded-lg border">
-            <table className="w-full text-sm">
+          <div
+            role="region"
+            aria-label="Histórico mensual"
+            tabIndex={0}
+            className="max-w-full overflow-x-auto rounded-lg border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <table className="w-full min-w-[38rem] text-sm">
               <thead className="bg-secondary/50 text-left text-muted-foreground">
                 <tr>
                   <th className="px-3 py-2 font-medium">Mes</th>
@@ -831,7 +838,7 @@ export function BucketDetail({ id }: { id: string }) {
         )}
       </section>
 
-      <section className="flex flex-col gap-2">
+      <section className="min-w-0 flex flex-col gap-2 lg:col-start-2">
         <h2 className="text-sm font-medium text-muted-foreground">
           Movimientos
         </h2>
@@ -853,13 +860,13 @@ export function BucketDetail({ id }: { id: string }) {
             return (
               <div
                 key={m.id}
-                className="flex items-center justify-between rounded-lg border px-4 py-3"
+                className="flex min-w-0 items-center justify-between gap-3 rounded-lg border px-3 py-3 sm:px-4"
               >
-                <div className="flex flex-col gap-0.5">
+                <div className="min-w-0 flex flex-col gap-0.5">
                   <span className="text-sm">
                     {MOVEMENT_TYPE_LABELS[m.type] ?? m.type}
                   </span>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="break-words text-xs text-muted-foreground">
                     {new Date(m.occurredAt).toLocaleDateString("es-AR")}
                     {m.description && ` · ${m.description}`}
                     {counterpart && ` · ${counterpart}`}

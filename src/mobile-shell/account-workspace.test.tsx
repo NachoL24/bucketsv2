@@ -56,6 +56,10 @@ function makeClient() {
   };
 }
 
+function openSecondaryActions() {
+  fireEvent.click(screen.getByRole("button", { name: "Más acciones" }));
+}
+
 describe("NativeAccountDetail", () => {
   it("loads the real account balance and movement history", async () => {
     const client = makeClient();
@@ -65,6 +69,35 @@ describe("NativeAccountDetail", () => {
     expect(screen.getAllByText(/1\.250,50/)).toHaveLength(2);
     expect(screen.getByText("Salary")).toBeInTheDocument();
     expect(client.accountDetail).toHaveBeenCalledWith({ id: detail.id });
+  });
+
+  it("keeps the balance and primary actions visible while grouping secondary account actions", async () => {
+    const client = makeClient();
+    render(<NativeAccountDetail client={client} id={detail.id} />);
+
+    await screen.findByRole("heading", { name: "Everyday" });
+    expect(screen.getByRole("button", { name: "Ajustar saldo" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reconciliar" })).toBeInTheDocument();
+    expect(screen.getAllByText(/1\.250,50/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Renombrar" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Más acciones" }));
+    expect(screen.getByRole("button", { name: "Más acciones" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Renombrar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Archivar" })).toBeInTheDocument();
+  });
+
+  it("does not offer balance adjustment or reconciliation for credit cards", async () => {
+    const client = makeClient();
+    client.accountDetail.mockResolvedValue({ ...detail, type: "credit_card" });
+    render(<NativeAccountDetail client={client} id={detail.id} />);
+
+    await screen.findByRole("heading", { name: "Everyday" });
+    expect(screen.queryByRole("button", { name: "Ajustar saldo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reconciliar" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Más acciones" }));
+    expect(screen.getByRole("button", { name: "Renombrar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Archivar" })).toBeInTheDocument();
   });
 
   it("adjusts a real account by submitting the target balance to the canonical action", async () => {
@@ -142,6 +175,7 @@ describe("NativeAccountDetail", () => {
     const view = render(<NativeAccountDetail client={client} id={detail.id} />);
 
     await screen.findByRole("heading", { name: "Everyday" });
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Renombrar" }));
     view.rerender(<NativeAccountDetail client={client} id={otherDetail.id} />);
 
@@ -212,6 +246,7 @@ describe("NativeAccountDetail", () => {
     const view = render(<NativeAccountDetail client={client} id={detail.id} onRefresh={onRefresh} />);
 
     await screen.findByRole("heading", { name: "Everyday" });
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Renombrar" }));
     fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "Everyday updated" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar nombre" }));
@@ -237,6 +272,7 @@ describe("NativeAccountDetail", () => {
     const view = render(<NativeAccountDetail client={client} id={detail.id} />);
 
     await screen.findByRole("heading", { name: "Everyday" });
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Archivar" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo archivar la cuenta.");
@@ -253,6 +289,7 @@ describe("NativeAccountDetail", () => {
     const view = render(<NativeAccountDetail client={client} id={detail.id} onArchive={onArchive} />);
 
     await screen.findByRole("heading", { name: "Everyday" });
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Archivar" }));
     await waitFor(() => expect(client.accountArchive).toHaveBeenCalledWith({ id: detail.id }));
     view.rerender(<NativeAccountDetail client={client} id={otherDetail.id} onArchive={onArchive} />);
@@ -271,6 +308,7 @@ describe("NativeAccountDetail", () => {
     const view = render(<NativeAccountDetail client={client} id={detail.id} />);
 
     await screen.findByRole("heading", { name: "Everyday" });
+    openSecondaryActions();
     fireEvent.click(screen.getByRole("button", { name: "Renombrar" }));
     fireEvent.change(screen.getByLabelText("Nombre"), { target: { value: "Everyday updated" } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar nombre" }));
