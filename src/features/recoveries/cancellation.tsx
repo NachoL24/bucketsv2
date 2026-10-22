@@ -18,6 +18,7 @@ export function RecoveryCancellation({ recovery, cancel, onSuccess, disabled = f
   const pending = useRef(false);
   return <details className="rounded-xl border p-3"><summary>Cancelar sin cobro</summary>
     <p className="my-2 text-sm">Registrá un acuerdo no monetario. Conserva el gasto y reconoce el importe como costo propio en su categoría. No mueve dinero entre cuentas. En tarjeta, sólo reserva fondos existentes de la categoría; puede quedar un faltante o un excedente de cobertura.</p>
+    <p className="mb-3 text-sm">Esta cancelación queda registrada y todavía no se puede deshacer desde la app.</p>
     <form className="grid gap-3" onSubmit={async (event) => {
       event.preventDefault();
       if (pending.current || disabled || completed) return;

@@ -258,8 +258,8 @@ export function MovimientosPage({ dedicated = false, userId }: { dedicated?: boo
           return <Card key={movement.id} className="glass-panel"><CardContent className="grid gap-3 p-4 sm:flex sm:items-center sm:justify-between">
             <div className="min-w-0"><p className="break-words text-sm font-medium">{MOVEMENT_LABELS[movement.type] ?? movement.type}{movement.description ? ` · ${movement.description}` : ""}</p><p className="text-xs text-muted-foreground">{new Date(movement.occurredAt).toLocaleDateString("es-AR")}</p></div>
             <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
-              {amount && currency && <div className="text-right"><p className="text-sm tabular-nums">{formatCurrency(amount, currency)}</p>{movement.aRecuperar && <p className="text-xs text-primary">Parte a cargo del contacto: {formatCurrency(movement.aRecuperar, currency)}</p>}</div>}
-              <Button variant="ghost" size="sm" disabled={del.isPending} onClick={() => del.mutate({ id: movement.id })}>Borrar</Button>
+              {amount && currency && <div className="text-right"><p className="text-sm tabular-nums">{formatCurrency(amount, currency)}</p>{movement.aRecuperar && <p className="text-xs text-primary">Parte original a cargo del contacto: {formatCurrency(movement.aRecuperar, currency)}</p>}</div>}
+              {movement.source === "recovery_cancellation" ? <span className="text-xs text-muted-foreground">Cancelación auditada · sin deshacer</span> : <Button variant="ghost" size="sm" disabled={del.isPending} onClick={() => del.mutate({ id: movement.id })}>Borrar</Button>}
               {movement.type === "exchange" && <Button variant="outline" size="sm" onClick={() => setRepairId(movement.id)}>Convertir asignaciones</Button>}
             </div>
           </CardContent></Card>;

@@ -184,7 +184,7 @@ export function RecoveriesPanel({
           </Card>
         );
       })}
-      {!!cancelled.data?.length && <div><h3 className="font-semibold">Cancelados sin cobro</h3>{cancelled.data.map((row) => <p key={row.id}>{row.movement.sharedWith} · {row.movement.description} · {formatCurrency(row.amount.toString(), row.currency)} · {row.settlementMovement?.description ?? "Cancelado sin cobro"}</p>)}</div>}
+      {!!cancelled.data?.length && <div><h3 className="font-semibold">Cancelados sin cobro</h3>{cancelled.data.map((row) => <p key={row.id} className="break-words">{row.movement.sharedWith} · {row.movement.description} · {formatCurrency(row.amount.toString(), row.currency)} · {row.settlementMovement?.description ?? "Cancelado sin cobro"}</p>)}</div>}
     </section>
   );
 }

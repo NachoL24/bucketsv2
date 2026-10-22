@@ -42,6 +42,15 @@ function deferred<T>() {
 }
 
 describe("NativeRecentMovements", () => {
+  it("keeps an audited cancellation visible without offering destructive deletion", async () => {
+    const history = vi.fn().mockResolvedValue(page([{ ...row, type: "adjustment", source: "recovery_cancellation" }]));
+    const movementDelete = vi.fn();
+    const client = { history, movementDelete } as unknown as Pick<FeatureClient, "history" | "movementDelete">;
+    render(<NativeRecentMovements client={client} />);
+    expect(await screen.findByText("Cancelación auditada · sin deshacer")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Borrar Lunch" })).not.toBeInTheDocument();
+    expect(movementDelete).not.toHaveBeenCalled();
+  });
   it("deletes a recent movement then refreshes only the first 50-row page", async () => {
     const history = vi.fn().mockResolvedValueOnce(page([row])).mockResolvedValue(page([]));
     const movementDelete = vi.fn().mockResolvedValue({ id: row.id });

@@ -99,7 +99,7 @@ export function NativeRecentMovements({ client }: { client: RecentClient }) {
               {row.accountFrom && <p className="text-xs text-muted-foreground">{row.accountFrom}</p>}
             </div>
             {amount && currency && <p className="shrink-0 font-semibold tabular-nums">{formatCurrency(amount, currency)}</p>}
-            <button type="button" className="min-h-11 shrink-0 rounded-xl border px-3" aria-label={`Borrar ${description}`} disabled={busyId !== null} onClick={() => void remove(row.id)}>{busyId === row.id ? "Borrando…" : "Borrar"}</button>
+            {row.source === "recovery_cancellation" ? <span className="text-xs text-muted-foreground">Cancelación auditada · sin deshacer</span> : <button type="button" className="min-h-11 shrink-0 rounded-xl border px-3" aria-label={`Borrar ${description}`} disabled={busyId !== null} onClick={() => void remove(row.id)}>{busyId === row.id ? "Borrando…" : "Borrar"}</button>}
             {row.type === "exchange" && client.exchangeAllocationPreview && <button type="button" className="min-h-11 rounded-xl border px-3 text-sm" onClick={() => setRepairId(row.id)}>Convertir asignaciones</button>}
           </article>
         );

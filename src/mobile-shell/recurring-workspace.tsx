@@ -330,6 +330,6 @@ export function NativeRecoveryWorkspace({
         if (identity.current.generation === generation) onRefresh?.();
       }} /></article>;
     })}
-    {!!cancelled.length && <div><h2 className="font-semibold">Cancelados sin cobro</h2>{cancelled.map((row) => <p key={row.id}>{row.movement.sharedWith} · {row.movement.description} · {formatCurrency(row.amount.toString(), row.currency)} · {row.settlementMovement?.description ?? "Cancelado sin cobro"}</p>)}</div>}
+    {!!cancelled.length && <div><h2 className="font-semibold">Cancelados sin cobro</h2>{cancelled.map((row) => <p key={row.id} className="break-words">{row.movement.sharedWith} · {row.movement.description} · {formatCurrency(row.amount.toString(), row.currency)} · {row.settlementMovement?.description ?? "Cancelado sin cobro"}</p>)}</div>}
   </section>;
 }

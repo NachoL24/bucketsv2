@@ -121,6 +121,7 @@ export const movementRouter = router({
     return rows.map((m) => ({
       id: m.id,
       type: m.type,
+      source: m.source,
       occurredAt: m.occurredAt.toISOString(),
       description: m.description,
       amountFrom: m.amountFrom?.toString() ?? null,

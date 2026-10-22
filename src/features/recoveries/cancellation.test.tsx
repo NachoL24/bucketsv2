@@ -15,6 +15,7 @@ it("requires a reason and sends only the nonmonetary contract, without an accoun
   render(<RecoveryCancellation recovery={recovery} cancel={cancel} onSuccess={onSuccess} />);
   expect(screen.getByRole("button", { hidden: true })).toBeDisabled();
   fillReason();
+  expect(screen.getByText(/todavía no se puede deshacer/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Confirmar cancelación sin cobro" }));
   await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce());
   expect(cancel).toHaveBeenCalledWith({ recoveryId: "r-1", amount: "4200", reason: "Acuerdo sin dinero", clientMutationId: expect.any(String) });
