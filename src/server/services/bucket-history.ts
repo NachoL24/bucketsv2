@@ -14,6 +14,7 @@ interface PeriodRow {
 }
 interface MovementRow {
   type: string;
+  source?: string;
   bucketId: string | null;
   bucketFromId?: string | null;
   bucketToId?: string | null;
@@ -46,7 +47,7 @@ function spentAmount(m: MovementRow, bucketCurrency?: string): Decimal {
   // Cualquier tipo con bucketDelta explícito es "marcado": expense con split tiene
   // bucketDelta = −(mi parte) y reserveDelta null → debe usar |bucketDelta|, no amountFrom.
   // Un expense viejo sin split tiene bucketDelta = −amountFrom → |bucketDelta| = amountFrom → mismo resultado.
-  const marked = (m.type === "expense" || m.type === "credit_expense") && (m.reserveDelta != null || m.bucketDelta != null);
+  const marked = (m.type === "expense" || m.type === "credit_expense" || m.source === "recovery_cancellation") && (m.reserveDelta != null || m.bucketDelta != null);
   if (marked && bucketCurrency) {
     const firm = money(String(m.bucketDelta ?? "0")).abs();
     const res = money(String(m.reserveDelta ?? "0")).abs();

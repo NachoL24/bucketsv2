@@ -5,6 +5,7 @@ import { sum } from "@/lib/money";
 import { getContactWealthPositions } from "./contact-wealth";
 import {
   accountBalance,
+  isCreditBudgetEffect,
   bucketSliceEffects,
   bucketAvailableFromSlices,
   combineSlices,
@@ -131,7 +132,7 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
   // Solo los efectos ya liquidados en cuentas reales impactan Para asignar.
   // credit_expense queda afuera: es deuda/faltante, no consumo de efectivo.
   const settledEffByCcy = bucketEffectsByCurrency(
-    legs.filter((leg) => leg.type !== "credit_expense"),
+    legs.filter((leg) => !isCreditBudgetEffect(leg)),
     buckets.map((b) => ({ id: b.id, currency: b.currency })),
   );
   const bucketEffects = (["ARS", "USD"] as const).map((cur) => ({

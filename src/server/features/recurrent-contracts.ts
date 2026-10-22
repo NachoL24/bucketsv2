@@ -17,4 +17,4 @@ export const recurrentRuleUpdateInput = recurrentRuleInput.and(z.object({ id: z.
 export const recurrentRuleListInput = z.object({});
 export const recurrentRuleReminderListInput = z.object({ status: z.enum(["pending", "confirmed", "skipped"]).optional() });
 export const recurrentRuleConfirmReminderInput = recurrentRuleIdInput.extend({ amount: positiveMoneyString.optional() });
-export const recoveryListInput = z.object({ status: z.enum(["open", "settled"]).optional() }).optional();
+export const recoveryListInput = z.object({ status: z.enum(["open", "settled", "cancelled"]).optional() }).optional();

@@ -273,7 +273,7 @@ export async function correctClassification(
       return invalid("Elegí un gasto propio para corregir.");
     if (
       movement.installment ||
-      movement.recoveries.some((r) => r.status === "settled")
+      movement.recoveries.some((r) => r.status !== "open")
     )
       return invalid(
         "El gasto tiene cuotas o cobros ya registrados; no puede reclasificarse retroactivamente.",

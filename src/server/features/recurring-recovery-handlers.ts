@@ -1,3 +1,4 @@
+import { cancelRecovery, recoveryCancellationInput } from "@/server/services/recovery-cancellation";
 import type { PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { computeNextRun } from "@/lib/dates";
@@ -98,6 +99,7 @@ export function recurringRecoveryHandlers(db: PrismaClient, userId: string) {
       const parsed = recoveryListInput.parse(input);
       return listRecoveries(db, userId, parsed?.status ?? "open");
     },
+    recoveryCancel: (input: unknown) => cancelRecovery(db, userId, recoveryCancellationInput.parse(input)),
     recoverySettle: (input: unknown) => settleRecovery(db, userId, recoverySettlementInput.parse(input)),
   };
 }

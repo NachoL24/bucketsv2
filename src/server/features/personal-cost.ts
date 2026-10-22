@@ -15,6 +15,8 @@ export function personalCost(row: {
   currencyTo: string | null;
   bucket?: { currency: string } | null;
 }) {
+  if (row.source === "recovery_cancellation" && row.currencyTo)
+    return { currency: row.currencyTo, amount: new Decimal(row.amountTo?.toString() ?? "0") };
   if (
     neutralFinancialSources.has(row.source) ||
     !["expense", "credit_expense", "contact_expense"].includes(row.type)
