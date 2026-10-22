@@ -98,6 +98,37 @@ describe("contact settlement with historical MCP receipts", () => {
 
 
 describe("settlement classification and safety boundaries", () => {
+  it("reproduces the unresolved legacy manual-history ambiguity without changing history", async () => {
+    const f = await fixture();
+    // Faithful unlinked legacy shape observed in the contact UI: all four rows
+    // have kind=adjustment, no movement, settlement, or reversal relationship.
+    await db.contactLedgerEntry.createMany({ data: [
+      { amount: "18000", description: "Sanguches" },
+      { amount: "18000", description: "Sanguches" },
+      { amount: "-18000", description: "Cancelo sanguche" },
+      { amount: "-18000", description: null },
+    ].map((entry) => ({ ...entry, userId: f.user.id, contactId: f.contact.id, currency: "ARS" as const })) });
+    const history = await db.contactLedgerEntry.findMany({ orderBy: { sequence: "asc" } });
+    // Characterization of the blocker, not the desired settlement behavior.
+    // Without audited lineage these negatives have the same stored shape as
+    // legitimate manual payables; neither descriptions nor equal amounts prove reversal.
+    expect(await f.balances()).toEqual({ currency: "ARS", credit: "92980", debt: "42386.4", net: "50593.6" });
+    const open = await db.recovery.findMany({ where: { userId: f.user.id, status: "open" } });
+    expect(open.reduce((sum, row) => sum + Number(row.amount), 0)).toBe(56980);
+    expect(await db.contactSettlement.count()).toBe(0);
+    expect(await db.contactLedgerEntry.findMany({ orderBy: { sequence: "asc" } })).toEqual(history);
+  });
+
+  it("preserves legitimate reciprocal manual obligations even when their net is zero", () => {
+    const totals = contactGross([
+      { amount: "18000", kind: "adjustment" },
+      { amount: "-18000", kind: "adjustment" },
+    ]);
+    expect(totals.credit.toString()).toBe("18000");
+    expect(totals.debt.toString()).toBe("18000");
+    expect(totals.net.toString()).toBe("0");
+  });
+
   it("keeps manual debts and explicit kinds distinct from historical receipts", () => {
     const totals = contactGross([
       { amount: "100", kind: "adjustment" },
