@@ -12,9 +12,13 @@ export function contactGross(
     debt = new Decimal(0);
   for (const e of entries) {
     const amount = new Decimal(e.amount.toString());
+    // Before ledger kinds existed, MCP receipts kept source=mcp and kind=adjustment.
+    // An incoming cash movement with a negative contact entry reduces credit;
+    // it is not a new payable. Interpret the immutable history without rewriting it.
     const kind =
       e.kind === "adjustment" && e.sourceMovement
-        ? e.sourceMovement.source === "recovery"
+        ? (e.sourceMovement.source === "recovery" ||
+          (e.sourceMovement.type === "income" && amount.lt(0)))
           ? "receipt"
           : e.sourceMovement.type === "contact_expense"
             ? "expense_debt"
