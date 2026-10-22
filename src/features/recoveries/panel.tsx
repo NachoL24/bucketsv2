@@ -1,5 +1,6 @@
 "use client";
 import React from "react";
+import { RecoveryCancellation } from "./cancellation";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/trpc/react";
@@ -22,6 +23,8 @@ export function RecoveriesPanel({
   realAccounts: { id: string; name: string; currency: string }[];
 }) {
   const utils = api.useUtils();
+  const cancel = api.recovery.cancel.useMutation();
+  const cancelled = api.recovery.list.useQuery({ status: "cancelled" });
   const recoveries = api.recovery.list.useQuery();
   const [recoveryAmounts, setRecoveryAmounts] = useState<
     Record<string, string>
@@ -83,7 +86,7 @@ export function RecoveriesPanel({
     }
   }
 
-  if (!recoveries.data?.length) return null;
+  if (!recoveries.data?.length && !cancelled.data?.length) return null;
   return (
     <section className="space-y-3" aria-label="Dinero a recuperar">
       <div>
@@ -92,7 +95,7 @@ export function RecoveriesPanel({
           Registrá cuando te devuelvan dinero de un gasto compartido.
         </p>
       </div>
-      {recoveries.data.map((recovery) => {
+      {recoveries.data?.map((recovery) => {
         const amount = recovery.amount.toString();
         const currency = recovery.currency;
         const realAccountsForRecovery = realAccounts.filter(
@@ -159,7 +162,7 @@ export function RecoveriesPanel({
                 <Button
                   type="button"
                   disabled={
-                    recover.isPending || !selectedAccount || !enteredAmount
+                    recover.isPending || cancel.isPending || !selectedAccount || !enteredAmount
                   }
                   onClick={() =>
                     registerRecovery(
@@ -172,10 +175,16 @@ export function RecoveriesPanel({
                   Registrar cobro
                 </Button>
               </div>
+              <RecoveryCancellation key={`${recovery.id}-${amount}`} recovery={recovery} disabled={recover.isPending}
+                cancel={(input) => cancel.mutateAsync(input)} onSuccess={async () => {
+                  await utils.invalidate();
+                  toast.success("Cancelación sin cobro registrada. Revisá el presupuesto y la cobertura de tarjeta.");
+                }} />
             </CardContent>
           </Card>
         );
       })}
+      {!!cancelled.data?.length && <div><h3 className="font-semibold">Cancelados sin cobro</h3>{cancelled.data.map((row) => <p key={row.id}>{row.movement.sharedWith} · {row.movement.description} · {formatCurrency(row.amount.toString(), row.currency)} · {row.settlementMovement?.description ?? "Cancelado sin cobro"}</p>)}</div>}
     </section>
   );
 }
