@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { type FeatureClient, webFeatures } from "@/features/shared/client";
 import { useFeatureQuery } from "@/features/shared/query";
 import { formatCurrency } from "@/lib/format";
+import { ScopedSettlement } from "./scoped-settlement";
 export function ContactsWorkspace({
   client = webFeatures,
 }: {
@@ -103,6 +104,16 @@ export function ContactsWorkspace({
         ))}
       {contact && (
         <>
+          {query.data?.detail?.selection && <ScopedSettlement key={`${id}-${requestId}`} selection={query.data.detail.selection}
+            accounts={options.data?.accounts ?? []} contactId={id} requestId={requestId} busy={busy}
+            submit={(input) => run(() => client.contactsSettle(input))} />}
+          {query.data?.detail?.entries.some((e) => e.kind === "adjustment" && !e.sourceMovementId && !e.settlementId && !e.reversesEntryId) &&
+            <section className="rounded border p-4" aria-label="Ajustes manuales fuera de la selección">
+              <h2 className="font-semibold">Ajustes manuales fuera de la selección</h2>
+              <p>Estos asientos no se concilian al liquidar gastos identificados. Aunque sumen cero, su historia sigue pendiente de revisión; conservá sus importes y motivos.</p>
+              {query.data.detail.entries.filter((e) => e.kind === "adjustment" && !e.sourceMovementId && !e.settlementId && !e.reversesEntryId).map((e) =>
+                <p key={e.id}>{new Date(e.createdAt).toLocaleString("es-AR")} · {e.description ?? "Sin descripción"} · {formatCurrency(e.amount, e.currency)}</p>)}
+            </section>}
           <h2 className="font-semibold">Liquidar o compensar</h2>
           <p>
             El cobro/pago debe coincidir con el sentido del neto. Primero se
@@ -302,6 +313,7 @@ export function ContactsWorkspace({
                       : "Reversión"}{" "}
                 · {formatCurrency(s.amount, s.currency)} · {s.reason}{" "}
                 {s.reversedAt && "· revertida"}
+                {s.scoped && ` · Sólo gastos seleccionados · compensación ${formatCurrency(s.offset ?? "0", s.currency)}`}
               </p>
               {s.direction !== "reverse" && !s.reversedAt && (
                 <form

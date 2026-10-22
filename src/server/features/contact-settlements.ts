@@ -18,15 +18,19 @@ const bad = (message: string): never => {
   throw new TRPCError({ code: "BAD_REQUEST", message });
 };
 function canonicalRequest(value: unknown) {
-  return JSON.stringify(
-    Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .filter(([, v]) => v !== undefined)
-        .sort(([a], [b]) => a.localeCompare(b)),
-    ),
-  );
+  function normalize(item: unknown): unknown {
+    if (Array.isArray(item)) return item.map(normalize);
+    if (item && typeof item === "object") return Object.fromEntries(Object.entries(item)
+      .filter(([, v]) => v !== undefined).sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, v]) => [key, normalize(v)]));
+    return item;
+  }
+  return JSON.stringify(normalize(value));
 }
 const uuid = z.string().uuid();
+const scopeRows = z.array(z.object({ id: uuid, amount: amountInput }).strict()).max(200)
+  .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length, "La selección contiene duplicados.")
+  .transform((rows) => rows.map((r) => ({ ...r, amount: new Decimal(r.amount).toString() })).sort((a, b) => a.id.localeCompare(b.id)));
 export const contactSettlementInput = z
   .object({
     contactId: uuid,
@@ -37,10 +41,14 @@ export const contactSettlementInput = z
     clientMutationId: uuid,
     reason: reasonInput,
     netMutual: z.literal(true),
+    scope: z.object({ recoveries: scopeRows.refine((rows) => rows.length > 0, "Elegí recuperos."), debts: scopeRows }).strict().optional(),
   })
   .refine(
     (v) => v.direction === "offset" || Boolean(v.accountId && v.amount),
     "Elegí cuenta e importe de la transferencia.",
+  ).refine(
+    (v) => !v.scope || v.direction !== "pay",
+    "La selección de gastos admite cobros o compensaciones.",
   );
 export const contactReversalInput = z.object({
   id: uuid,
@@ -64,6 +72,28 @@ async function ownedContact(db: Db, userId: string, id: string) {
       message: "Contacto no encontrado.",
     });
   return contact;
+}
+
+// Only explicit contact-paid expenses can be selected as debts. Old unscoped
+// settlements may have consumed them without per-entry lineage: fail closed.
+async function selectableDebts(db: Db, userId: string, contact: Awaited<ReturnType<typeof ownedContact>>) {
+  const active = await db.contactSettlement.findMany({ where: { userId, contactId: contact.id, reversedAt: null, direction: { not: "reverse" } } });
+  const blocked = new Set<string>();
+  const consumed = new Map<string, Decimal>();
+  const allocationSchema = z.array(z.object({ id: uuid, amount: amountInput }));
+  for (const settlement of active) {
+    const detail = settlement.detail as { offset?: string; debts?: unknown };
+    if (settlement.direction !== "pay" && !new Decimal(detail.offset ?? "0").gt(0)) continue;
+    const allocations = allocationSchema.safeParse(detail.debts);
+    if (!allocations.success || settlement.direction === "pay") { blocked.add(settlement.currency); continue; }
+    for (const allocation of allocations.data) consumed.set(allocation.id, (consumed.get(allocation.id) ?? new Decimal(0)).plus(allocation.amount));
+  }
+  const debts = contact.ledgerEntries.filter((e) => e.kind === "expense_debt" && e.amount.lt(0) &&
+    e.sourceMovement?.type === "contact_expense" && !e.settlementId && !e.reversesEntryId && !blocked.has(e.currency))
+    .map((e) => ({ id: e.id, movementId: e.sourceMovementId!, currency: e.currency,
+      description: e.description, amount: e.amount.negated().minus(consumed.get(e.id) ?? 0).toString() }))
+    .filter((e) => new Decimal(e.amount).gt(0));
+  return { debts, blockedCurrencies: [...blocked] };
 }
 export async function contactWorkspace(
   db: PrismaClient,
@@ -120,6 +150,11 @@ export async function contactWorkspace(
         orderBy: { createdAt: "desc" },
       })
     : [];
+  const selection = selected ? {
+    ...(await selectableDebts(db, userId, selected)),
+    recoveries: (await Promise.all((["ARS", "USD"] as const).map((currency) => openRecoveries(db, userId, selected.id, currency)))).flat()
+      .map((r) => ({ id: r.id, movementId: r.movementId, currency: r.currency, amount: r.amount.toString(), description: r.movement.description })),
+  } : null;
   const legacy = await db.movement.findMany({
     where: {
       userId,
@@ -136,6 +171,7 @@ export async function contactWorkspace(
           id: selected.id,
           name: selected.name,
           entries,
+          selection,
           settlements: settlements.map((s) => ({
             id: s.id,
             currency: s.currency,
@@ -144,6 +180,8 @@ export async function contactWorkspace(
             reason: (s.request as { reason?: string }).reason ?? "",
             reversedAt: s.reversedAt?.toISOString() ?? null,
             createdAt: s.createdAt.toISOString(),
+            scoped: Boolean((s.request as { scope?: unknown }).scope),
+            offset: (s.detail as { offset?: string }).offset ?? null,
           })),
         }
       : null,
@@ -240,7 +278,7 @@ export async function migrateContactRecovery(
 type RecoveryChange = { settledId: string; movementId: string; amount: string };
 type Funding = { bucketId: string; amount: string };
 async function openRecoveries(
-  tx: Prisma.TransactionClient,
+  tx: Db,
   userId: string,
   contactId: string,
   currency: Currency,
@@ -291,9 +329,29 @@ export async function settleContact(
       return { id: previous.id };
     }
     const contact = await ownedContact(tx, userId, input.contactId);
-    const totals = contactGross(
+    let totals = contactGross(
       contact.ledgerEntries.filter((e) => e.currency === input.currency),
     );
+    if (input.scope) {
+      const available = await openRecoveries(tx, userId, contact.id, input.currency);
+      const debtState = await selectableDebts(tx, userId, contact);
+      if (input.scope.debts.length && debtState.blockedCurrencies.includes(input.currency))
+        return bad("Hay liquidaciones anteriores sin asignación de deuda. No se puede reutilizar su importe.");
+      for (const row of input.scope.recoveries) {
+        const recovery = available.find((r) => r.id === row.id);
+        if (!recovery || !new Decimal(row.amount).equals(recovery.amount.toString()))
+          return bad("La selección de recuperos cambió o no pertenece a este contacto y moneda. Actualizá la vista previa.");
+      }
+      for (const row of input.scope.debts) {
+        const debt = debtState.debts.find((d) => d.id === row.id && d.currency === input.currency);
+        if (!debt || !new Decimal(row.amount).equals(debt.amount))
+          return bad("La deuda seleccionada cambió o no corresponde a un gasto pendiente de este contacto y moneda.");
+      }
+      const credit = input.scope.recoveries.reduce((sum, r) => sum.plus(r.amount), new Decimal(0));
+      const debt = input.scope.debts.reduce((sum, d) => sum.plus(d.amount), new Decimal(0));
+      if (credit.lt(debt)) return bad("Los recuperos seleccionados no cubren la deuda elegida.");
+      totals = { credit, debt, net: credit.minus(debt) };
+    }
     if (totals.credit.lt(0) || totals.debt.lt(0))
       return bad(
         "Hay un saldo histórico inconsistente. Revisalo antes de liquidar.",
@@ -352,6 +410,7 @@ export async function settleContact(
       contact.id,
       input.currency,
     )) {
+      if (input.scope && !input.scope.recoveries.some((row) => row.id === r.id)) continue;
       if (offsetLeft.isZero()) break;
       const portion = Decimal.min(offsetLeft, r.amount.toString());
       let settledId: string;
@@ -422,6 +481,7 @@ export async function settleContact(
         contact.id,
         input.currency,
       )) {
+        if (input.scope && !input.scope.recoveries.some((row) => row.id === r.id)) continue;
         if (remaining.isZero()) break;
         const portion = Decimal.min(remaining, r.amount.toString());
         const result = await settleRecovery(
@@ -457,6 +517,7 @@ export async function settleContact(
         remaining = remaining.minus(portion);
       }
       if (remaining.gt(0)) {
+        if (input.scope) return bad("El efectivo supera los recuperos seleccionados disponibles.");
         const receipt = await createMovement(
           tx,
           userId,
@@ -520,6 +581,7 @@ export async function settleContact(
           funding,
           movementIds,
           offset: offset.toString(),
+          ...(input.scope ? { debts: input.scope.debts, scope: input.scope } : {}),
         },
       },
     });
