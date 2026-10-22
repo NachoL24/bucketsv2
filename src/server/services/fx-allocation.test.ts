@@ -1,0 +1,118 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { db } from "@/server/db";
+import { resetDb } from "@/test/reset-db";
+import { allocateExchange, previewExchangeAllocation, reverseExchangeAllocation } from "./fx-allocation";
+import { createMovement } from "./movements";
+import { deleteMovement } from "./movement-delete";
+import { accountBalanceFor, bucketSlicesFor } from "./bucket-queries";
+import { getOverview } from "./overview";
+import { searchMovements } from "@/server/features/history";
+import { createCreditCard } from "./credit-cards";
+import { withdrawBucket } from "./bucket-funding";
+import { bucketDetailForUser } from "./details";
+
+let userId: string, usd: string, ars: string, bucketId: string, exchangeId: string;
+beforeEach(async () => {
+  await resetDb();
+  const user = await db.user.create({ data: { email: "fx-fixture@example.test", passwordHash: "fixture-only", fxRateUsdArs: "1500" } });
+  userId = user.id;
+  usd = (await db.account.create({ data: { userId, name: "Fixture USD", type: "bank", currency: "USD" } })).id;
+  ars = (await db.account.create({ data: { userId, name: "Fixture ARS", type: "bank", currency: "ARS" } })).id;
+  bucketId = (await db.bucket.create({ data: { userId, name: "Fixture reserve", currency: "ARS" } })).id;
+  await db.bucketPeriod.create({ data: { bucketId, periodStart: new Date("2026-01-01"), sourceCurrency: "USD", allocated: "900", indicativeRate: "1500" } });
+  await createMovement(db, userId, { type: "income", accountToId: usd, amountTo: "1000" });
+  exchangeId = (await createMovement(db, userId, { type: "exchange", accountFromId: usd, accountToId: ars, amountFrom: "500", amountTo: "800000" })).id;
+});
+const command = (amountFrom = "400") => ({ exchangeId, requestId: randomUUID(), selections: [{ bucketFromId: bucketId, bucketToId: bucketId, amountFrom }] });
+const balances = async () => [(await accountBalanceFor(db, usd)).toString(), (await accountBalanceFor(db, ars)).toString()];
+
+describe("budget-only exchange allocations on isolated PostgreSQL", () => {
+  it("repairs only selected reserves, preserves both cash accounts and excludes budget legs from cash totals", async () => {
+    const before = await balances();
+    const preview = await previewExchangeAllocation(db, userId, command());
+    expect(preview.proposedAssignedFrom).toBe("400");
+    await allocateExchange(db, userId, command());
+    expect(await balances()).toEqual(before);
+    expect((await getOverview(db, userId)).toAssign).toEqual(expect.arrayContaining([{ currency: "USD", amount: "0" }, { currency: "ARS", amount: "160000" }]));
+    const slices = await bucketSlicesFor(db, bucketId, userId);
+    expect(slices.reserves.USD.toString()).toBe("500");
+    expect(slices.firm.toString()).toBe("640000");
+    const history = await searchMovements(db, userId, {});
+    expect(history.totals).toEqual(expect.arrayContaining([expect.objectContaining({ currency: "USD", outgoing: "500", incoming: "1000" }), expect.objectContaining({ currency: "ARS", incoming: "800000" })]));
+    expect(await db.movement.count({ where: { userId, type: "exchange" } })).toBe(1);
+    expect((await getOverview(db, userId)).reconciliation.every(r => r.isReconciled)).toBe(true);
+  });
+  it("serializes duplicate submissions and rejects changed payloads with the same request UUID", async () => {
+    const input = command();
+    const results = await Promise.all([allocateExchange(db, userId, input), allocateExchange(db, userId, input)]);
+    expect(results[0].id).toBe(results[1].id);
+    expect(await db.fxAllocation.count()).toBe(1);
+    await expect(allocateExchange(db, userId, { ...input, selections: [{ ...input.selections[0], amountFrom: "1" }] })).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+  it("caps concurrent batches at the account exchange amount and rolls the losing batch back", async () => {
+    const result = await Promise.allSettled([allocateExchange(db, userId, command("300")), allocateExchange(db, userId, command("300"))]);
+    expect(result.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    expect(await db.fxAllocation.count()).toBe(1);
+    expect(await balances()).toEqual(["500", "800000"]);
+  });
+  it("serializes FX selection against withdrawing the same reserve", async () => {
+    const results = await Promise.allSettled([allocateExchange(db, userId, command("400")), withdrawBucket(db, userId, { bucketId, sourceCurrency: "USD", amount: "600" })]);
+    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    expect((await bucketSlicesFor(db, bucketId, userId)).reserves.USD.gte(0)).toBe(true);
+    expect(await balances()).toEqual(["500", "800000"]);
+  });
+  it("reports the foreign reserve only on the source envelope and firm money only on the destination", async () => {
+    const destination = await db.bucket.create({ data: { userId, name: "Fixture destination", currency: "ARS" } });
+    await allocateExchange(db, userId, { ...command(), selections: [{ bucketFromId: bucketId, bucketToId: destination.id, amountFrom: "400" }] });
+    const source = await bucketDetailForUser(db, userId, bucketId);
+    const target = await bucketDetailForUser(db, userId, destination.id);
+    expect(source.movements[0]).toMatchObject({ firmDelta: null, reserveDelta: "-400", reserveCurrency: "USD" });
+    expect(target.movements[0]).toMatchObject({ firmDelta: "640000", reserveDelta: null, reserveCurrency: null });
+    expect(await balances()).toEqual(["500", "800000"]);
+  });
+  it("reverses once with compensating budget legs and protects the immutable exchange history", async () => {
+    const input = command(), receipt = await allocateExchange(db, userId, input);
+    const child = await db.movement.findFirstOrThrow({ where: { source: "fx_allocation" } });
+    await expect(deleteMovement(db, userId, child.id)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(deleteMovement(db, userId, exchangeId)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await Promise.all([reverseExchangeAllocation(db, userId, receipt.id), reverseExchangeAllocation(db, userId, receipt.id)]);
+    expect(await balances()).toEqual(["500", "800000"]);
+    expect((await bucketSlicesFor(db, bucketId, userId)).reserves.USD.toString()).toBe("900");
+    expect((await bucketSlicesFor(db, bucketId, userId)).firm.toString()).toBe("0");
+    expect(await db.movement.count({ where: { source: "fx_allocation_reversal" } })).toBe(1);
+    expect(await allocateExchange(db, userId, input)).toMatchObject({ reversed: true });
+    await allocateExchange(db, userId, command());
+    expect(await balances()).toEqual(["500", "800000"]);
+  });
+  it("rejects reversal after destination coverage has been consumed", async () => {
+    const receipt = await allocateExchange(db, userId, command());
+    await createMovement(db, userId, { type: "expense", accountFromId: ars, amountFrom: "1", bucketId });
+    await expect(reverseExchangeAllocation(db, userId, receipt.id)).rejects.toThrow("ya fue utilizado");
+  });
+  it("enforces exchange and slice ownership without writing anything", async () => {
+    const other = await db.user.create({ data: { email: "other-fx@example.test", passwordHash: "fixture-only" } });
+    await expect(allocateExchange(db, other.id, command())).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const foreign = await db.bucket.create({ data: { userId: other.id, name: "Foreign", currency: "ARS" } });
+    await expect(allocateExchange(db, userId, { ...command(), selections: [{ bucketFromId: foreign.id, bucketToId: bucketId, amountFrom: "1" }] })).rejects.toThrow("no disponible");
+    expect(await db.fxAllocation.count()).toBe(0);
+  });
+  it("converts a payment bucket reserve without changing card debt or duplicating cash", async () => {
+    const { account, paymentBucket } = await createCreditCard(db, userId, { name: "Fixture card", currency: "ARS" });
+    await db.bucketPeriod.create({ data: { bucketId: paymentBucket.id, periodStart: new Date("2026-01-01"), sourceCurrency: "USD", allocated: "400", indicativeRate: "1500" } });
+    await allocateExchange(db, userId, { ...command(), selections: [{ bucketFromId: paymentBucket.id, bucketToId: paymentBucket.id, amountFrom: "400" }] });
+    expect((await accountBalanceFor(db, account.id)).toString()).toBe("0");
+    expect((await bucketSlicesFor(db, paymentBucket.id, userId)).firm.toString()).toBe("640000");
+    expect(await balances()).toEqual(["500", "800000"]);
+  });
+  it("commits a new exchange and its explicit allocations atomically", async () => {
+    const clientMutationId = randomUUID();
+    const movement = await createMovement(db, userId, { type: "exchange", accountFromId: usd, accountToId: ars, amountFrom: "100", amountTo: "159000", clientMutationId, allocationSelections: [{ bucketFromId: bucketId, bucketToId: bucketId, amountFrom: "100" }] });
+    await createMovement(db, userId, { type: "exchange", accountFromId: usd, accountToId: ars, amountFrom: "100", amountTo: "159000", clientMutationId, allocationSelections: [{ bucketFromId: bucketId, bucketToId: bucketId, amountFrom: "100" }] });
+    expect(await db.fxAllocation.count({ where: { exchangeId: movement.id } })).toBe(1);
+    await expect(createMovement(db, userId, { type: "exchange", accountFromId: usd, accountToId: ars, amountFrom: "100", amountTo: "159000", clientMutationId, allocationSelections: [{ bucketFromId: bucketId, bucketToId: bucketId, amountFrom: "50" }] })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await balances()).toEqual(["400", "959000"]);
+    await expect(createMovement(db, userId, { type: "exchange", accountFromId: usd, accountToId: ars, amountFrom: "100", amountTo: "159000", clientMutationId: randomUUID(), allocationSelections: [{ bucketFromId: bucketId, bucketToId: bucketId, amountFrom: "9999" }] })).rejects.toThrow();
+    expect(await balances()).toEqual(["400", "959000"]);
+  });
+});

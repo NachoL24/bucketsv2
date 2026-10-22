@@ -11,6 +11,8 @@ import { normalizeContactName } from "./contact-ledger";
 import { bucketSlicesFor } from "./bucket-queries";
 import { planSliceConsumption, RateRequiredError } from "./slices";
 import type { ConsumptionPlan } from "./slices";
+import { allocateExchange } from "./fx-allocation";
+import type { FxSelection } from "@/lib/fx-allocation";
 
 // Lógica de creación de movimientos con validación de invariantes (§2.5).
 // Los 5 tipos simples son un INSERT único cada uno: como los balances son
@@ -73,6 +75,7 @@ type CoreMovementInput =
         amountFrom: string;
         amountTo: string;
       }>;
+      allocationSelections?: FxSelection[];
       occurredAt?: string;
       description?: string;
       clientMutationId?: string;
@@ -439,6 +442,8 @@ async function createMovementCore(
         .toDecimalPlaces(8, Decimal.ROUND_HALF_EVEN)
         .toString();
       const conversions = input.bucketConversions ?? [];
+      if (input.allocationSelections?.length && conversions.length) badRequest("Usá una sola selección de asignaciones por cambio.");
+      if (input.allocationSelections?.length && !input.clientMutationId) badRequest("La conversión necesita una clave de reintento.");
       const seenFrom = new Set<string>();
       const seenTo = new Set<string>();
       let totalFrom = money("0");
@@ -485,7 +490,7 @@ async function createMovementCore(
         badRequest("La asignación a sobres no puede superar los montos del cambio.");
       }
       if (verifiedConversions.length === 0) {
-        return db.movement.create({
+        const exchange = await db.movement.create({
           data: {
             ...base,
             type: "exchange",
@@ -498,6 +503,8 @@ async function createMovementCore(
             fxRate,
           },
         });
+        if (input.allocationSelections?.length) await allocateExchange(db, userId, { exchangeId: exchange.id, requestId: input.clientMutationId!, selections: input.allocationSelections });
+        return exchange;
       }
       const writeExchangeAndConversions = async (tx: DbClient) => {
         const exchange = await tx.movement.create({
@@ -709,7 +716,16 @@ export async function createMovement(db: DbClient, userId: string, input: Create
   await db.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
   if (input.clientMutationId) {
     const existing = await db.movement.findFirst({ where: { userId, clientMutationId: input.clientMutationId } });
-    if (existing) return existing;
+    if (existing) {
+      if (input.type === "exchange" && input.allocationSelections) {
+        const receipt = await db.fxAllocation.findUnique({ where: { userId_requestId: { userId, requestId: input.clientMutationId } } });
+        const signature = JSON.stringify({ exchangeId: existing.id, selections: input.allocationSelections });
+        if (existing.type !== "exchange" || existing.accountFromId !== input.accountFromId || existing.accountToId !== input.accountToId || !money(existing.amountFrom?.toString() ?? "0").eq(input.amountFrom) || !money(existing.amountTo?.toString() ?? "0").eq(input.amountTo) || (input.allocationSelections.length ? receipt?.signature !== signature : receipt != null)) {
+          throw new TRPCError({ code: "CONFLICT", message: "La clave de reintento pertenece a otro cambio o selección." });
+        }
+      }
+      return existing;
+    }
   }
   const source = metadata?.source ?? input.origin ?? "web";
   const decision = await previewRules(db, userId, input, source);

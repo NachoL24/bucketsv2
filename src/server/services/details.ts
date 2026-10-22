@@ -179,6 +179,7 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
         amountTo: true,
         currencyTo: true,
         bucketId: true,
+        currencyFrom: true,
         bucketFromId: true,
         bucketToId: true,
         bucketDelta: true,
@@ -222,6 +223,8 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
       bucketDelta: movement.bucketDelta?.toString() ?? null,
       reserveDelta: movement.reserveDelta?.toString() ?? null,
       reserveCurrency: movement.reserveCurrency,
+      currencyFrom: movement.currencyFrom,
+      currencyTo: movement.currencyTo,
       fxRate: movement.fxRate?.toString() ?? null,
     })),
     bucket.id,
@@ -252,10 +255,14 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
     fxRateUsdArs: fxRef,
     movements: movements.map((movement) => {
       let firmDelta: string | null = null;
+      let reserveDelta = movement.reserveDelta?.toString() ?? null;
+      let reserveCurrency: Currency | null = movement.reserveCurrency;
       if (movement.type === "bucket_exchange") {
-        firmDelta = (movement.bucketFromId === bucket.id
-          ? money(movement.amountFrom?.toString() ?? "0").neg()
-          : money(movement.amountTo?.toString() ?? "0")).toString();
+        const effects = bucketSliceEffects([toLeg({ ...movement, bucket: { currency: bucket.currency } })], bucket.id, bucket.currency);
+        firmDelta = effects.firm.isZero() ? null : effects.firm.toString();
+        const reserve = Object.entries(effects.reserves).find(([, amount]) => !amount.isZero());
+        reserveDelta = reserve?.[1].toString() ?? null;
+        reserveCurrency = (reserve?.[0] as Currency | undefined) ?? null;
       } else if (movement.bucketDelta !== null) {
         const raw = money(movement.bucketDelta.toString());
         firmDelta = movement.type === "bucket_transfer"
@@ -268,8 +275,8 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
         occurredAt: movement.occurredAt.toISOString(),
         description: movement.description,
         firmDelta,
-        reserveDelta: movement.reserveDelta?.toString() ?? null,
-        reserveCurrency: movement.reserveCurrency,
+        reserveDelta,
+        reserveCurrency,
         counterpartAccountName:
           (movement.accountFrom?.userId === userId ? movement.accountFrom.name : null) ??
           (movement.accountTo?.userId === userId ? movement.accountTo.name : null),

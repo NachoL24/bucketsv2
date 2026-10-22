@@ -95,6 +95,7 @@ model User {
   accounts                Account[]
   buckets                 Bucket[]
   movements               Movement[]
+  fxAllocations           FxAllocation[]
   recurrentRules          RecurrentRule[]
   reminders               Reminder[]
   reconciliationSnapshots AccountReconciliation[]
@@ -239,6 +240,7 @@ model Movement {
   bucketFromId       String?   @map("bucket_from_id") @db.Uuid
   bucketToId         String?   @map("bucket_to_id") @db.Uuid
   parentMovementId   String?   @map("parent_movement_id") @db.Uuid
+  fxAllocations FxAllocation[]
   bucketDelta        Decimal?  @map("bucket_delta") @db.Decimal(18, 4)
   // Cobertura real pre-fondeada del slice firme en credit_expense (positivo entra/respalda,
   // en moneda del bucket primario). Permite que la reserva de pago reciba únicamente
@@ -295,6 +297,23 @@ model Movement {
 
 // Una regla genera recordatorios confirmables desde la web. Por ahora sólo se
 // soportan las cadencias que la UI puede expresar sin ambigüedad.
+model FxAllocation {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  exchangeId String @map("exchange_id") @db.Uuid
+  requestId String @map("request_id") @db.Uuid
+  signature String
+  movementIds String[] @map("movement_ids") @db.Uuid
+  reversalIds String[] @default([]) @map("reversal_ids") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  reversedAt DateTime? @map("reversed_at") @db.Timestamptz
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exchange Movement @relation(fields: [exchangeId], references: [id], onDelete: Restrict)
+  @@unique([userId, requestId])
+  @@index([exchangeId])
+  @@map("fx_allocations")
+}
+
 model RecurrentRule {
   id             String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId         String             @map("user_id") @db.Uuid

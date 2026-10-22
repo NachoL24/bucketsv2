@@ -1,0 +1,98 @@
+{
+  "source": {
+    "id": "eef404d8-c6e2-41a1-819c-cec91105c52f",
+    "name": "Proyecto · origen",
+    "currency": "ARS",
+    "monthlyTarget": null,
+    "goalTarget": null,
+    "goalDeadline": null,
+    "available": "800000",
+    "isPaymentBucket": false,
+    "funding": [
+      {
+        "sourceCurrency": "USD",
+        "amount": "500"
+      }
+    ],
+    "history": [
+      {
+        "month": "2026-10-01",
+        "allocated": "0",
+        "spent": "0",
+        "transferred": "-640000",
+        "available": "800000"
+      },
+      {
+        "month": "2026-01-01",
+        "allocated": "1440000",
+        "spent": "0",
+        "transferred": "0",
+        "available": "1440000"
+      }
+    ],
+    "firm": "0",
+    "slices": [
+      {
+        "currency": "USD",
+        "amount": "500"
+      }
+    ],
+    "debt": null,
+    "fxRateUsdArs": "1600",
+    "movements": [
+      {
+        "id": "062f13f1-0ca5-46bb-988f-0014add335f8",
+        "type": "bucket_exchange",
+        "occurredAt": "2026-10-22T01:32:02.315Z",
+        "description": "Conversión de asignaciones del cambio registrado",
+        "firmDelta": null,
+        "reserveDelta": "-400",
+        "reserveCurrency": "USD",
+        "counterpartAccountName": null,
+        "counterpartBucketName": "Proyecto · destino"
+      }
+    ]
+  },
+  "target": {
+    "id": "bad405a5-78fa-4c38-b41a-a6f87a539fcd",
+    "name": "Proyecto · destino",
+    "currency": "ARS",
+    "monthlyTarget": null,
+    "goalTarget": null,
+    "goalDeadline": null,
+    "available": "640000",
+    "isPaymentBucket": false,
+    "funding": [
+      {
+        "sourceCurrency": "ARS",
+        "amount": "640000"
+      }
+    ],
+    "history": [
+      {
+        "month": "2026-10-01",
+        "allocated": "0",
+        "spent": "0",
+        "transferred": "640000",
+        "available": "640000"
+      }
+    ],
+    "firm": "640000",
+    "slices": [],
+    "debt": null,
+    "fxRateUsdArs": "1600",
+    "movements": [
+      {
+        "id": "062f13f1-0ca5-46bb-988f-0014add335f8",
+        "type": "bucket_exchange",
+        "occurredAt": "2026-10-22T01:32:02.315Z",
+        "description": "Conversión de asignaciones del cambio registrado",
+        "firmDelta": "640000",
+        "reserveDelta": null,
+        "reserveCurrency": null,
+        "counterpartAccountName": null,
+        "counterpartBucketName": "Proyecto · origen"
+      }
+    ]
+  }
+}

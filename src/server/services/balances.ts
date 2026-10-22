@@ -226,8 +226,8 @@ export function bucketSliceEffects(
     }
 
     if (m.type === "bucket_exchange") {
-      if (m.bucketFromId === bucketId) s.firm = s.firm.minus(dec(m.amountFrom));
-      if (m.bucketToId === bucketId) s.firm = s.firm.plus(dec(m.amountTo));
+      if (m.bucketFromId === bucketId) addSlice(s, bucketCurrency, m.reserveCurrency ?? bucketCurrency, dec(m.amountFrom).neg());
+      if (m.bucketToId === bucketId) addSlice(s, bucketCurrency, m.currencyTo ?? bucketCurrency, dec(m.amountTo));
       continue;
     }
 

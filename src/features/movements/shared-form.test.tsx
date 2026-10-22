@@ -228,16 +228,25 @@ describe("SharedMovementForm", () => {
     expect((screen.getByLabelText(/fecha/i) as HTMLInputElement).value).toBe("2026-10-11");
   });
 
-  it("shows matched-bucket suggestions enabled by default with exact pair amounts", () => {
+  it("never selects a matching-name envelope silently and submits only the chosen slice", async () => {
     render(<SharedMovementForm {...props} />);
     fireEvent.click(screen.getByRole("button", { name: /transferencia.*cambio/i }));
     fireEvent.change(screen.getByLabelText(/monto/i), { target: { value: "12" } });
     fireEvent.change(screen.getByRole("combobox", { name: /cuenta origen/i }), { target: { value: "usd" } });
     fireEvent.change(screen.getByRole("combobox", { name: /cuenta destino/i }), { target: { value: "bank" } });
-    const suggestion = screen.getByLabelText(/proponer conversión de sobres/i) as HTMLInputElement;
-    expect(suggestion.checked).toBe(true);
-    expect(screen.getByText(/comida:/i).textContent).toContain("→");
-    expect(screen.getByText(/saldo firme del sobre/i)).toBeTruthy();
+    expect(screen.queryByLabelText(/proponer conversión de sobres/i)).toBeNull();
+    expect(screen.queryByLabelText("Slice de origen 1")).toBeNull();
+    expect(screen.getByText(/no se convierte ninguno automáticamente/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /elegir otro slice/i }));
+    fireEvent.change(screen.getByLabelText("Slice de origen 1"), { target: { value: "food-usd" } });
+    fireEvent.change(screen.getByLabelText("Sobre destino 1"), { target: { value: "food" } });
+    fireEvent.change(screen.getByLabelText("Importe a convertir 1"), { target: { value: "12" } });
+    reviewAndConfirm();
+    await waitFor(() => expect(transport.create).toHaveBeenCalledWith(expect.objectContaining({ type: "exchange", allocationSelections: [{ bucketFromId: "food-usd", bucketToId: "food", amountFrom: "12" }], amountTo: "15600" })));
+    await waitFor(() => expect(screen.getByLabelText("Monto")).toHaveValue(""));
+    fireEvent.change(screen.getByLabelText("Monto"), { target: { value: "12" } });
+    expect(screen.queryByLabelText("Slice de origen 1")).toBeNull();
+    expect(screen.getByLabelText(/recibido neto/i)).toHaveValue("");
   });
 
   it("previews the rounded destination using the USD-to-ARS quote", () => {

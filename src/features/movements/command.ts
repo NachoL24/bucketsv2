@@ -1,5 +1,6 @@
 import { fxConvert, money, roundMoney } from "@/lib/money";
 import { suggestBucketExchanges } from "@/lib/exchange-buckets";
+import { planFxAllocation, type FxSelection } from "@/lib/fx-allocation";
 
 export type MovementCurrency = "ARS" | "USD";
 export type MovementAccount = {
@@ -13,6 +14,7 @@ export type MovementBucket = {
   name: string;
   currency: MovementCurrency;
   firm: string;
+  reserves?: Record<string, string>;
   isPaymentBucket: boolean;
 };
 export type MovementOptions = {
@@ -20,6 +22,7 @@ export type MovementOptions = {
   buckets: MovementBucket[];
   contacts: { id: string; name: string }[];
   fxRateUsdArs: string | null;
+  toAssign?: { currency: string; amount: string }[];
 };
 
 type SharedCommandFields = {
@@ -33,7 +36,7 @@ export type MovementCreateCommand = SharedCommandFields & (
   | { type: "expense"; accountFromId: string; amountFrom: string; bucketId?: string; bucketAmount?: string; rate?: string; sharedWith?: string }
   | { type: "contact_expense"; contactId: string; bucketId: string; amount: string; bucketAmount: string }
   | { type: "transfer"; accountFromId: string; accountToId: string; amount: string }
-  | { type: "exchange"; accountFromId: string; accountToId: string; amountFrom: string; amountTo: string; bucketConversions?: { bucketFromId: string; bucketToId: string; amountFrom: string; amountTo: string }[] }
+  | { type: "exchange"; accountFromId: string; accountToId: string; amountFrom: string; amountTo: string; allocationSelections?: FxSelection[]; bucketConversions?: { bucketFromId: string; bucketToId: string; amountFrom: string; amountTo: string }[] }
   | { type: "credit_expense"; accountToId: string; bucketId: string; amountTo: string; bucketAmount?: string; rate?: string; sharedWith?: string }
   | { type: "credit_payment"; accountFromId: string; accountToId: string; amount: string }
 ) & {
@@ -56,6 +59,8 @@ export type MovementDraft = {
   sharedWith?: string;
   rate?: string;
   convertMatchedBuckets?: boolean;
+  allocationSelections?: FxSelection[];
+  amountReceived?: string;
   clientMutationId: string;
   origin?: "web" | "mobile";
 };
@@ -139,9 +144,14 @@ export function buildMovementCommand(draft: MovementDraft, options: MovementOpti
       if (from.id === to.id) throw new Error("Elegí cuentas distintas.");
       if (from.currency === to.currency) return { ...common, type: "transfer", accountFromId: from.id, accountToId: to.id, amount: draft.amount };
       const rate = draft.rate?.trim() || options.fxRateUsdArs || undefined;
-      if (!rate || !money(rate).gt(0)) throw new Error("Ingresá la cotización (pesos por dólar).");
-      const amountToValue = fxConvert(money(draft.amount), from.currency, to.currency, money(rate));
+      if (!draft.amountReceived && (!rate || !money(rate).gt(0))) throw new Error("Ingresá la cotización (pesos por dólar).");
+      if (draft.amountReceived) positive(draft.amountReceived, "Recibido neto");
+      const amountToValue = draft.amountReceived ? money(draft.amountReceived) : fxConvert(money(draft.amount), from.currency, to.currency, money(rate!));
       const amountTo = roundMoney(amountToValue).toString();
+      if (draft.allocationSelections) {
+        planFxAllocation({ currencyFrom: from.currency, currencyTo: to.currency, amountFrom: draft.amount, amountTo, buckets: options.buckets, selections: draft.allocationSelections });
+        return { ...common, type: "exchange", accountFromId: from.id, accountToId: to.id, amountFrom: draft.amount, amountTo, allocationSelections: draft.allocationSelections };
+      }
       const bucketConversions = draft.convertMatchedBuckets
         ? suggestBucketExchanges(options.buckets, from.currency, draft.amount, amountTo).map(({ bucketFromId, bucketToId, amountFrom, amountTo: convertedTo }) => ({ bucketFromId, bucketToId, amountFrom, amountTo: convertedTo }))
         : [];

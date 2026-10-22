@@ -868,6 +868,7 @@ export function BucketDetail({ id }: { id: string }) {
                   <span className="text-sm">
                     {MOVEMENT_TYPE_LABELS[m.type] ?? m.type}
                   </span>
+                  {m.type === "bucket_exchange" && m.reserveDelta !== null && m.firmDelta !== null && <span className="text-xs text-muted-foreground">Reserva: {formatCurrency(m.reserveDelta, m.reserveCurrency ?? d.currency)}</span>}
                   <span className="break-words text-xs text-muted-foreground">
                     {new Date(m.occurredAt).toLocaleDateString("es-AR")}
                     {m.description && ` · ${m.description}`}

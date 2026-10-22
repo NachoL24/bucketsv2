@@ -15,6 +15,7 @@ export function optionsHandlers(db: PrismaClient, userId: string) {
         accounts: overview.accounts.map(({ id, name, type, currency }) => ({ id, name, type, currency })),
         buckets: overview.buckets,
         fxRateUsdArs: overview.fxRateUsdArs,
+        toAssign: overview.toAssign,
       };
     },
   };

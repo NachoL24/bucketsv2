@@ -7,6 +7,7 @@ import {
 } from "@/features/shared/client";
 import { filtersFromUrl, historyQuery, type HistoryFilters } from "./filters";
 import { formatCurrency, MOVEMENT_TYPE_LABELS } from "@/lib/format";
+import { FxRepairDialog } from "./fx-repair";
 
 type Result = Awaited<ReturnType<FeatureClient["history"]>>;
 export function MovementHistory({
@@ -21,6 +22,7 @@ export function MovementHistory({
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
+  const [repairId, setRepairId] = useState<string | null>(null);
   const change = (key: string, value: unknown) =>
     setFilters((old) => ({
       ...old,
@@ -64,6 +66,7 @@ export function MovementHistory({
   }
   return (
     <section className="space-y-4" aria-label="Historial de movimientos">
+      {repairId && <FxRepairDialog exchangeId={repairId} client={client} onClose={() => setRepairId(null)} onSaved={() => setFilters(old => ({ ...old }))} />}
       <header>
         <h1 className="text-2xl font-semibold">Buscar movimientos</h1>
         <p>Combiná filtros y exportá el resultado completo.</p>
@@ -234,6 +237,7 @@ export function MovementHistory({
             )}
             {result.rows.map((row) => (
               <article key={row.id} className="history-movement">
+                {row.type === "exchange" && row.accountFrom && row.accountTo && <button type="button" className="min-h-11 rounded-xl border px-3 text-sm" onClick={() => setRepairId(row.id)}>Convertir asignaciones</button>}
                 <p className="font-medium">
                   {row.description || MOVEMENT_TYPE_LABELS[row.type]} ·{" "}
                   {new Date(row.occurredAt).toLocaleDateString("es-AR")}
