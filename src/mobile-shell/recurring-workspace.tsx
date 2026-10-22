@@ -1,3 +1,4 @@
+import { RecoveryCancellation, type CancellationInput } from "@/features/recoveries/cancellation";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
@@ -40,6 +41,7 @@ type Recovery = {
   id: string;
   amount: string | { toString(): string };
   currency: Currency;
+  settlementMovement?: { description: string | null } | null;
   movement: { sharedWith: string | null; description: string | null };
 };
 type RecoveryResult = {
@@ -63,7 +65,8 @@ export type NativeRecurringClient = {
 };
 
 export type NativeRecoveryClient = {
-  recoveryList(input: { status?: "open" | "settled" }): Promise<Recovery[]>;
+  recoveryCancel(input: CancellationInput): Promise<unknown>;
+  recoveryList(input: { status?: "open" | "settled" | "cancelled" }): Promise<Recovery[]>;
   recoverySettle(input: { recoveryId: string; amount: string; accountToId: string; description?: string; clientMutationId: string }): Promise<RecoveryResult>;
 };
 
@@ -244,6 +247,7 @@ export function NativeRecoveryWorkspace({
     identity.current = { client, userId, generation: identity.current.generation + 1 };
   }
   const generation = identity.current.generation;
+  const [cancelled, setCancelled] = useState<Recovery[]>([]);
   const [recoveries, setRecoveries] = useState<Recovery[]>([]);
   const [amounts, setAmounts] = useState<Record<string, string>>({});
   const [accountIds, setAccountIds] = useState<Record<string, string>>({});
@@ -260,6 +264,8 @@ export function NativeRecoveryWorkspace({
     try {
       const rows = await client.recoveryList({ status: "open" });
       if (isCurrent()) setRecoveries(rows);
+      const closed = await client.recoveryList({ status: "cancelled" });
+      if (isCurrent()) setCancelled(closed);
     } catch (cause) {
       if (isCurrent()) {
         setLoadFailed(true);
@@ -269,7 +275,7 @@ export function NativeRecoveryWorkspace({
   }, [client, generation]);
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => {
-    setRecoveries([]); setAmounts({}); setAccountIds({}); setLoading(true); setBusy(false);
+    setRecoveries([]); setCancelled([]); setAmounts({}); setAccountIds({}); setLoading(true); setBusy(false);
     setError(null); setLoadFailed(false); setResultMessage(null);
   }, [generation]);
 
@@ -317,7 +323,13 @@ export function NativeRecoveryWorkspace({
       const currency = recovery.currency;
       const matches = accounts.filter((account) => account.currency === currency && account.type !== "credit_card");
       const amount = amounts[recovery.id] ?? recovery.amount.toString();
-      return <article key={recovery.id} className="space-y-3 rounded-xl border p-4"><div><h2 className="font-semibold">{recovery.movement.sharedWith ?? "Gasto compartido"}</h2><p className="text-sm text-muted-foreground">{recovery.movement.description || "Sin descripción"}</p><p className="mt-1 font-medium">Pendiente {formatCurrency(recovery.amount.toString(), currency)}</p></div><div className="grid gap-3 sm:grid-cols-2"><div className="grid gap-1"><label htmlFor={`native-recovery-amount-${recovery.id}`}>Importe recibido</label><input id={`native-recovery-amount-${recovery.id}`} className={inputClass} inputMode="decimal" value={amount} onChange={(event) => setAmounts((current) => ({ ...current, [recovery.id]: event.target.value }))} /></div><div className="grid gap-1"><label htmlFor={`native-recovery-account-${recovery.id}`}>Ingresó en</label><select id={`native-recovery-account-${recovery.id}`} className={inputClass} value={accountIds[recovery.id] ?? ""} onChange={(event) => setAccountIds((current) => ({ ...current, [recovery.id]: event.target.value }))}><option value="">Elegí una cuenta</option>{matches.map((account) => <option key={account.id} value={account.id}>{account.name} ({account.currency})</option>)}</select></div></div>{matches.length === 0 && <p className="text-sm text-muted-foreground">No hay una cuenta real disponible en {currency}.</p>}<button type="button" className={primaryClass} disabled={busy || !accountIds[recovery.id] || !amount} onClick={() => void settle(recovery)}>{busy ? "Registrando…" : "Registrar cobro"}</button></article>;
+      return <article key={recovery.id} className="space-y-3 rounded-xl border p-4"><div><h2 className="font-semibold">{recovery.movement.sharedWith ?? "Gasto compartido"}</h2><p className="text-sm text-muted-foreground">{recovery.movement.description || "Sin descripción"}</p><p className="mt-1 font-medium">Pendiente {formatCurrency(recovery.amount.toString(), currency)}</p></div><div className="grid gap-3 sm:grid-cols-2"><div className="grid gap-1"><label htmlFor={`native-recovery-amount-${recovery.id}`}>Importe recibido</label><input id={`native-recovery-amount-${recovery.id}`} className={inputClass} inputMode="decimal" value={amount} onChange={(event) => setAmounts((current) => ({ ...current, [recovery.id]: event.target.value }))} /></div><div className="grid gap-1"><label htmlFor={`native-recovery-account-${recovery.id}`}>Ingresó en</label><select id={`native-recovery-account-${recovery.id}`} className={inputClass} value={accountIds[recovery.id] ?? ""} onChange={(event) => setAccountIds((current) => ({ ...current, [recovery.id]: event.target.value }))}><option value="">Elegí una cuenta</option>{matches.map((account) => <option key={account.id} value={account.id}>{account.name} ({account.currency})</option>)}</select></div></div>{matches.length === 0 && <p className="text-sm text-muted-foreground">No hay una cuenta real disponible en {currency}.</p>}<button type="button" className={primaryClass} disabled={busy || !accountIds[recovery.id] || !amount} onClick={() => void settle(recovery)}>{busy ? "Registrando…" : "Registrar cobro"}</button><RecoveryCancellation key={`${userId}-${generation}-${recovery.id}-${recovery.amount}`} recovery={recovery} disabled={busy} cancel={(input) => client.recoveryCancel(input)} onSuccess={async () => {
+        if (identity.current.generation !== generation) return;
+        setResultMessage("Cancelación sin cobro registrada. Revisá el presupuesto y la cobertura de tarjeta.");
+        await reload();
+        if (identity.current.generation === generation) onRefresh?.();
+      }} /></article>;
     })}
+    {!!cancelled.length && <div><h2 className="font-semibold">Cancelados sin cobro</h2>{cancelled.map((row) => <p key={row.id} className="break-words">{row.movement.sharedWith} · {row.movement.description} · {formatCurrency(row.amount.toString(), row.currency)} · {row.settlementMovement?.description ?? "Cancelado sin cobro"}</p>)}</div>}
   </section>;
 }

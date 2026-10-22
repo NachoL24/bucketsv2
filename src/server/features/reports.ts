@@ -220,7 +220,7 @@ export async function financialReports(
         timezone,
         fxRateUsdArs: input.fxRateUsdArs ?? null,
         methodology:
-          "Ingresos y gasto propio nominal: sin transferencias, cambios, ajustes, cobros ni pagos de cuenta corriente. Patrimonio: cuentas (incluidas archivadas) menos deuda de tarjetas; no incluye saldos con contactos. Conversión opcional: tasa fija explícita para todos los meses, no cotización histórica. Metas: objetivo actual del bucket, sólo comparable en su moneda. Promedio móvil: hasta tres meses visibles.",
+          "Ingresos y gasto propio nominal: incluye pérdidas por cancelaciones sin cobro; excluye transferencias, cambios, otros ajustes, cobros y pagos de cuenta corriente. Patrimonio: cuentas (incluidas archivadas) menos deuda de tarjetas; no incluye saldos con contactos. Conversión opcional: tasa fija explícita para todos los meses, no cotización histórica. Metas: objetivo actual del bucket, sólo comparable en su moneda. Promedio móvil: hasta tres meses visibles.",
         totals: (["ARS", "USD"] as const).map((currency) => {
           const rows = [...monthly.values()].filter(
             (r) => r.currency === currency,

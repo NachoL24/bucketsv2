@@ -206,16 +206,16 @@ export async function migrateContactRecovery(
         description: "Migración: crédito del gasto original",
       },
     });
-    for (const r of valid.filter((r) => r.status === "settled"))
+    for (const r of valid.filter((r) => r.status === "settled" || r.status === "cancelled"))
       await tx.contactLedgerEntry.create({
         data: {
           userId,
           contactId: input.contactId,
           currency,
           amount: r.amount.negated(),
-          kind: "receipt",
+          kind: r.status === "cancelled" ? "credit_adjustment" : "receipt",
           sourceMovementId: r.settlementMovementId,
-          description: `Migración: cobro histórico ${r.id}`,
+          description: `Migración: ${r.status === "cancelled" ? "cancelación sin cobro" : "cobro histórico"} ${r.id}`,
         },
       });
     const record = await tx.contactMigration.create({

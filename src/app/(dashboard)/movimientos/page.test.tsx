@@ -65,8 +65,9 @@ vi.mock("@/trpc/react", () => ({
       list: { useQuery: () => ({ data: [{ id: "30000000-0000-4000-8000-000000000001", name: "Cami", balances: [] }] }) },
     },
     recovery: {
+      cancel: { useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }) },
       list: {
-        useQuery: () => ({ data: pendingRecoveries }),
+        useQuery: (input?: { status?: string }) => ({ data: input?.status === "cancelled" ? [] : pendingRecoveries }),
       },
       settle: {
         useMutation: () => ({

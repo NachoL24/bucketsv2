@@ -18,7 +18,7 @@ export async function listRecoveries(
 ) {
   return db.recovery.findMany({
     where: { userId, status, movement: { is: { userId } } },
-    include: { movement: { select: { id: true, description: true, sharedWith: true, occurredAt: true } } },
+    include: { settlementMovement: { select: { description: true } }, movement: { select: { id: true, description: true, sharedWith: true, occurredAt: true } } },
     orderBy: { createdAt: "desc" },
   });
 }

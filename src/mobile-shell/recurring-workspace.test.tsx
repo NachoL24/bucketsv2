@@ -223,8 +223,8 @@ describe("NativeRecoveryWorkspace", () => {
 
   it("ignores old recovery-list responses after switching clients", async () => {
     const oldRows = deferred<typeof recovery[]>();
-    const oldClient = { recoveryList: vi.fn().mockReturnValue(oldRows.promise), recoverySettle: vi.fn() };
-    const newClient = { recoveryList: vi.fn().mockResolvedValue([{ ...recovery, id: "recovery-new", movement: { sharedWith: "New client", description: "New" } }]), recoverySettle: vi.fn() };
+    const oldClient = { recoveryList: vi.fn().mockReturnValue(oldRows.promise), recoveryCancel: vi.fn(), recoverySettle: vi.fn() };
+    const newClient = { recoveryList: vi.fn().mockResolvedValue([{ ...recovery, id: "recovery-new", movement: { sharedWith: "New client", description: "New" } }]), recoveryCancel: vi.fn(), recoverySettle: vi.fn() };
     const view = render(<NativeRecoveryWorkspace client={oldClient} userId="user-1" accounts={accounts} />);
     await waitFor(() => expect(oldClient.recoveryList).toHaveBeenCalled());
 
@@ -238,8 +238,8 @@ describe("NativeRecoveryWorkspace", () => {
 
   it("does not publish an old recovery-list error after switching clients", async () => {
     const oldRows = deferred<typeof recovery[]>();
-    const oldClient = { recoveryList: vi.fn().mockReturnValue(oldRows.promise), recoverySettle: vi.fn() };
-    const newClient = { recoveryList: vi.fn().mockResolvedValue([{ ...recovery, id: "recovery-new" }]), recoverySettle: vi.fn() };
+    const oldClient = { recoveryList: vi.fn().mockReturnValue(oldRows.promise), recoveryCancel: vi.fn(), recoverySettle: vi.fn() };
+    const newClient = { recoveryList: vi.fn().mockResolvedValue([{ ...recovery, id: "recovery-new" }]), recoveryCancel: vi.fn(), recoverySettle: vi.fn() };
     const view = render(<NativeRecoveryWorkspace client={oldClient} userId="user-1" accounts={accounts} />);
     await waitFor(() => expect(oldClient.recoveryList).toHaveBeenCalled());
     view.rerender(<NativeRecoveryWorkspace client={newClient} userId="user-1" accounts={accounts} />);
@@ -252,10 +252,10 @@ describe("NativeRecoveryWorkspace", () => {
 
   it("does not let a stale recovery settlement replace or refresh the new client", async () => {
     const oldSettle = deferred<typeof settlementResult>();
-    const oldClient = { recoveryList: vi.fn().mockResolvedValue([recovery]), recoverySettle: vi.fn().mockReturnValue(oldSettle.promise) };
+    const oldClient = { recoveryList: vi.fn().mockResolvedValue([recovery]), recoveryCancel: vi.fn(), recoverySettle: vi.fn().mockReturnValue(oldSettle.promise) };
     const newRecovery = { ...recovery, id: "recovery-new", movement: { sharedWith: "New client", description: "New" } };
     const newSettle = deferred<typeof settlementResult>();
-    const newClient = { recoveryList: vi.fn().mockResolvedValue([newRecovery]), recoverySettle: vi.fn().mockReturnValue(newSettle.promise) };
+    const newClient = { recoveryList: vi.fn().mockResolvedValue([newRecovery]), recoveryCancel: vi.fn(), recoverySettle: vi.fn().mockReturnValue(newSettle.promise) };
     const onRefresh = vi.fn();
     const view = render(<NativeRecoveryWorkspace client={oldClient} userId="user-1" accounts={accounts} onRefresh={onRefresh} />);
     fireEvent.change(await screen.findByLabelText("Ingresó en"), { target: { value: "account-ars" } });
@@ -278,8 +278,8 @@ describe("NativeRecoveryWorkspace", () => {
 
   it("does not show an old recovery settlement error after switching clients", async () => {
     const oldSettle = deferred<typeof settlementResult>();
-    const oldClient = { recoveryList: vi.fn().mockResolvedValue([recovery]), recoverySettle: vi.fn().mockReturnValue(oldSettle.promise) };
-    const newClient = { recoveryList: vi.fn().mockResolvedValue([{ ...recovery, id: "recovery-new" }]), recoverySettle: vi.fn() };
+    const oldClient = { recoveryList: vi.fn().mockResolvedValue([recovery]), recoveryCancel: vi.fn(), recoverySettle: vi.fn().mockReturnValue(oldSettle.promise) };
+    const newClient = { recoveryList: vi.fn().mockResolvedValue([{ ...recovery, id: "recovery-new" }]), recoveryCancel: vi.fn(), recoverySettle: vi.fn() };
     const view = render(<NativeRecoveryWorkspace client={oldClient} userId="user-1" accounts={accounts} />);
     fireEvent.change(await screen.findByLabelText("Ingresó en"), { target: { value: "account-ars" } });
     fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
@@ -296,7 +296,7 @@ describe("NativeRecoveryWorkspace", () => {
   it.each(["getItem", "setItem"] as const)("settles and retries with the same UUID when sessionStorage.%s throws", async (method) => {
     const client = {
       recoveryList: vi.fn().mockResolvedValue([recovery]),
-      recoverySettle: vi.fn().mockRejectedValueOnce(new Error("Temporary network failure")).mockResolvedValueOnce(settlementResult),
+      recoveryCancel: vi.fn(), recoverySettle: vi.fn().mockRejectedValueOnce(new Error("Temporary network failure")).mockResolvedValueOnce(settlementResult),
     };
     const mutationId = "00000000-0000-4000-8000-000000000004";
     const storage = {
@@ -321,7 +321,7 @@ describe("NativeRecoveryWorkspace", () => {
   it("keeps a successful settlement successful when storage cleanup fails and does not reuse its UUID", async () => {
     const client = {
       recoveryList: vi.fn().mockResolvedValue([recovery]),
-      recoverySettle: vi.fn().mockResolvedValue(settlementResult),
+      recoveryCancel: vi.fn(), recoverySettle: vi.fn().mockResolvedValue(settlementResult),
     };
     const ids = ["00000000-0000-4000-8000-000000000005", "00000000-0000-4000-8000-000000000006"];
     const storage = { getItem: vi.fn(() => null), setItem: vi.fn(), removeItem: vi.fn(() => { throw new Error("Storage unavailable"); }) };
@@ -352,7 +352,7 @@ describe("NativeRecoveryWorkspace", () => {
     };
     const client = {
       recoveryList: vi.fn().mockResolvedValue([recovery]),
-      recoverySettle: vi.fn().mockResolvedValue({ remaining: "1000", settledAmount: "1500", currency: "ARS", paymentBucketId: null, reservedAmount: "0", unallocatedAmount: "1500", allocationReason: "cash_expense" }),
+      recoveryCancel: vi.fn(), recoverySettle: vi.fn().mockResolvedValue({ remaining: "1000", settledAmount: "1500", currency: "ARS", paymentBucketId: null, reservedAmount: "0", unallocatedAmount: "1500", allocationReason: "cash_expense" }),
     };
     const storage = new Map<string, string>();
     vi.stubGlobal("sessionStorage", { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) });
@@ -372,8 +372,8 @@ describe("NativeRecoveryWorkspace", () => {
   it("shows a full settlement from the server result and clears the retry key", async () => {
     const recovery = { id: "recovery-2", amount: "100", currency: "ARS" as const, movement: { sharedWith: "Sam", description: "Tickets" } };
     const client = {
-      recoveryList: vi.fn().mockResolvedValueOnce([recovery]).mockResolvedValueOnce([]),
-      recoverySettle: vi.fn().mockResolvedValue({ remaining: "0", settledAmount: "100", currency: "ARS", paymentBucketId: null, reservedAmount: "0", unallocatedAmount: "100", allocationReason: "cash_expense" }),
+      recoveryList: vi.fn().mockResolvedValueOnce([recovery]).mockResolvedValueOnce([]).mockResolvedValue([]),
+      recoveryCancel: vi.fn(), recoverySettle: vi.fn().mockResolvedValue({ remaining: "0", settledAmount: "100", currency: "ARS", paymentBucketId: null, reservedAmount: "0", unallocatedAmount: "100", allocationReason: "cash_expense" }),
     };
     const storage = new Map<string, string>();
     vi.stubGlobal("sessionStorage", { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) });
@@ -393,7 +393,7 @@ describe("NativeRecoveryWorkspace", () => {
     const result = { remaining: "0", settledAmount: "100", currency: "ARS", paymentBucketId: null, reservedAmount: "0", unallocatedAmount: "100", allocationReason: "cash_expense" as const };
     const client = {
       recoveryList: vi.fn().mockResolvedValue([recovery]),
-      recoverySettle: vi.fn().mockRejectedValueOnce(new Error("Temporary network failure")).mockResolvedValueOnce(result),
+      recoveryCancel: vi.fn(), recoverySettle: vi.fn().mockRejectedValueOnce(new Error("Temporary network failure")).mockResolvedValueOnce(result),
     };
     const storage = new Map<string, string>();
     vi.stubGlobal("sessionStorage", { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) });
@@ -409,7 +409,7 @@ describe("NativeRecoveryWorkspace", () => {
   });
 
   it("excludes credit cards and explains when no matching real account can receive the recovery", async () => {
-    const client = { recoveryList: vi.fn().mockResolvedValue([{ id: "recovery-1", amount: "2500", currency: "USD", movement: { sharedWith: "Alex", description: "Dinner" } }]), recoverySettle: vi.fn() };
+    const client = { recoveryList: vi.fn().mockResolvedValue([{ id: "recovery-1", amount: "2500", currency: "USD", movement: { sharedWith: "Alex", description: "Dinner" } }]), recoveryCancel: vi.fn(), recoverySettle: vi.fn() };
     render(<NativeRecoveryWorkspace client={client} userId="user-1" accounts={accounts.slice(0, 2)} />);
 
     expect(await screen.findByRole("button", { name: "Registrar cobro" })).toBeDisabled();
@@ -420,7 +420,7 @@ describe("NativeRecoveryWorkspace", () => {
   it("does not present a failed recovery load as an empty success state", async () => {
     const client = {
       recoveryList: vi.fn().mockRejectedValue(new Error("Offline")),
-      recoverySettle: vi.fn(),
+      recoveryCancel: vi.fn(), recoverySettle: vi.fn(),
     };
     render(<NativeRecoveryWorkspace client={client} userId="user-1" accounts={accounts} />);
 

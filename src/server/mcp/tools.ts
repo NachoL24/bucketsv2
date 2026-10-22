@@ -363,10 +363,10 @@ export const toolDefinitions = [
   },
   {
     name: "list_recoveries",
-    description: "List pending or settled amounts to recover from shared expenses.",
+    description: "List pending, settled, or cancelled amounts to recover from shared expenses.",
     inputSchema: {
       type: "object",
-      properties: { status: { type: "string", enum: ["open", "settled"], description: "Optional status filter; defaults to open" } },
+      properties: { status: { type: "string", enum: ["open", "settled", "cancelled"], description: "Optional status filter; defaults to open" } },
     },
   },
   {
@@ -765,6 +765,7 @@ export async function handleToolCall(
         mappedPeriods,
         movements.map((m) => ({
           type: m.type,
+          source: m.source,
           bucketId: m.bucketId,
           amountFrom: m.amountFrom?.toString() ?? null,
           amountTo: m.amountTo?.toString() ?? null,
@@ -1023,7 +1024,7 @@ export async function handleToolCall(
     }
 
     case "list_recoveries": {
-      const status = args.status === "settled" ? "settled" : "open";
+      const status = args.status === "cancelled" ? "cancelled" : args.status === "settled" ? "settled" : "open";
       const recoveries = await listRecoveries(db, userId, status);
       return recoveries.map((r) => ({
         id: r.id,

@@ -34,6 +34,7 @@ export async function movementHistoryWhere(
     const currency = input.currency;
     conditions.push(input.financialFlow === "expense" ? { OR: [
       { type: "expense", currencyFrom: currency },
+      { source: "recovery_cancellation", currencyTo: currency },
       { type: "credit_expense", currencyTo: currency },
       { type: "contact_expense", bucket: { currency } },
     ] } : input.financialFlow === "income" ? { currencyTo: currency } : {
@@ -43,10 +44,7 @@ export async function movementHistoryWhere(
   if (input.installments) conditions.push({ installment: { isNot: null } });
   if (input.financialFlow)
     conditions.push({
-      type:
-        input.financialFlow === "income"
-          ? "income"
-          : { in: ["expense", "credit_expense", "contact_expense"] },
+      ...(input.financialFlow === "income" ? { type: "income" as const } : { OR: [{ type: { in: ["expense", "credit_expense", "contact_expense"] as Prisma.EnumMovementTypeFilter["in"] } }, { source: "recovery_cancellation" }] }),
       source: { notIn: [...neutralFinancialSources] },
     });
   if (input.type) conditions.push({ type: input.type });

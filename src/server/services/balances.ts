@@ -10,6 +10,7 @@ import { money, fxConvert, roundMoney } from "@/lib/money";
 // (objeto con toString), string o number — los normalizamos con money(String(v)).
 export interface MovementLeg {
   type: string;
+  source?: string;
   accountFromId: string | null;
   accountToId: string | null;
   amountFrom: { toString(): string } | string | number | null;
@@ -131,6 +132,7 @@ export function reconcileByCurrency(
 
 export const LEG_SELECT = {
   type: true,
+  source: true,
   accountFromId: true,
   accountToId: true,
   amountFrom: true,
@@ -182,6 +184,10 @@ function addSlice(s: BucketSlices, bucketCurrency: string, ccy: string, amt: Dec
 // - credit_payment: firme del bucket de pago baja por amountFrom (sin cambios).
 // - bucket_transfer / expense legado: bucketDelta firme (sin cambios).
 // Precondición: bucketId ≠ bucketToId en credit_expense (la categoría nunca es el bucket de pago; lo garantiza assertNotPaymentBucket).
+export function isCreditBudgetEffect(m: MovementLeg): boolean {
+  return m.type === "credit_expense" || (m.source === "recovery_cancellation" && m.bucketCoveredDelta != null);
+}
+
 export function bucketSliceEffects(
   movements: MovementLeg[],
   bucketId: string,
@@ -189,7 +195,7 @@ export function bucketSliceEffects(
 ): BucketSlices {
   const s: BucketSlices = { firm: new Decimal(0), reserves: {} };
   for (const m of movements) {
-    if (m.type === "credit_expense") {
+    if (isCreditBudgetEffect(m)) {
       const marked = m.reserveDelta != null || m.bucketDelta != null;
 
       if (m.bucketId === bucketId) {

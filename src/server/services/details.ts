@@ -30,6 +30,7 @@ export async function accountDetailForUser(db: DbClient, userId: string, id: str
       select: {
         id: true,
         type: true,
+        source: true,
         occurredAt: true,
         description: true,
         accountFromId: true,
@@ -173,6 +174,7 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
         id: true,
         description: true,
         type: true,
+        source: true,
         accountFromId: true,
         accountToId: true,
         amountFrom: true,
@@ -214,6 +216,7 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
     mappedPeriods,
     movements.map((movement) => ({
       type: movement.type,
+      source: movement.source,
       bucketId: movement.bucketId,
       bucketFromId: movement.bucketFromId,
       bucketToId: movement.bucketToId,
