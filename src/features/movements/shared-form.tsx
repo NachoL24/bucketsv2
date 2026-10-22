@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { FxSelectionEditor } from "./fx-selection";
+import type { FxSelection } from "@/lib/fx-allocation";
 import { ArrowDownRight, ArrowLeftRight, ArrowUpRight, CreditCard, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -91,7 +93,9 @@ export function SharedMovementForm({
   const [sharedExpense, setSharedExpense] = useState(false);
   const [sharedWith, setSharedWith] = useState("");
   const [rate, setRate] = useState("");
-  const [convertMatchedBuckets, setConvertMatchedBuckets] = useState(true);
+  const [allocationSelections, setAllocationSelections] = useState<FxSelection[]>([]);
+  const [amountReceived, setAmountReceived] = useState("");
+  useEffect(() => { setAllocationSelections([]); setAmountReceived(""); }, [accountFromId, accountToId]);
   const [description, setDescription] = useState("");
   const [occurredDate, setOccurredDate] = useState(localDate);
   const [saving, setSaving] = useState(false);
@@ -125,13 +129,12 @@ export function SharedMovementForm({
     try {
       return buildMovementCommand({
         type, amount, accountFromId, accountToId, occurredDate, rate,
-        convertMatchedBuckets, clientMutationId: "00000000-0000-4000-8000-000000000000",
+        amountReceived, allocationSelections: [], clientMutationId: "00000000-0000-4000-8000-000000000000",
       }, options);
     } catch {
       return null;
     }
-  }, [options, type, from, to, amount, accountFromId, accountToId, occurredDate, rate, convertMatchedBuckets]);
-  const conversions = suggestedConversion?.type === "exchange" ? suggestedConversion.bucketConversions ?? [] : [];
+  }, [options, type, from, to, amount, accountFromId, accountToId, occurredDate, rate, amountReceived]);
   const isCrossCurrencyTransfer = type === "transfer" && !!from && !!to && from.currency !== to.currency;
   const previewRate = rate.trim() || options?.fxRateUsdArs;
   const fxPreview = isCrossCurrencyTransfer && suggestedConversion?.type === "exchange"
@@ -157,6 +160,8 @@ export function SharedMovementForm({
     setSharedWith("");
     setContactId("");
     setRate("");
+    setAmountReceived("");
+    setAllocationSelections([]);
     setDescription("");
     setError(null);
   }
@@ -208,7 +213,8 @@ export function SharedMovementForm({
         sharedExpense,
         sharedWith,
         rate,
-        convertMatchedBuckets,
+        allocationSelections,
+        amountReceived,
         description,
         occurredDate,
         origin,
@@ -279,7 +285,7 @@ export function SharedMovementForm({
     ...(type === "contact_expense" && selectedContactName ? [`Contacto: ${selectedContactName}`] : []),
     ...(type === "expense" && sharedExpense && sharedWith.trim() ? [`A recuperar de: ${sharedWith.trim()}`] : []),
     ...(type === "contact_expense" || sharedExpense ? [`Mi parte: ${formatExactAmount(myShare || "0", pendingCurrency ?? "ARS")}`] : []),
-    ...(isCrossCurrencyTransfer ? [`Cotización: 1 USD = ${rate.trim() || options?.fxRateUsdArs || "—"} ARS`] : []),
+    ...(isCrossCurrencyTransfer && pendingCommand.type === "exchange" ? [`Cotización efectiva: 1 USD = ${(from?.currency === "USD" ? money(pendingCommand.amountTo).div(pendingCommand.amountFrom) : money(pendingCommand.amountFrom).div(pendingCommand.amountTo)).toDecimalPlaces(8).toString()} ARS`] : []),
     `Fecha: ${occurredDate}`,
     `Descripción: ${description.trim() || "Sin descripción"}`,
   ] : [];
@@ -340,6 +346,7 @@ export function SharedMovementForm({
                     {pendingDetails.map((detail) => <li key={detail}>{detail}</li>)}
                   </ul>
                   {pendingCommand.type === "exchange" && <p className="mt-3 rounded-xl bg-background/50 p-3 text-sm">Destino estimado: {formatCurrency(pendingCommand.amountTo, reviewDestinationCurrency ?? "ARS")}</p>}
+                  {pendingCommand.type === "exchange" && options && from && to && <div className="mt-3"><FxSelectionEditor readOnly exchange={{ ...pendingCommand, currencyFrom: from.currency, currencyTo: to.currency }} buckets={options.buckets} selections={pendingCommand.allocationSelections ?? []} onChange={() => {}} toAssign={options.toAssign} /></div>}
                   {pendingCommand.type === "exchange" && (pendingCommand.bucketConversions?.length ?? 0) > 0 && <div className="mt-3 border-t border-border pt-3 text-sm"><p className="font-medium">Conversión de sobres propuesta</p><ul className="mt-1 space-y-1 text-muted-foreground">{pendingCommand.bucketConversions?.map((conversion) => {
                     const sourceBucket = options?.buckets.find((item) => item.id === conversion.bucketFromId);
                     return <li key={`${conversion.bucketFromId}-${conversion.bucketToId}`}>{sourceBucket?.name ?? conversion.bucketFromId}: {formatCurrency(conversion.amountFrom, reviewCurrency ?? "ARS")} → {formatCurrency(conversion.amountTo, reviewDestinationCurrency ?? "ARS")}</li>;
@@ -435,13 +442,11 @@ export function SharedMovementForm({
 
               {fxRequired && <div className="flex flex-col gap-2">
                 <Label htmlFor="movement-rate">Cotización (pesos por dólar)</Label>
-                <Input id="movement-rate" inputMode="decimal" value={rate} onChange={(event) => setRate(event.target.value)} placeholder={options.fxRateUsdArs || "1300"} required={!options.fxRateUsdArs} />
+                <Input id="movement-rate" inputMode="decimal" value={rate} onChange={(event) => setRate(event.target.value)} placeholder={options.fxRateUsdArs || "1300"} required={!options.fxRateUsdArs && !amountReceived} />
               </div>}
 
-              {type === "transfer" && from && to && from.currency !== to.currency && conversions.length > 0 && <div className="flex flex-col gap-3 rounded-xl border border-input bg-background/30 p-3 sm:col-span-2">
-                <label className="flex cursor-pointer items-center gap-3 text-sm"><input type="checkbox" checked={convertMatchedBuckets} onChange={(event) => setConvertMatchedBuckets(event.target.checked)} className="size-4 accent-primary" /><span>Proponer conversión de sobres con el mismo nombre</span></label>
-                {convertMatchedBuckets && <><ul className="space-y-1 text-sm text-muted-foreground">{conversions.map((item) => <li key={`${item.bucketFromId}-${item.bucketToId}`}>{options.buckets.find((candidate) => candidate.id === item.bucketFromId)?.name}: {formatCurrency(item.amountFrom, from.currency)} → {formatCurrency(item.amountTo, to.currency)}</li>)}</ul><p className="text-xs text-muted-foreground">Sólo usa saldo firme del sobre de origen; no convierte reservas ni sobres de pago. Revisá cada importe antes de confirmar.</p></>}
-              </div>}
+              {isCrossCurrencyTransfer && <div className="space-y-2 text-sm"><Label htmlFor="movement-received">Recibido neto ({to?.currency}, opcional)</Label><Input id="movement-received" aria-describedby="movement-received-hint" inputMode="decimal" value={amountReceived} onChange={event => setAmountReceived(event.target.value)} /><p id="movement-received-hint" className="text-xs text-muted-foreground">Si lo ingresás, determina el cambio efectivo en lugar de la cotización de referencia.</p></div>}
+              {fxPreview && from && to && <div className="sm:col-span-2"><FxSelectionEditor exchange={{ ...fxPreview, currencyFrom: from.currency, currencyTo: to.currency }} buckets={options.buckets} selections={allocationSelections} onChange={setAllocationSelections} toAssign={options.toAssign} /></div>}
 
               <details className="sm:col-span-2 rounded-xl border border-border bg-background/30 p-3">
                 <summary className="cursor-pointer text-sm font-medium">Más detalles <span className="font-normal text-muted-foreground">· fecha y descripción</span></summary>
@@ -464,9 +469,9 @@ export function SharedMovementForm({
           : type === "credit_payment" ? <p className="mt-2 text-muted-foreground">Registra el pago desde la cuenta elegida. El servidor valida el saldo firme del sobre de pago.</p>
             : isCrossCurrencyTransfer ? <>
               <p className="mt-2 text-muted-foreground">Cambio {from.currency} → {to.currency}. Esta vista previa usa la cotización que se enviará para registrar el cambio.</p>
-              {fxPreview && previewRate && <div role="status" aria-label="Vista previa del cambio" className="mt-3 space-y-1 rounded-lg border border-input p-3 tabular-nums">
+              {fxPreview && <div role="status" aria-label="Vista previa del cambio" className="mt-3 space-y-1 rounded-lg border border-input p-3 tabular-nums">
                 <p>Monto origen: {money(fxPreview.amountFrom).toFixed(4)} {from.currency}</p>
-                <p>Cotización aplicada: 1 USD = {money(previewRate).toFixed(4)} ARS</p>
+                <p>Cotización aplicada: 1 USD = {(from.currency === "USD" ? money(fxPreview.amountTo).div(fxPreview.amountFrom) : money(fxPreview.amountFrom).div(fxPreview.amountTo)).toFixed(4)} ARS</p>
                 <p className="font-medium">Monto destino: {money(fxPreview.amountTo).toFixed(4)} {to.currency}</p>
               </div>}
               {fxPreviewError && <p role="status" className="mt-3 text-muted-foreground">{fxPreviewError}</p>}

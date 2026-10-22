@@ -24,6 +24,7 @@ import {
 } from "./shared-form";
 import type { MovementCreateCommand, MovementOptions } from "./command";
 import { createMovementFeatureClient, movementOptionsSchema } from "./transport";
+import { FxRepairDialog } from "./fx-repair";
 
 type MovementType =
   | "income"
@@ -62,6 +63,7 @@ export function MovimientosPage({ dedicated = false, userId }: { dedicated?: boo
   const [initialType, setInitialType] = useState<"income" | "expense" | "transfer" | "contact_expense" | "credit_payment">("expense");
   const [displayType, setDisplayType] = useState<MovementFormType>("expense");
   const [activeTab, setActiveTab] = useState<"movements" | "recurring">("movements");
+  const [repairId, setRepairId] = useState<string | null>(null);
   const [ruleReview, setRuleReview] = useState<{
     command: MovementCreateCommand;
     decision: Awaited<ReturnType<typeof webFeatures.rulesPreview>>;
@@ -160,6 +162,7 @@ export function MovimientosPage({ dedicated = false, userId }: { dedicated?: boo
         buckets: overview.data.buckets,
         contacts: contacts.data.map(({ id, name }) => ({ id, name })),
         fxRateUsdArs: overview.data.fxRateUsdArs,
+        toAssign: overview.data.toAssign,
       })
     : null, [overview.data, contacts.data]);
   const movementOptions: MovementOptions | null = movementOptionsResult?.success
@@ -185,6 +188,7 @@ export function MovimientosPage({ dedicated = false, userId }: { dedicated?: boo
 
   return (
     <div className="flex flex-col gap-6">
+      {repairId && <FxRepairDialog exchangeId={repairId} client={webFeatures} onClose={() => setRepairId(null)} onSaved={() => { void utils.overview.get.invalidate(); void utils.movement.list.invalidate(); }} />}
       {ruleReview && <RuleReview
         decision={ruleReview.decision}
         onApply={() => void reviewPendingRule(false)}
@@ -253,9 +257,10 @@ export function MovimientosPage({ dedicated = false, userId }: { dedicated?: boo
           const currency = movement.currencyTo ?? movement.currencyFrom;
           return <Card key={movement.id} className="glass-panel"><CardContent className="grid gap-3 p-4 sm:flex sm:items-center sm:justify-between">
             <div className="min-w-0"><p className="break-words text-sm font-medium">{MOVEMENT_LABELS[movement.type] ?? movement.type}{movement.description ? ` · ${movement.description}` : ""}</p><p className="text-xs text-muted-foreground">{new Date(movement.occurredAt).toLocaleDateString("es-AR")}</p></div>
-            <div className="flex items-center justify-between gap-3 sm:justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
               {amount && currency && <div className="text-right"><p className="text-sm tabular-nums">{formatCurrency(amount, currency)}</p>{movement.aRecuperar && <p className="text-xs text-primary">Parte a cargo del contacto: {formatCurrency(movement.aRecuperar, currency)}</p>}</div>}
               <Button variant="ghost" size="sm" disabled={del.isPending} onClick={() => del.mutate({ id: movement.id })}>Borrar</Button>
+              {movement.type === "exchange" && <Button variant="outline" size="sm" onClick={() => setRepairId(movement.id)}>Convertir asignaciones</Button>}
             </div>
           </CardContent></Card>;
         })}

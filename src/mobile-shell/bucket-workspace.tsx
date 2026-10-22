@@ -350,7 +350,7 @@ export function NativeBucketDetail({
           const amount = movement.firmDelta ?? movement.reserveDelta;
           const currency = movement.firmDelta !== null ? d.currency : (movement.reserveCurrency ?? d.currency);
           const counterpart = movement.counterpartAccountName ?? movement.counterpartBucketName;
-          return <article key={movement.id} className="flex items-center justify-between gap-3 rounded-xl border p-3"><div><p className="font-medium">{MOVEMENT_TYPE_LABELS[movement.type] ?? movement.type}</p><p className="text-sm text-muted-foreground">{new Date(movement.occurredAt).toLocaleDateString("es-AR")}{movement.description ? ` · ${movement.description}` : ""}{counterpart ? ` · ${counterpart}` : ""}</p></div>{amount !== null && <p className="shrink-0 font-semibold tabular-nums">{Number(amount) >= 0 ? "+" : ""}{formatCurrency(amount, currency)}</p>}</article>;
+          return <article key={movement.id} className="flex items-center justify-between gap-3 rounded-xl border p-3"><div><p className="font-medium">{MOVEMENT_TYPE_LABELS[movement.type] ?? movement.type}</p>{movement.type === "bucket_exchange" && movement.reserveDelta !== null && movement.firmDelta !== null && <p className="text-xs text-muted-foreground">Reserva: {formatCurrency(movement.reserveDelta, movement.reserveCurrency ?? d.currency)}</p>}<p className="text-sm text-muted-foreground">{new Date(movement.occurredAt).toLocaleDateString("es-AR")}{movement.description ? ` · ${movement.description}` : ""}{counterpart ? ` · ${counterpart}` : ""}</p></div>{amount !== null && <p className="shrink-0 font-semibold tabular-nums">{Number(amount) >= 0 ? "+" : ""}{formatCurrency(amount, currency)}</p>}</article>;
         })}
       </section>
     </section>

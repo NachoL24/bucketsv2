@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { FeatureClient } from "@/features/shared/client";
 import { formatCurrency } from "@/lib/format";
+import { FxRepairDialog, type FxRepairClient } from "@/features/movements/fx-repair";
 
-type RecentClient = Pick<FeatureClient, "history" | "movementDelete">;
+type RecentClient = Pick<FeatureClient, "history" | "movementDelete"> & Partial<FxRepairClient>;
 type RecentMovement = Awaited<ReturnType<FeatureClient["history"]>>["rows"][number];
 
 const movementLabels: Record<string, string> = {
@@ -25,6 +26,7 @@ export function NativeRecentMovements({ client }: { client: RecentClient }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [repairId, setRepairId] = useState<string | null>(null);
   const requestGeneration = useRef(0);
   const clientGeneration = useRef(0);
   const currentClient = useRef(client);
@@ -79,6 +81,7 @@ export function NativeRecentMovements({ client }: { client: RecentClient }) {
 
   return (
     <section className="space-y-3" aria-label="Movimientos recientes">
+      {repairId && client.exchangeAllocationPreview && client.exchangeAllocationApply && client.exchangeAllocationReverse && <FxRepairDialog exchangeId={repairId} client={client as RecentClient & FxRepairClient} onClose={() => setRepairId(null)} onSaved={() => { void load(); }} />}
       <h2 className="text-lg font-semibold">Movimientos recientes</h2>
       {loading && <p role="status">Cargando movimientos recientes…</p>}
       {loadError && <div role="alert" className="space-y-2"><p>{loadError}</p><button type="button" className="min-h-11 rounded-xl border px-3" onClick={() => { setLoading(true); void load(); }}>Reintentar</button></div>}
@@ -89,7 +92,7 @@ export function NativeRecentMovements({ client }: { client: RecentClient }) {
         const amount = row.ownAmount ?? row.amountFrom ?? row.amountTo;
         const currency = row.ownCurrency ?? row.currencyFrom ?? row.currencyTo;
         return (
-          <article key={row.id} className="flex items-start justify-between gap-3 rounded-2xl border p-3">
+          <article key={row.id} className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border p-3">
             <div className="min-w-0">
               <p className="font-medium">{description}</p>
               <p className="text-sm text-muted-foreground">{movementLabels[row.type] || row.type} · {new Date(row.occurredAt).toLocaleDateString("es-AR")}</p>
@@ -97,6 +100,7 @@ export function NativeRecentMovements({ client }: { client: RecentClient }) {
             </div>
             {amount && currency && <p className="shrink-0 font-semibold tabular-nums">{formatCurrency(amount, currency)}</p>}
             <button type="button" className="min-h-11 shrink-0 rounded-xl border px-3" aria-label={`Borrar ${description}`} disabled={busyId !== null} onClick={() => void remove(row.id)}>{busyId === row.id ? "Borrando…" : "Borrar"}</button>
+            {row.type === "exchange" && client.exchangeAllocationPreview && <button type="button" className="min-h-11 rounded-xl border px-3 text-sm" onClick={() => setRepairId(row.id)}>Convertir asignaciones</button>}
           </article>
         );
       })}

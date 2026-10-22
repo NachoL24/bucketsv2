@@ -31,10 +31,12 @@ export const movementOptionsSchema: z.ZodType<MovementOptions> = z.object({
     name: z.string(),
     currency: z.enum(["ARS", "USD"]),
     firm: decimalString,
+    reserves: z.record(decimalString).optional(),
     isPaymentBucket: z.boolean(),
   })),
   contacts: z.array(z.object({ id: z.string().uuid(), name: z.string() })),
   fxRateUsdArs: positiveDecimalString.nullable(),
+  toAssign: z.array(z.object({ currency: z.string(), amount: decimalString })).optional(),
 });
 
 export type MovementRuleDecision = Awaited<ReturnType<FeatureHandlers["rulesPreview"]>>;
