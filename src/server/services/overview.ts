@@ -1,5 +1,5 @@
 import Decimal from "decimal.js";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 
 import { sum } from "@/lib/money";
 import { getContactWealthPositions } from "./contact-wealth";
@@ -22,7 +22,7 @@ import {
 // Vista consolidada para el dashboard y las pantallas de gestión. DTOs con montos
 // como STRING (no Prisma.Decimal): el tipo del cliente coincide con el runtime.
 // Calcula todo con UNA query de movimientos + una de períodos + reducers en memoria.
-export async function getOverview(db: PrismaClient, userId: string) {
+export async function getOverview(db: PrismaClient | Prisma.TransactionClient, userId: string) {
   const [accounts, buckets, movementsRaw, periodsRaw, user, recoveryGroups, recentMovements, contactPositions] = await Promise.all([
     db.account.findMany({
       where: { userId, archivedAt: null },
@@ -93,6 +93,7 @@ export async function getOverview(db: PrismaClient, userId: string) {
       rowsByBucket.get(b.id) ?? [],
       sliceEffectsByBucket.get(b.id)!,
     ).firm.toString(),
+    reserves: Object.fromEntries(Object.entries(combineSlices(b.currency, rowsByBucket.get(b.id) ?? [], sliceEffectsByBucket.get(b.id)!).reserves).map(([currency, value]) => [currency, value.toString()])),
     isPaymentBucket: paymentBucketIds.has(b.id),
   }));
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fxSelectionSchema } from "@/lib/fx-allocation";
 
 import { positiveMoneyString } from "@/lib/validators";
 import { createMovement } from "@/server/services/movements";
@@ -63,6 +64,7 @@ const coreInput = z.discriminatedUnion("type", [
       amountFrom: positiveMoneyString,
       amountTo: positiveMoneyString,
     })).max(50).optional(),
+    allocationSelections: z.array(fxSelectionSchema).max(50).optional(),
     occurredAt,
     description,
     clientMutationId,

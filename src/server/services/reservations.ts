@@ -1,3 +1,4 @@
+import { withBudgetLock } from "./budget-lock";
 import { TRPCError } from "@trpc/server";
 import type { PrismaClient, Currency } from "@prisma/client";
 import { money } from "@/lib/money";
@@ -22,7 +23,7 @@ interface ConvertInput {
 //   - baja la fila de reserva (sourceCurrency) en amount
 //   - sube la fila firme (moneda del sobre) en amount × rate
 export async function convertReservation(db: PrismaClient, userId: string, input: ConvertInput) {
-  return db.$transaction(async (tx) => {
+  return withBudgetLock(db, userId, async (tx) => {
     const bucket = await tx.bucket.findFirst({ where: { id: input.bucketId, userId, archivedAt: null } });
     if (!bucket) throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
     if (input.sourceCurrency === bucket.currency) badRequest("No hay reserva en otra moneda para convertir.");

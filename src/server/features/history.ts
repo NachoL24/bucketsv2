@@ -176,12 +176,12 @@ export async function searchMovements(
           tx.movement.count({ where }),
           tx.movement.groupBy({
             by: ["currencyFrom"],
-            where,
+            where: { AND: [where, { accountFromId: { not: null } }] },
             _sum: { amountFrom: true },
           }),
           tx.movement.groupBy({
             by: ["currencyTo"],
-            where,
+            where: { AND: [where, { accountToId: { not: null } }] },
             _sum: { amountTo: true },
           }),
           tx.account.findMany({

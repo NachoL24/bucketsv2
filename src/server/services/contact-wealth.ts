@@ -1,5 +1,5 @@
 import Decimal from "decimal.js";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 
 export function contactGross(
   entries: {
@@ -31,7 +31,7 @@ export function contactGross(
 }
 
 /** Wealth positions reuse contact-workspace classification and legacy lineage rules. */
-export async function getContactWealthPositions(db: PrismaClient, userId: string) {
+export async function getContactWealthPositions(db: PrismaClient | Prisma.TransactionClient, userId: string) {
   const [ledgerEntries, legacyMovements] = await Promise.all([
     db.contactLedgerEntry.findMany({
       where: { userId },

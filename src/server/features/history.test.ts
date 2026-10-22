@@ -16,6 +16,7 @@ describe("movement history", () => {
     const other = await db.user.create({
       data: { email: "other-history@example.test", passwordHash: "x" },
     });
+    const cash = await db.account.create({ data: { userId, name: "Synthetic cash", type: "cash", currency: "ARS" } });
     await db.movement.createMany({
       data: Array.from({ length: 61 }, (_, i) => ({
         userId,
@@ -23,6 +24,7 @@ describe("movement history", () => {
         occurredAt: new Date("2026-09-02T12:00:00Z"),
         description: i === 60 ? "Synthetic VERDULERIA" : "Synthetic purchase",
         amountFrom: "10",
+        accountFromId: cash.id,
         currencyFrom: "ARS" as const,
       })),
     });

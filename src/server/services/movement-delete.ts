@@ -10,6 +10,9 @@ export async function deleteMovement(db: PrismaClient, userId: string, id: strin
       select: { ruleAudits: { select: { id: true } }, installment: { select: { id: true } }, source: true, settledRecoveries: { select: { id: true } }, recoveries: { where: { status: "settled" }, select: { id: true } } },
     });
     if (!movement) throw new TRPCError({ code: "NOT_FOUND", message: "Movimiento no encontrado." });
+    if (["fx_allocation", "fx_allocation_reversal"].includes(movement.source) || await tx.fxAllocation.findFirst({ where: { userId, exchangeId: id } })) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "El cambio tiene conversiones auditadas. Revertí las asignaciones desde el cambio; no se elimina su historial." });
+    }
     if (movement.ruleAudits.length) throw new TRPCError({ code: "BAD_REQUEST", message: "El gasto tiene auditoría de reglas; usá Corregir clasificación desde el historial." });
     if (movement.installment) throw new TRPCError({ code: "BAD_REQUEST", message: "La cuota registrada se conserva para auditoría; cancelar proyecciones no elimina cargos existentes." });
     if (["contact_settlement", "contact_reversal"].includes(movement.source)) throw new TRPCError({ code: "BAD_REQUEST", message: "La liquidación se revierte desde la cuenta corriente, conservando su auditoría." });

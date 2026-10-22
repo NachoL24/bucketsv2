@@ -23,6 +23,8 @@ interface MovementRow {
   bucketDelta?: { toString(): string } | string | number | null;
   reserveDelta?: { toString(): string } | string | number | null;
   reserveCurrency?: string | null;
+  currencyFrom?: string | null;
+  currencyTo?: string | null;
   fxRate?: { toString(): string } | string | number | null;
 }
 export interface HistoryRow {
@@ -92,8 +94,13 @@ export function bucketHistory(
     const key = monthKey(m.occurredAt);
     if (m.type === "bucket_exchange") {
       let transfer = new Decimal(0);
-      if (m.bucketFromId === bucketId) transfer = transfer.minus(money(String(m.amountFrom ?? "0")));
-      if (m.bucketToId === bucketId) transfer = transfer.plus(money(String(m.amountTo ?? "0")));
+      const from = money(String(m.amountFrom ?? "0")), to = money(String(m.amountTo ?? "0"));
+      const value = (amount: Decimal, currency: string | null | undefined) => {
+        if (!bucketCurrency || !currency || currency === bucketCurrency) return amount;
+        return currency === m.currencyFrom ? amount.times(to).div(from) : amount.times(from).div(to);
+      };
+      if (m.bucketFromId === bucketId) transfer = transfer.minus(value(from, m.currencyFrom));
+      if (m.bucketToId === bucketId) transfer = transfer.plus(value(to, m.currencyTo));
       if (!transfer.isZero()) transferredByMonth.set(key, (transferredByMonth.get(key) ?? new Decimal(0)).plus(transfer));
       continue;
     }

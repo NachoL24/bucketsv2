@@ -1,6 +1,7 @@
+import { withBudgetLock } from "./budget-lock";
 import Decimal from "decimal.js";
 import { TRPCError } from "@trpc/server";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 
 import { money, roundMoney } from "@/lib/money";
 import { bucketSlicesFor, accountBalanceFor } from "./bucket-queries";
@@ -12,8 +13,8 @@ function badRequest(message: string): never {
 // Conversión de un slice del bucket de pago: UN movimiento exchange con marca de
 // bucket (spec §4). Derivado: borrar el movimiento restaura el slice. NO muta
 // bucket_periods (eso es convertReservation, para reservas de FONDEO no gastadas).
-export async function convertPaymentSlice(
-  db: PrismaClient,
+async function convertPaymentSliceCore(
+  db: Prisma.TransactionClient,
   userId: string,
   input: {
     bucketId: string;
@@ -70,7 +71,7 @@ export async function convertPaymentSlice(
 }
 
 /** Deuda actual de la tarjeta dueña del bucket de pago + firme + moneda del bucket. */
-async function paymentBucketState(db: PrismaClient, userId: string, bucketId: string) {
+async function paymentBucketState(db: Prisma.TransactionClient, userId: string, bucketId: string) {
   const card = await db.account.findFirst({ where: { userId, paymentBucketId: bucketId } });
   if (!card) badRequest("Esta operación es solo para buckets de pago de tarjeta.");
   const [{ firm, currency }, debt] = await Promise.all([
@@ -82,8 +83,8 @@ async function paymentBucketState(db: PrismaClient, userId: string, bucketId: st
 
 // Sacar excedente (spec §4): movimiento de UNA pata de bucket — el firme baja y
 // "Para asignar" sube por derivación. Solo lo que sobra: tope firme − deuda.
-export async function paymentWithdrawExcess(
-  db: PrismaClient,
+async function paymentWithdrawExcessCore(
+  db: Prisma.TransactionClient,
   userId: string,
   input: { bucketId: string; amount: string },
 ) {
@@ -109,8 +110,8 @@ export async function paymentWithdrawExcess(
 // Libera una reserva extranjera que ya no hace falta para una deuda de tarjeta
 // cubierta en la moneda firme. No toca cuentas: la pata negativa del slice hace
 // que el importe vuelva a Para asignar en su moneda de origen por derivación.
-export async function paymentReleaseForeignSlice(
-  db: PrismaClient,
+async function paymentReleaseForeignSliceCore(
+  db: Prisma.TransactionClient,
   userId: string,
   input: { bucketId: string; sourceCurrency: "ARS" | "USD"; amount: string },
 ) {
@@ -145,8 +146,8 @@ export async function paymentReleaseForeignSlice(
 // Cubrir faltante (spec §4): bucket_transfer hacia el bucket de pago (excepción
 // sancionada al blindaje), desde otro sobre o desde Para asignar (sin origen).
 // Tope: deuda − firme. La moneda es la del bucket de pago (firme).
-export async function paymentCover(
-  db: PrismaClient,
+async function paymentCoverCore(
+  db: Prisma.TransactionClient,
   userId: string,
   input: { bucketId: string; amount: string; fromBucketId?: string },
 ) {
@@ -179,4 +180,20 @@ export async function paymentCover(
       description: "Cobertura de faltante de reserva de pago",
     },
   });
+}
+
+export async function convertPaymentSlice(db: PrismaClient, userId: string, input: Parameters<typeof convertPaymentSliceCore>[2]) {
+  return withBudgetLock(db, userId, tx => convertPaymentSliceCore(tx, userId, input));
+}
+
+export async function paymentWithdrawExcess(db: PrismaClient, userId: string, input: Parameters<typeof paymentWithdrawExcessCore>[2]) {
+  return withBudgetLock(db, userId, tx => paymentWithdrawExcessCore(tx, userId, input));
+}
+
+export async function paymentReleaseForeignSlice(db: PrismaClient, userId: string, input: Parameters<typeof paymentReleaseForeignSliceCore>[2]) {
+  return withBudgetLock(db, userId, tx => paymentReleaseForeignSliceCore(tx, userId, input));
+}
+
+export async function paymentCover(db: PrismaClient, userId: string, input: Parameters<typeof paymentCoverCore>[2]) {
+  return withBudgetLock(db, userId, tx => paymentCoverCore(tx, userId, input));
 }
