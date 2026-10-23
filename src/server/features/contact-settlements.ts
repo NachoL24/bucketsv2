@@ -12,6 +12,7 @@ import { createMovement } from "@/server/services/movements";
 import { settleRecovery } from "@/server/services/recoveries";
 import { bucketSlicesFor } from "@/server/services/bucket-queries";
 import { contactGross } from "@/server/services/contact-wealth";
+import { PAYMENT_RECOVERY_FUNDING } from "@/server/services/payment-method-correction";
 export { contactGross } from "@/server/services/contact-wealth";
 type Db = PrismaClient | Prisma.TransactionClient;
 const bad = (message: string): never => {
@@ -624,7 +625,14 @@ export async function reverseContactSettlement(
       movementIds: string[];
     };
     const fundTotals = new Map<string, Decimal>();
-    for (const f of detail.funding)
+    // Later payment-method corrections preserve this receipt's original audit.
+    // Their additional funding is linked to its cash movements and released
+    // together with the receipt, under the same lock and reversal idempotency.
+    const laterFunding = await tx.movement.findMany({ where: { userId,
+      source: PAYMENT_RECOVERY_FUNDING, parentMovementId: { in: detail.movementIds },
+    } });
+    const funding = [...detail.funding, ...laterFunding.map(f => ({ bucketId: f.bucketToId!, amount: f.bucketDelta!.toString() }))];
+    for (const f of funding)
       fundTotals.set(
         f.bucketId,
         (fundTotals.get(f.bucketId) ?? new Decimal(0)).plus(f.amount),
