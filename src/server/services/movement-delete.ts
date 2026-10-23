@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import type { PrismaClient } from "@prisma/client";
+import { PAYMENT_CORRECTION, PAYMENT_RECOVERY_FUNDING } from "./payment-method-correction";
 
 /** Registered receipts and their funding are immutable until a compensating reversal exists. */
 export async function deleteMovement(db: PrismaClient, userId: string, id: string) {
@@ -10,6 +11,9 @@ export async function deleteMovement(db: PrismaClient, userId: string, id: strin
       select: { ruleAudits: { select: { id: true } }, installment: { select: { id: true } }, source: true, settledRecoveries: { select: { id: true } }, recoveries: { where: { status: { in: ["settled", "cancelled"] } }, select: { id: true } } },
     });
     if (!movement) throw new TRPCError({ code: "NOT_FOUND", message: "Movimiento no encontrado." });
+    if ([PAYMENT_CORRECTION, PAYMENT_RECOVERY_FUNDING].includes(movement.source) || await tx.movement.findFirst({ where: { userId, parentMovementId: id, source: PAYMENT_CORRECTION } })) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "La corrección de medio de pago y su gasto se conservan para auditoría." });
+    }
     if (["fx_allocation", "fx_allocation_reversal"].includes(movement.source) || await tx.fxAllocation.findFirst({ where: { userId, exchangeId: id } })) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "El cambio tiene conversiones auditadas. Revertí las asignaciones desde el cambio; no se elimina su historial." });
     }

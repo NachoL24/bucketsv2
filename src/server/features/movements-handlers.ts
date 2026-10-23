@@ -5,11 +5,15 @@ import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { fxSelectionSchema } from "@/lib/fx-allocation";
 import { allocateExchange, previewExchangeAllocation, reverseExchangeAllocation } from "@/server/services/fx-allocation";
+import { correctPaymentMethod, paymentCorrectionOptions, previewPaymentCorrection } from "@/server/services/payment-method-correction";
 
 const movementDeleteInput = z.object({ id: z.string().uuid() });
 
 export function movementHandlers(db: PrismaClient, userId: string) {
   return {
+    paymentCorrectionOptions: (input: unknown) => paymentCorrectionOptions(db, userId, input),
+    paymentCorrectionPreview: (input: unknown) => previewPaymentCorrection(db, userId, input),
+    paymentCorrectionApply: (input: unknown) => correctPaymentMethod(db, userId, input),
     exchangeAllocationPreview: async (input: unknown) => previewExchangeAllocation(db, userId, z.object({ exchangeId: z.string().uuid(), selections: z.array(fxSelectionSchema).max(50).default([]) }).parse(input)),
     exchangeAllocationApply: async (input: unknown) => allocateExchange(db, userId, z.object({ exchangeId: z.string().uuid(), requestId: z.string().uuid(), selections: z.array(fxSelectionSchema).min(1).max(50) }).parse(input)),
     exchangeAllocationReverse: async (input: unknown) => reverseExchangeAllocation(db, userId, z.object({ receiptId: z.string().uuid() }).parse(input).receiptId),
