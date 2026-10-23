@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { FeatureClient } from "@/features/shared/client";
 import { formatCurrency } from "@/lib/format";
 import { FxRepairDialog, type FxRepairClient } from "@/features/movements/fx-repair";
+import { PaymentCorrectionDialog, type PaymentCorrectionClient } from "@/features/movements/payment-correction";
 
-type RecentClient = Pick<FeatureClient, "history" | "movementDelete"> & Partial<FxRepairClient>;
+type RecentClient = Pick<FeatureClient, "history" | "movementDelete"> & Partial<FxRepairClient & PaymentCorrectionClient>;
 type RecentMovement = Awaited<ReturnType<FeatureClient["history"]>>["rows"][number];
 
 const movementLabels: Record<string, string> = {
@@ -27,6 +28,7 @@ export function NativeRecentMovements({ client }: { client: RecentClient }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [repairId, setRepairId] = useState<string | null>(null);
+  const [paymentId, setPaymentId] = useState<string | null>(null);
   const requestGeneration = useRef(0);
   const clientGeneration = useRef(0);
   const currentClient = useRef(client);
@@ -81,6 +83,7 @@ export function NativeRecentMovements({ client }: { client: RecentClient }) {
 
   return (
     <section className="space-y-3" aria-label="Movimientos recientes">
+      {paymentId && client.paymentCorrectionOptions && client.paymentCorrectionPreview && client.paymentCorrectionApply && <PaymentCorrectionDialog movementId={paymentId} client={client as RecentClient & PaymentCorrectionClient} onClose={() => setPaymentId(null)} onSaved={() => { void load(); }} />}
       {repairId && client.exchangeAllocationPreview && client.exchangeAllocationApply && client.exchangeAllocationReverse && <FxRepairDialog exchangeId={repairId} client={client as RecentClient & FxRepairClient} onClose={() => setRepairId(null)} onSaved={() => { void load(); }} />}
       <h2 className="text-lg font-semibold">Movimientos recientes</h2>
       {loading && <p role="status">Cargando movimientos recientes…</p>}
@@ -101,6 +104,7 @@ export function NativeRecentMovements({ client }: { client: RecentClient }) {
             {amount && currency && <p className="shrink-0 font-semibold tabular-nums">{formatCurrency(amount, currency)}</p>}
             {row.source === "recovery_cancellation" ? <span className="text-xs text-muted-foreground">Cancelación auditada · sin deshacer</span> : <button type="button" className="min-h-11 shrink-0 rounded-xl border px-3" aria-label={`Borrar ${description}`} disabled={busyId !== null} onClick={() => void remove(row.id)}>{busyId === row.id ? "Borrando…" : "Borrar"}</button>}
             {row.type === "exchange" && client.exchangeAllocationPreview && <button type="button" className="min-h-11 rounded-xl border px-3 text-sm" onClick={() => setRepairId(row.id)}>Convertir asignaciones</button>}
+            {row.type === "expense" && client.paymentCorrectionPreview && <button type="button" className="min-h-11 rounded-xl border px-3 text-sm" onClick={() => setPaymentId(row.id)}>Corregir pago a tarjeta</button>}
           </article>
         );
       })}
