@@ -222,7 +222,8 @@ describe("SharedMovementForm", () => {
     fireEvent.change(screen.getByRole("combobox", { name: /categoría/i }), { target: { value: "food" } });
     reviewAndConfirm();
     await waitFor(() => expect(transport.create).toHaveBeenCalledTimes(1));
-    expect((screen.getByLabelText(/monto/i) as HTMLInputElement).value).toBe("");
+    // The transport call begins before the async save/reset finishes rendering.
+    expect((await screen.findByLabelText(/monto/i) as HTMLInputElement).value).toBe("");
     expect((screen.getByRole("combobox", { name: "Cuenta" }) as HTMLSelectElement).value).toBe("bank");
     expect((screen.getByRole("combobox", { name: /categoría/i }) as HTMLSelectElement).value).toBe("food");
     expect((screen.getByLabelText(/fecha/i) as HTMLInputElement).value).toBe("2026-10-11");
