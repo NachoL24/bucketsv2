@@ -19,6 +19,7 @@ import { convertPaymentSlice, paymentReleaseForeignSlice, paymentWithdrawExcess,
 import { confirmReminder, skipReminder } from "../services/recurrent-rules";
 import { listRecoveries, settleRecovery } from "../services/recoveries";
 import { deleteMovement } from "../services/movement-delete";
+import { correctPaymentMethod, paymentCorrectionOptions, previewPaymentCorrection } from "../services/payment-method-correction";
 
 // ─── Tool Definitions & Schemas ──────────────────────────────────────────────
 
@@ -348,6 +349,47 @@ export const toolDefinitions = [
       properties: {
         limit: { type: "number", description: "Maximum number of records to return (default 50, max 100)" },
       },
+    },
+  },
+  {
+    name: "get_payment_correction_options",
+    description: "List the authenticated user's active credit cards in the expense's currency for a debit-to-card correction. Then call preview_payment_correction to validate eligibility and review balances before applying. Does not change the expense.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        movementId: { type: "string", format: "uuid", description: "Existing debit expense ID" },
+      },
+      required: ["movementId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "preview_payment_correction",
+    description: "Preview an audited debit-expense to credit-card correction without writing financial records. Returns a snapshot and the bank, card debt and payment-reserve effects. Preserves the original expense, category share, recoveries and receipts. Review this preview before correct_payment_method; obtain a new preview if the balances or expense change.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        movementId: { type: "string", format: "uuid", description: "Existing debit expense ID" },
+        cardId: { type: "string", format: "uuid", description: "Target card ID from get_payment_correction_options" },
+      },
+      required: ["movementId", "cardId"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "correct_payment_method",
+    description: "Apply the reviewed debit-to-card correction atomically using the snapshot from preview_payment_correction. Changes accounting records, not bank transfers; preserves the original expense ID, category share, recoveries and real receipts, and records an audit. Requires a reason and a stable clientMutationId UUID: reuse the identical arguments and UUID after an uncertain response to avoid duplicates. A stale preview requires a new preview and a new UUID. There is no automatic undo. Do not delete and recreate the expense.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        movementId: { type: "string", format: "uuid", description: "Reviewed debit expense ID" },
+        cardId: { type: "string", format: "uuid", description: "Reviewed target credit card ID" },
+        snapshot: { type: "string", minLength: 64, maxLength: 64, description: "Exact snapshot returned by preview_payment_correction" },
+        reason: { type: "string", minLength: 1, maxLength: 500, description: "Nonblank reason for correcting the payment method" },
+        clientMutationId: { type: "string", format: "uuid", description: "Stable correction UUID; reuse only for retries of the identical request" },
+      },
+      required: ["movementId", "cardId", "snapshot", "reason", "clientMutationId"],
+      additionalProperties: false,
     },
   },
   {
@@ -1017,6 +1059,13 @@ export async function handleToolCall(
         })),
       };
     }
+
+    case "get_payment_correction_options":
+      return paymentCorrectionOptions(db, userId, args);
+    case "preview_payment_correction":
+      return previewPaymentCorrection(db, userId, args);
+    case "correct_payment_method":
+      return correctPaymentMethod(db, userId, args);
 
     case "delete_movement": {
       await deleteMovement(db, userId, args.movementId);

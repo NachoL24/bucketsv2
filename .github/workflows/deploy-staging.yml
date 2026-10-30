@@ -15,7 +15,8 @@ env:
 jobs:
   validate:
     name: Validate Staging Build
-    runs-on: ubuntu-latest
+    # Keep the browser gate on an OS supported by the pinned Playwright release.
+    runs-on: ubuntu-24.04
 
     services:
       postgres:
