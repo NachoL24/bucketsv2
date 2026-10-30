@@ -3,6 +3,7 @@ export const READ_ONLY_TOOLS = new Set([
   "preview_movement_rules", "get_overview", "list_accounts", "get_account_detail", "list_buckets",
   "get_bucket_detail", "list_movements", "list_recoveries", "list_recurrent_rules",
   "list_reminders",
+  "get_payment_correction_options", "preview_payment_correction",
 ]);
 
 export function requiredToolScope(name: string): "buckets:read" | "buckets:write" {

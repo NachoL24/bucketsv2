@@ -7,9 +7,9 @@ describe("MCP OAuth scope boundary", () => {
   it("explicitly classifies the declared read tools and denies every write before DB access", async () => {
     const reads = toolDefinitions.filter((tool) => requiredToolScope(tool.name) === "buckets:read");
     expect(reads.map((tool) => tool.name).sort()).toEqual([...READ_ONLY_TOOLS].sort());
-    expect(reads).toHaveLength(10);
+    expect(reads).toHaveLength(12);
     const writes = toolDefinitions.filter((tool) => requiredToolScope(tool.name) === "buckets:write");
-    expect(writes).toHaveLength(25);
+    expect(writes).toHaveLength(26);
     const db = new Proxy({}, { get() { throw new Error("DB must not be accessed"); } }) as PrismaClient;
     for (const tool of writes) {
       await expect(handleToolCall(db, "user", tool.name, {}, ["buckets:read"]))
@@ -22,5 +22,16 @@ describe("MCP OAuth scope boundary", () => {
     expect(() => assertToolScope("delete_movement")).not.toThrow();
     expect(() => assertToolScope("delete_movement", ["buckets:write"])).not.toThrow();
     expect(() => assertToolScope("get_overview", ["buckets:write"])).toThrow();
+  });
+  it("uses only existing read/write scopes for payment correction and never upgrades a grant", async () => {
+    expect(requiredToolScope("get_payment_correction_options")).toBe("buckets:read");
+    expect(requiredToolScope("preview_payment_correction")).toBe("buckets:read");
+    expect(requiredToolScope("correct_payment_method")).toBe("buckets:write");
+    const db = new Proxy({}, { get() { throw new Error("DB must not be accessed"); } }) as PrismaClient;
+    for (const name of ["get_payment_correction_options", "preview_payment_correction", "correct_payment_method"]) {
+      await expect(handleToolCall(db, "user", name, {}, [])).rejects.toBeInstanceOf(InsufficientMcpScopeError);
+    }
+    await expect(handleToolCall(db, "user", "correct_payment_method", {}, ["buckets:read"]))
+      .rejects.toBeInstanceOf(InsufficientMcpScopeError);
   });
 });
