@@ -4,6 +4,7 @@ import { createInput } from "@/server/trpc/routers/movement";
 import Decimal from "decimal.js";
 import type { PrismaClient, Currency } from "@prisma/client";
 import { assertToolScope } from "./scopes";
+import { handleInstallmentToolCall, installmentToolDefinitions } from "./installments";
 
 import { formatMoney, money } from "../../lib/money";
 import { computeNextRun } from "../../lib/dates";
@@ -23,6 +24,7 @@ import { deleteMovement } from "../services/movement-delete";
 // ─── Tool Definitions & Schemas ──────────────────────────────────────────────
 
 export const toolDefinitions = [
+  ...installmentToolDefinitions,
   { name: "preview_movement_rules", description: "Preview matching categorization rules without creating a movement. A proposal/ignore rule requires explicit confirmedRuleId or ruleMode=bypass on create_movement.", inputSchema: { type: "object", properties: { movement: { type: "object", description: "The complete create_movement payload to preview" } }, required: ["movement"] } },
   {
     name: "get_overview",
@@ -489,6 +491,13 @@ export async function handleToolCall(
 ): Promise<any> {
   assertToolScope(toolName, scopes);
   switch (toolName) {
+    case "list_installment_series":
+    case "create_installment_series":
+    case "confirm_installment":
+    case "change_installment_date":
+    case "accelerate_installment_series":
+    case "cancel_installment_series":
+      return handleInstallmentToolCall(db, userId, toolName, args);
     case "preview_movement_rules": return previewRules(db, userId, createInput.parse(args.movement), "mcp");
     case "get_overview": {
       return getOverview(db, userId);
