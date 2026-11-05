@@ -42,10 +42,52 @@ No asumir que desconectar en ChatGPT llama automáticamente a `/oauth/revoke`; l
 - Access tokens opacos de 15 minutos y refresh tokens rotativos con familia de duración máxima 30 días. Se guardan hashes SHA-256, nunca tokens en claro.
 - Rotación, replay y revocación se serializan con un bloqueo PostgreSQL sobre el grant. Reutilizar un código con el verificador correcto o un refresh usado revoca su familia, incluyendo access tokens.
 - El consentimiento utiliza firma, expiración, nonce, cookie HttpOnly/SameSite y vínculo al usuario, además de control de Origin. Las páginas no se pueden embeber en iframes y no envían referrer.
-- Las consultas de negocio siguen ligadas al `User.id` del token. Los nueve tools de lectura están en una allow-list explícita; el resto requiere escritura. Todo nuevo tool falla cerrado como escritura.
+- Las consultas de negocio siguen ligadas al `User.id` del token. Los tools de lectura están en una allow-list explícita; el resto requiere escritura. Todo nuevo tool falla cerrado como escritura.
 - La autorización perdida produce 401 con discovery; el scope insuficiente produce 403 con `WWW-Authenticate` y metadata MCP.
 - Aplicar límites por IP en el reverse proxy que realmente conoce y normaliza la IP del cliente; no confiar en `X-Forwarded-For` enviado directamente por el usuario. Esta PR limita el tamaño de formularios, pero no implementa un contador global de baja capacidad que un anónimo pueda agotar para bloquear a todos los usuarios.
 - No hay tareas de limpieza de grants expirados en esta PR. Retener los refresh usados durante la vida de su familia permite detectar replay. La futura limpieza sólo debe eliminar familias expiradas/revocadas bajo la política de retención del entorno.
+
+## Compras en cuotas desde MCP
+
+El catálogo compartido por HTTP, SSE y stdio expone las operaciones de `/cuotas`:
+
+| Herramienta | Scope OAuth | Efecto |
+| --- | --- | --- |
+| `list_installment_series` | `buckets:read` | Series propias con cuotas, movimientos vinculados, auditoría y proyección mensual por moneda. |
+| `create_installment_series` | `buckets:write` | Crea una proyección; no registra deuda ni reserva fondos. |
+| `confirm_installment` | `buckets:write` | Registra el gasto de una cuota o vincula un gasto existente compatible. |
+| `change_installment_date` | `buckets:write` | Cambia la fecha de una cuota proyectada, con motivo obligatorio. |
+| `accelerate_installment_series` | `buckets:write` | Lleva todas las cuotas proyectadas restantes a una misma fecha explícita, con motivo. |
+| `cancel_installment_series` | `buckets:write` | Cancela las cuotas proyectadas restantes, con motivo; conserva los gastos confirmados y reservas. |
+
+La creación requiere `cardId`, `bucketId`, `description`, `total`, `count` y
+`firstDueDate`. Los importes son strings decimales positivos con hasta cuatro
+decimales. `total` corresponde a la compra completa y `count` a la cantidad total
+(1–120), incluso si `firstNumber` indica empezar desde una cuota posterior.
+`firstDueDate` corresponde a esa primera cuota que se proyecta; no se infiere del
+cierre de la tarjeta. Las fechas siguientes son mensuales, ajustadas al último
+día del mes cuando corresponde. El redondeo residual queda en la última cuota.
+Las cuotas anteriores a `firstNumber` no generan cargos históricos.
+
+Usar los IDs de `items` para confirmar o cambiar una cuota, y el ID de la serie
+para adelantar o cancelar las restantes. Confirmar crea un `credit_expense` con
+las reglas financieras de la app y su origen `installments`; la fecha del gasto
+es `occurredAt` o el momento actual, no el vencimiento. `rate` se expresa siempre
+en ARS por USD y, si falta, se usa la cotización de referencia disponible.
+Reintentar una confirmación devuelve el mismo movimiento sin repetir el cargo.
+Crear una serie no es idempotente: ante una respuesta incierta, consultar el
+listado antes de repetir la creación.
+
+`existingMovementId` sólo vincula un gasto propio con la misma tarjeta,
+categoría, moneda e importe exacto de la cuota, y que no pertenezca a otra cuota.
+No divide ni convierte una compra cargada por su total. Estas herramientas no
+migran compras existentes ni concilian sus reservas automáticamente.
+
+Los argumentos se validan en el servidor con los esquemas compartidos de la app;
+MCP rechaza campos adicionales. Adelantar exige `dueDate`; cancelar no admite
+ese campo, para evitar que una fecha omitida cambie el tipo de operación. Los
+permisos se verifican antes de acceder a la base y todas las operaciones usan el
+usuario autenticado. No se requieren migraciones nuevas para estas herramientas.
 
 ## Verificación antes de habilitar
 
