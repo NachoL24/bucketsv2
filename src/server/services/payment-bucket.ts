@@ -89,7 +89,8 @@ export async function paymentWithdrawExcess(
 ) {
   if (money(input.amount).lte(0)) badRequest("El monto debe ser mayor a 0.");
   const { firm, debt } = await paymentBucketState(db, userId, input.bucketId);
-  const excess = firm.minus(debt);
+  // A card credit is not cash: never release more than the actual firm slice.
+  const excess = firm.minus(Decimal.max(debt, 0));
   if (excess.lte(0)) badRequest("No hay excedente: el firme no supera la deuda.");
   if (money(input.amount).gt(excess)) {
     badRequest("No podés sacar más que el excedente (firme − deuda).");
