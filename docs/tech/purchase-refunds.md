@@ -1,10 +1,9 @@
 # Reintegros de compras
 
-`movement.refund` (tRPC) registra una
+`movement.refund` (tRPC) y `refund_purchase` (MCP, `buckets:write`) registran una
 **devolución ya acreditada por el comercio** sobre un `expense` o `credit_expense`.
 No solicitan el reintegro al comercio ni mueven dinero fuera de Buckets.
-`movement.refunds` permite consultar la auditoría. La integración MCP se entrega
-en una PR dependiente.
+`movement.refunds` / `list_purchase_refunds` permiten consultar la auditoría.
 
 ## Contrato
 
@@ -61,5 +60,5 @@ intacto; la deuda de tarjeta baja ARS 5.999; no cambia el saldo bancario.
 ## Publicación
 
 Aplicar la migración `20261110150000_purchase_refunds` y desplegar el código antes
-de usar la funcionalidad. Abrir o mergear una PR no actualiza por sí solo el
+de refrescar el conector MCP. Abrir o mergear una PR no actualiza por sí solo el
 servicio. No se aplican reintegros reales como parte de las migraciones/tests.

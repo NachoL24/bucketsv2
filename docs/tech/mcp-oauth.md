@@ -96,3 +96,14 @@ Ejecutar `npx prisma generate`, `npm run typecheck`, `npm run lint` y `npm run t
 Se requiere una prueba manual con MCP Inspector y ChatGPT en el entorno desplegado. Las pruebas automatizadas no prueban la configuración real de proxy, los ajustes de ChatGPT ni una vinculación real. No fusionar/desplegar como consecuencia automática de crear la PR.
 
 Referencias: [autenticación de OpenAI](https://developers.openai.com/plugins/build/auth), [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), [OAuth security BCP](https://www.rfc-editor.org/rfc/rfc9700.html), [revocación](https://www.rfc-editor.org/rfc/rfc7009.html).
+
+### Reintegros vinculados a compras
+
+- `refund_purchase` requiere `buckets:write`; registra una devolución efectivamente
+  acreditada, con importe compartido explícito e idempotencia obligatoria.
+- `list_purchase_refunds` requiere `buckets:read`; consulta devoluciones y claves
+  para verificar reintentos sin duplicar créditos.
+- No simular una devolución con `create_movement` de tipo ingreso ni con
+  `settle_recovery`: los efectos financieros son diferentes.
+
+Ver [contrato y límites de reintegros](purchase-refunds.md).
