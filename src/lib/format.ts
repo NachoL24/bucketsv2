@@ -38,6 +38,7 @@ export const MOVEMENT_TYPE_LABELS: Record<string, string> = {
   exchange: "Cambio",
   bucket_exchange: "Conversión de sobre",
   bucket_transfer: "Transferencia de sobre",
+  purchase_refund: "Reintegro de compra",
   credit_expense: "Gasto con tarjeta",
   credit_payment: "Pago de tarjeta",
   adjustment: "Ajuste",

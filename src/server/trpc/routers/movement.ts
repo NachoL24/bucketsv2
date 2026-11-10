@@ -1,3 +1,4 @@
+import { createPurchaseRefund, listPurchaseRefunds, purchaseRefundInput, purchaseRefundListInput } from "@/server/services/purchase-refunds";
 import { z } from "zod";
 
 import { positiveMoneyString } from "@/lib/validators";
@@ -102,6 +103,8 @@ const coreInput = z.discriminatedUnion("type", [
 export const createInput = coreInput.and(z.object({ ruleMode: z.literal("bypass").optional(), confirmedRuleId: z.string().uuid().optional(), confirmedRuleVersion: z.string().datetime().optional(), origin: z.enum(["web", "mobile", "notification"]).optional() }));
 
 export const movementRouter = router({
+  refund: protectedProcedure.input(purchaseRefundInput).mutation(({ ctx, input }) => createPurchaseRefund(ctx.db, ctx.session.user.id, input)),
+  refunds: protectedProcedure.input(purchaseRefundListInput).query(({ ctx, input }) => listPurchaseRefunds(ctx.db, ctx.session.user.id, input.purchaseId)),
   create: protectedProcedure
     .input(createInput)
     .mutation(({ ctx, input }) =>

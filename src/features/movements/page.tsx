@@ -61,6 +61,7 @@ const SELECTABLE_TYPE_LABELS: Record<MovementType, string> = {
 // aparecen listados (adjustment, exchange, credit_expense).
 const MOVEMENT_LABELS: Record<string, string> = {
   ...SELECTABLE_TYPE_LABELS,
+  purchase_refund: "Reintegro de compra",
   adjustment: "Ajuste de saldo",
   bucket_transfer: "Transferencia de sobre",
 };

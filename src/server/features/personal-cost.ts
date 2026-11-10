@@ -15,6 +15,10 @@ export function personalCost(row: {
   currencyTo: string | null;
   bucket?: { currency: string } | null;
 }) {
+  if (row.type === "purchase_refund") {
+    const currency = row.currencyFrom ?? row.currencyTo;
+    return currency ? { currency, amount: new Decimal((row.amountFrom ?? row.amountTo)?.toString() ?? "0").minus(row.aRecuperar?.toString() ?? "0").negated() } : null;
+  }
   if (
     neutralFinancialSources.has(row.source) ||
     !["expense", "credit_expense", "contact_expense"].includes(row.type)

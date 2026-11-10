@@ -36,6 +36,7 @@ export async function movementHistoryWhere(
       { type: "expense", currencyFrom: currency },
       { type: "credit_expense", currencyTo: currency },
       { type: "contact_expense", bucket: { currency } },
+      { type: "purchase_refund", OR: [{ currencyFrom: currency }, { currencyTo: currency }] },
     ] } : input.financialFlow === "income" ? { currencyTo: currency } : {
       OR: [{ currencyFrom: currency }, { currencyTo: currency }, { bucket: { currency } }],
     });
@@ -46,7 +47,7 @@ export async function movementHistoryWhere(
       type:
         input.financialFlow === "income"
           ? "income"
-          : { in: ["expense", "credit_expense", "contact_expense"] },
+          : { in: ["expense", "credit_expense", "contact_expense", "purchase_refund"] },
       source: { notIn: [...neutralFinancialSources] },
     });
   if (input.type) conditions.push({ type: input.type });
@@ -131,6 +132,7 @@ function dto(row: Row) {
   return {
     ownAmount: cost?.amount.toString() ?? null,
     ownCurrency: cost?.currency ?? null,
+    originalPurchaseId: row.originalPurchaseId,
     id: row.id,
     type: row.type,
     occurredAt: row.occurredAt.toISOString(),

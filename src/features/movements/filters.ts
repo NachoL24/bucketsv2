@@ -21,6 +21,7 @@ export const historyFilters = z
         "income",
         "expense",
         "credit_expense",
+        "purchase_refund",
         "credit_payment",
         "contact_expense",
         "transfer",

@@ -587,6 +587,8 @@ export async function reverseContactSettlement(
       funding: Funding[];
       movementIds: string[];
     };
+    if (await tx.movement.count({ where: { userId, type: "purchase_refund", originalPurchaseId: { in: detail.recoveries.map((r) => r.movementId) } } }))
+      return bad("La liquidación afecta compras con reintegros; no puede revertirse automáticamente.");
     const fundTotals = new Map<string, Decimal>();
     for (const f of detail.funding)
       fundTotals.set(
