@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { createPurchaseRefund, listPurchaseRefunds, purchaseRefundInput, purchaseRefundListInput } from "../services/purchase-refunds";
 import { previewRules } from "@/server/features/rules";
 import { createInput } from "@/server/trpc/routers/movement";
 import Decimal from "decimal.js";
@@ -26,6 +27,22 @@ import { correctPaymentMethod, paymentCorrectionOptions, previewPaymentCorrectio
 
 export const toolDefinitions = [
   ...installmentToolDefinitions,
+  {
+    name: "refund_purchase",
+    description: "Record an actually credited merchant refund linked to an expense or credit_expense. Reduces original card debt (can leave credit) or credits original cash/bank account. Explicit contactAmount adjusts shared recoveries, preserves past receipts, and records money owed back to the contact if necessary. Does not create income, collect from a contact, automatically fund categories or release card reserves. Amounts use the original account currency. Required stable clientMutationId makes identical retries safe; list_purchase_refunds before retrying with another key. Immutable: cannot delete or edit this refund or its original purchase.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {
+      purchaseId: { type: "string", format: "uuid" },
+      amount: { type: "string", description: "Total positive refund in original purchase currency, up to 4 decimals" },
+      contactAmount: { type: "string", description: "Part of this refund belonging to the contact, 0 for personal purchases. May differ from original cart split; must not exceed original contact share minus previous refunds." },
+      occurredAt: { type: "string", format: "date-time", description: "Actual credit date/time with timezone offset" },
+      description: { type: "string", minLength: 1, maxLength: 500 },
+      clientMutationId: { type: "string", format: "uuid" },
+    }, required: ["purchaseId", "amount", "contactAmount", "occurredAt", "description", "clientMutationId"] },
+  },
+  {
+    name: "list_purchase_refunds", description: "List recorded merchant refunds and retry keys for one original purchase. Refunds are not new purchases or contact receipts.",
+    inputSchema: { type: "object", additionalProperties: false, properties: { purchaseId: { type: "string", format: "uuid" } }, required: ["purchaseId"] },
+  },
   { name: "preview_movement_rules", description: "Preview matching categorization rules without creating a movement. A proposal/ignore rule requires explicit confirmedRuleId or ruleMode=bypass on create_movement.", inputSchema: { type: "object", properties: { movement: { type: "object", description: "The complete create_movement payload to preview" } }, required: ["movement"] } },
   {
     name: "get_overview",
@@ -1040,6 +1057,12 @@ export async function handleToolCall(
 
     // ── Movements ────────────────────────────────────────────────────────────
 
+    case "refund_purchase": {
+      return createPurchaseRefund(db, userId, purchaseRefundInput.parse(args));
+    }
+    case "list_purchase_refunds": {
+      return listPurchaseRefunds(db, userId, purchaseRefundListInput.parse(args).purchaseId);
+    }
     case "create_movement": {
       return createMovement(db, userId, args as unknown as CreateMovementInput, { source: "mcp" });
     }
@@ -1053,6 +1076,7 @@ export async function handleToolCall(
       });
       return {
         movements: rows.map((m) => ({
+          originalPurchaseId: m.originalPurchaseId,
           id: m.id,
           type: m.type,
           occurredAt: m.occurredAt.toISOString(),
