@@ -8,6 +8,7 @@ import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
 import { createPurchaseRefund, listPurchaseRefunds } from "./purchase-refunds";
 import { accountBalanceFor, bucketSlicesFor } from "./bucket-queries";
+import { handleToolCall, toolDefinitions } from "@/server/mcp/tools";
 import { contactWorkspace, settleContact, reverseContactSettlement } from "@/server/features/contact-settlements";
 import { financialReports } from "@/server/features/reports";
 import { searchMovements } from "@/server/features/history";
@@ -34,12 +35,12 @@ async function fixture(cardPurchase = true, currency: "ARS" | "USD" = "ARS") {
 }
 
 describe("purchase refunds", () => {
-  it("tRPC preserves partial receipts and applies the item's explicit split", async () => {
+  it.each(["tRPC", "MCP"])("%s preserves partial receipts and applies the item's explicit split", async (via) => {
     const f = await fixture();
     const receipt = await f.api.recovery.settle({ recoveryId: f.recovery.id, amount: "3720.7", accountToId: f.bank.id, clientMutationId: randomUUID() });
     const before = await f.api.overview.get();
     const input = f.input();
-    const r = await f.api.movement.refund(input);
+    const r = via === "MCP" ? await handleToolCall(db, f.user.id, "refund_purchase", input, ["buckets:write"]) : await f.api.movement.refund(input);
     expect(r).toMatchObject({ amount: "5999", ownAmount: "2999.5", contactAmount: "2999.5", recoveryReduction: "2999.5", contactCredit: "0", budgetPolicy: "unchanged" });
     expect((await accountBalanceFor(db, f.card.id)).toString()).toBe("94905");
     expect((await f.api.recovery.list())[0].amount.toString()).toBe("13279.8");
@@ -160,5 +161,11 @@ describe("purchase refunds", () => {
     const f = await fixture(false);
     await createPurchaseRefund(db, f.user.id, { ...f.input(), contactAmount: "0" });
     await expect(previewPaymentCorrection(db, f.user.id, { movementId: f.purchase.id, cardId: f.card.id })).rejects.toThrow("tiene reintegros");
+  });
+  it("requires write scope and exposes read-only lookup", async () => {
+    const f = await fixture();
+    expect(toolDefinitions.map((t) => t.name)).toContain("refund_purchase");
+    await expect(handleToolCall(db, f.user.id, "refund_purchase", f.input(), ["buckets:read"])).rejects.toThrow("buckets:write");
+    expect(await handleToolCall(db, f.user.id, "list_purchase_refunds", { purchaseId: f.purchase.id }, ["buckets:read"])).toMatchObject({ refunds: [] });
   });
 });
