@@ -264,6 +264,7 @@ export async function correctClassification(
     const movement = await tx.movement.findFirst({
       where: { id: input.movementId, userId },
       include: {
+        purchaseRefunds: true,
         recoveries: true,
         installment: true,
         contactLedgerEntries: true,
@@ -272,6 +273,7 @@ export async function correctClassification(
     if (!movement || !["expense", "credit_expense"].includes(movement.type))
       return invalid("Elegí un gasto propio para corregir.");
     if (
+      movement.purchaseRefunds.length ||
       movement.installment ||
       movement.recoveries.some((r) => r.status !== "open")
     )

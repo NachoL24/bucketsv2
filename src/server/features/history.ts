@@ -37,6 +37,7 @@ export async function movementHistoryWhere(
       { source: "recovery_cancellation", currencyTo: currency },
       { type: "credit_expense", currencyTo: currency },
       { type: "contact_expense", bucket: { currency } },
+      { type: "purchase_refund", OR: [{ currencyFrom: currency }, { currencyTo: currency }] },
     ] } : input.financialFlow === "income" ? { currencyTo: currency } : {
       OR: [{ currencyFrom: currency }, { currencyTo: currency }, { bucket: { currency } }],
     });
@@ -44,7 +45,7 @@ export async function movementHistoryWhere(
   if (input.installments) conditions.push({ installment: { isNot: null } });
   if (input.financialFlow)
     conditions.push({
-      ...(input.financialFlow === "income" ? { type: "income" as const } : { OR: [{ type: { in: ["expense", "credit_expense", "contact_expense"] as Prisma.EnumMovementTypeFilter["in"] } }, { source: "recovery_cancellation" }] }),
+      ...(input.financialFlow === "income" ? { type: "income" as const } : { OR: [{ type: { in: ["expense", "credit_expense", "contact_expense", "purchase_refund"] as Prisma.EnumMovementTypeFilter["in"] } }, { source: "recovery_cancellation" }] }),
       source: { notIn: [...neutralFinancialSources] },
     });
   if (input.type) conditions.push({ type: input.type });
@@ -129,6 +130,7 @@ function dto(row: Row) {
   return {
     ownAmount: cost?.amount.toString() ?? null,
     ownCurrency: cost?.currency ?? null,
+    originalPurchaseId: row.originalPurchaseId,
     id: row.id,
     type: row.type,
     occurredAt: row.occurredAt.toISOString(),
