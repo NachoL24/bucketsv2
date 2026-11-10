@@ -8,7 +8,7 @@ export async function deleteMovement(db: PrismaClient, userId: string, id: strin
     await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
     const movement = await tx.movement.findFirst({
       where: { id, userId },
-      select: { ruleAudits: { select: { id: true } }, installment: { select: { id: true } }, source: true, settledRecoveries: { select: { id: true } }, recoveries: { where: { status: { in: ["settled", "cancelled"] } }, select: { id: true } } },
+      select: { type: true, purchaseRefunds: { select: { id: true } }, ruleAudits: { select: { id: true } }, installment: { select: { id: true } }, source: true, settledRecoveries: { select: { id: true } }, recoveries: { where: { status: { in: ["settled", "cancelled"] } }, select: { id: true } } },
     });
     if (!movement) throw new TRPCError({ code: "NOT_FOUND", message: "Movimiento no encontrado." });
     if ([PAYMENT_CORRECTION, PAYMENT_RECOVERY_FUNDING].includes(movement.source) || await tx.movement.findFirst({ where: { userId, parentMovementId: id, source: PAYMENT_CORRECTION } })) {
@@ -17,6 +17,7 @@ export async function deleteMovement(db: PrismaClient, userId: string, id: strin
     if (["fx_allocation", "fx_allocation_reversal"].includes(movement.source) || await tx.fxAllocation.findFirst({ where: { userId, exchangeId: id } })) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "El cambio tiene conversiones auditadas. Revertí las asignaciones desde el cambio; no se elimina su historial." });
     }
+    if (movement.type === "purchase_refund" || movement.purchaseRefunds.length) throw new TRPCError({ code: "BAD_REQUEST", message: "La devolución y su compra se conservan para auditoría; no pueden borrarse." });
     if (movement.ruleAudits.length) throw new TRPCError({ code: "BAD_REQUEST", message: "El gasto tiene auditoría de reglas; usá Corregir clasificación desde el historial." });
     if (movement.installment) throw new TRPCError({ code: "BAD_REQUEST", message: "La cuota registrada se conserva para auditoría; cancelar proyecciones no elimina cargos existentes." });
     if (["contact_settlement", "contact_reversal"].includes(movement.source)) throw new TRPCError({ code: "BAD_REQUEST", message: "La liquidación se revierte desde la cuenta corriente, conservando su auditoría." });

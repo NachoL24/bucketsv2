@@ -18,10 +18,11 @@ type Db = Prisma.TransactionClient;
 
 async function prepare(tx: Db, userId: string, input: z.infer<typeof targetInput>) {
   const movement = await tx.movement.findFirst({ where: { id: input.movementId, userId },
-    include: { accountFrom: true, bucket: true, installment: true, recoveries: {
+    include: { purchaseRefunds: true, accountFrom: true, bucket: true, installment: true, recoveries: {
       orderBy: { id: "asc" }, include: { settlementMovement: { include: { contactLedgerEntries: { include: { settlement: true } } } } },
     } } });
   if (!movement) throw new TRPCError({ code: "NOT_FOUND", message: "Gasto no encontrado." });
+  if (movement.purchaseRefunds.length) fail("La compra tiene reintegros; su medio de pago se conserva para auditoría.");
   if (movement.type !== "expense" || !movement.accountFrom || movement.accountFrom.type === "credit_card" ||
     movement.accountToId || movement.bucketFromId || movement.bucketToId || movement.parentMovementId || movement.installment ||
     !movement.amountFrom?.gt(0) || !movement.currencyFrom || !movement.bucket || movement.bucket.archivedAt ||

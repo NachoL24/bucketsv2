@@ -49,6 +49,7 @@ enum MovementType {
   credit_payment
   // Gasto pagado por un contacto: afecta sólo mi parte del bucket y la cuenta corriente.
   contact_expense
+  purchase_refund
   adjustment
 }
 
@@ -240,6 +241,7 @@ model Movement {
   bucketId           String?   @map("bucket_id") @db.Uuid
   bucketFromId       String?   @map("bucket_from_id") @db.Uuid
   bucketToId         String?   @map("bucket_to_id") @db.Uuid
+  originalPurchaseId String? @map("original_purchase_id") @db.Uuid
   parentMovementId   String?   @map("parent_movement_id") @db.Uuid
   fxAllocations FxAllocation[]
   bucketDelta        Decimal?  @map("bucket_delta") @db.Decimal(18, 4)
@@ -284,12 +286,15 @@ model Movement {
   parentMovement       Movement?            @relation("ExchangeBucketAllocations", fields: [parentMovementId], references: [id], onDelete: Cascade)
   bucketAllocations    Movement[]           @relation("ExchangeBucketAllocations")
   contactLedgerEntries ContactLedgerEntry[] @relation("ContactLedgerEntrySourceMovement")
+  originalPurchase Movement? @relation("PurchaseRefunds", fields: [originalPurchaseId, userId], references: [id, userId], onDelete: Restrict)
+  purchaseRefunds Movement[] @relation("PurchaseRefunds")
   installment Installment?
   ruleAudits MovementRuleAudit[]
 
   @@unique([id, userId], map: "movements_id_user_key")
   @@unique([userId, clientMutationId], map: "movements_user_client_mutation_key")
   @@index([userId, occurredAt(sort: Desc)], map: "movements_user_occurred_idx")
+  @@index([originalPurchaseId], map: "movements_original_purchase_idx")
   @@index([accountFromId], map: "movements_account_from_idx")
   @@index([accountToId], map: "movements_account_to_idx")
   @@index([bucketId], map: "movements_bucket_idx")

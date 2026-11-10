@@ -624,6 +624,8 @@ export async function reverseContactSettlement(
       funding: Funding[];
       movementIds: string[];
     };
+    if (await tx.movement.count({ where: { userId, type: "purchase_refund", originalPurchaseId: { in: detail.recoveries.map((r) => r.movementId) } } }))
+      return bad("La liquidación afecta compras con reintegros; no puede revertirse automáticamente.");
     const fundTotals = new Map<string, Decimal>();
     // Later payment-method corrections preserve this receipt's original audit.
     // Their additional funding is linked to its cash movements and released
