@@ -456,6 +456,6 @@ describe("createMovement: credit_payment (tope con firme)", () => {
         accountToId: visaArs.id,
         amount: "200000",
       }),
-    ).rejects.toThrow(/reservado|firme/i);
+    ).rejects.toThrow(/Reservá fondos desde Para asignar.*Reservar no convierte dinero ni paga la tarjeta/);
   });
 });

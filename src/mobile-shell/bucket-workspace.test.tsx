@@ -37,6 +37,8 @@ const bucket = {
 
 function makeClient() {
   return {
+    bucketPreviewPaymentRelease: vi.fn(),
+    bucketReleasePaymentReserve: vi.fn(),
     bucketCreate: vi.fn().mockResolvedValue({ id: "bucket-new" }),
     bucketDetail: vi.fn().mockResolvedValue(bucket),
     bucketUpdate: vi.fn().mockResolvedValue({ id: bucket.id }),
@@ -347,4 +349,36 @@ describe("NativeBucketCreate", () => {
       goalDeadline: "2027-06-01",
     }));
   });
+});
+
+it("offers the shared reserve review even when foreign funds are the only coverage", async () => {
+  const client = makeClient();
+  client.bucketDetail.mockResolvedValue({ ...bucket, isPaymentBucket: true, firm: "0", debt: "120000", available: "240000", slices: [{ currency: "USD", amount: "200" }] });
+  client.bucketPreviewPaymentRelease.mockResolvedValue({ bucketId: bucket.id, cardId: "card", currency: "ARS", sourceCurrency: "USD", debt: "120000", firm: "0", reserved: "200", coverage: "240000", maxRelease: "100", remainingAtMax: "100", fxRateUsdArs: "1200", sourceToCardRate: "1200", usesEstimate: true, status: "available", previewToken: "a".repeat(64) });
+  render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Ajustar reserva" }));
+  expect(await screen.findByRole("dialog")).toHaveTextContent("Ajustar reserva en USD");
+  expect(await screen.findByRole("button", { name: "Liberar USD 100,0000" })).toBeEnabled();
+  expect(client.bucketPaymentReleaseForeignSlice).not.toHaveBeenCalled();
+});
+it("recovers a lost full-release response after remount even when the foreign slice disappeared", async () => {
+  sessionStorage.clear();
+  const client = makeClient();
+  const token = "a".repeat(64);
+  const releasePreview = { bucketId: bucket.id, cardId: "card", currency: "ARS", sourceCurrency: "USD", debt: "0", firm: "0", reserved: "200", coverage: null, maxRelease: "200", remainingAtMax: "0", fxRateUsdArs: null, sourceToCardRate: null, usesEstimate: false, status: "available", previewToken: token };
+  client.bucketDetail.mockResolvedValue({ ...bucket, isPaymentBucket: true, firm: "0", debt: "0", available: "0", slices: [{ currency: "USD", amount: "200" }] });
+  client.bucketPreviewPaymentRelease.mockResolvedValue(releasePreview);
+  client.bucketReleasePaymentReserve.mockRejectedValueOnce(new TypeError("Respuesta perdida")).mockResolvedValue({ movementId: "release-1", releasedAmount: "200" });
+  const first = render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Ajustar reserva" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Liberar USD 200,0000" }));
+  await screen.findByText("Respuesta perdida"); first.unmount();
+  client.bucketDetail.mockResolvedValue({ ...bucket, isPaymentBucket: true, firm: "0", debt: "0", available: "0", slices: [] });
+  client.bucketPreviewPaymentRelease.mockResolvedValue({ ...releasePreview, reserved: "0", maxRelease: "0", status: "no_excess" });
+  render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Revisar ajuste pendiente" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Reintentar la misma operación" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Liberaste USD 200,0000");
+  expect(client.bucketReleasePaymentReserve.mock.calls[0]).toEqual(client.bucketReleasePaymentReserve.mock.calls[1]);
+  expect(sessionStorage.length).toBe(0);
 });

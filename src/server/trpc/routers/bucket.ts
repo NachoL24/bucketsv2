@@ -4,6 +4,7 @@ import { TRPCError } from "@trpc/server";
 import { convertReservation } from "@/server/services/reservations";
 import { convertPaymentSlice, paymentReleaseForeignSlice, paymentWithdrawExcess, paymentCover } from "@/server/services/payment-bucket";
 import { bucketDetailForUser } from "@/server/services/details";
+import { previewPaymentRelease, releasePaymentReserve } from "@/server/services/payment-reserve-release";
 import { protectedProcedure, router } from "../trpc";
 
 import {
@@ -14,6 +15,8 @@ import {
   bucketDetailInput,
   bucketFundInput,
   bucketPaymentCoverInput,
+  bucketPaymentReleasePreviewInput,
+  bucketPaymentReleaseInput,
   bucketPaymentReleaseForeignSliceInput,
   bucketPaymentWithdrawExcessInput,
   bucketReassignInput,
@@ -22,6 +25,10 @@ import {
 } from "@/server/features/bucket-contracts";
 
 export const bucketRouter = router({
+  previewPaymentRelease: protectedProcedure.input(bucketPaymentReleasePreviewInput)
+    .query(({ ctx, input }) => previewPaymentRelease(ctx.db, ctx.session.user.id, input)),
+  releasePaymentReserve: protectedProcedure.input(bucketPaymentReleaseInput)
+    .mutation(({ ctx, input }) => releasePaymentReserve(ctx.db, ctx.session.user.id, input)),
   create: protectedProcedure
     .input(bucketCreateInput)
     .mutation(async ({ ctx, input }) => {

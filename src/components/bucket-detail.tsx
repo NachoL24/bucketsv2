@@ -2,6 +2,8 @@
 
 import { QueryState } from "@/features/shared/query-state";
 import { FondearForm } from "@/features/buckets/funding-form";
+import { PaymentReserveDialog, PaymentReserveSummary, usePendingPaymentReserve } from "@/features/buckets/payment-reserve";
+import { webFeatures } from "@/features/shared/client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -32,6 +34,8 @@ export function BucketDetail({ id }: { id: string }) {
   const utils = api.useUtils();
   const detail = api.bucket.detail.useQuery({ id });
   const overview = api.overview.get.useQuery();
+  const pendingCurrency = detail.data?.currency === "USD" ? "ARS" : "USD";
+  const hasPendingRelease = usePendingPaymentReserve(id, pendingCurrency);
 
   const [amount, setAmount] = useState("");
 
@@ -64,7 +68,6 @@ export function BucketDetail({ id }: { id: string }) {
   // Panel del bucket de pago — Liberar slice extranjero
   const [releaseSliceOpen, setReleaseSliceOpen] = useState(false);
   const [releaseSliceCurrency, setReleaseSliceCurrency] = useState("");
-  const [releaseSliceAmount, setReleaseSliceAmount] = useState("");
 
   // Panel del bucket de pago — Sacar excedente
   const [withdrawExcessOpen, setWithdrawExcessOpen] = useState(false);
@@ -147,19 +150,6 @@ export function BucketDetail({ id }: { id: string }) {
     },
     onError: (e) => toast.error(e.message),
   });
-  const paymentReleaseForeignSliceMut = api.bucket.paymentReleaseForeignSlice.useMutation({
-    onSuccess: async () => {
-      await Promise.all([
-        utils.bucket.detail.invalidate({ id }),
-        utils.overview.get.invalidate(),
-        utils.movement.list.invalidate(),
-      ]);
-      setReleaseSliceOpen(false);
-      setReleaseSliceAmount("");
-      toast.success("Reserva devuelta a Para asignar");
-    },
-    onError: (e) => toast.error(e.message),
-  });
   const paymentWithdrawExcessMut = api.bucket.paymentWithdrawExcess.useMutation({
     onSuccess: async () => {
       await Promise.all([
@@ -229,9 +219,8 @@ export function BucketDetail({ id }: { id: string }) {
     setConvertSliceOpen(true);
   }
 
-  function openReleaseSlice(currency: string, amount: string) {
+  function openReleaseSlice(currency: string) {
     setReleaseSliceCurrency(currency);
-    setReleaseSliceAmount(amount);
     setReleaseSliceOpen(true);
   }
 
@@ -242,10 +231,7 @@ export function BucketDetail({ id }: { id: string }) {
 
   function openCover() {
     setCoverAmount(money(d.debt ?? "0").minus(money(d.firm)).toString());
-    const firstBucket = (overview.data?.buckets ?? []).find(
-      (b) => b.currency === d.currency && !b.isPaymentBucket,
-    );
-    setCoverFromBucket(firstBucket?.id ?? "");
+    setCoverFromBucket("");
     setCoverOpen(true);
   }
 
@@ -265,11 +251,9 @@ export function BucketDetail({ id }: { id: string }) {
           </div>
           <div className="min-w-0 border-t pt-3">
             <p className="break-words text-3xl font-semibold tabular-nums tracking-tight">
-              {formatCurrency(d.available, d.currency)}
+              {formatCurrency(d.isPaymentBucket ? (d.debt ?? "0") : d.available, d.currency)}
             </p>
-            {isMultiCurrency && (
-              <p className="text-xs text-muted-foreground">estimado</p>
-            )}
+            {d.isPaymentBucket ? <p className="text-xs text-muted-foreground">Deuda pendiente</p> : isMultiCurrency && <p className="text-xs text-muted-foreground">estimado</p>}
           </div>
         </div>
       </header>
@@ -295,25 +279,23 @@ export function BucketDetail({ id }: { id: string }) {
           <Card className="min-w-0 lg:col-start-1">
             <CardContent className="flex min-w-0 flex-col gap-3 py-4">
               <p className="text-sm font-medium">Reserva de pago</p>
-              <div className="grid grid-cols-2 gap-2 border-b pb-3 text-sm">
-                <p className="min-w-0"><span className="block text-xs text-muted-foreground">Firme</span><span className="break-words font-medium tabular-nums">{formatCurrency(d.firm, d.currency)}</span></p>
-                <p className="min-w-0"><span className="block text-xs text-muted-foreground">Deuda</span><span className="break-words font-medium tabular-nums">{formatCurrency(d.debt ?? "0", d.currency)}</span></p>
-              </div>
-              {d.slices.map((s) => (
+              <PaymentReserveSummary currency={d.currency} firm={d.firm} debt={d.debt} slices={d.slices} fxRateUsdArs={d.fxRateUsdArs} />
+              {d.slices.filter((s) => money(s.amount).gt(0)).map((s) => (
                 <div key={s.currency} className="flex min-w-0 flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-between">
-                  <span>{formatCurrency(s.amount, s.currency)} sin convertir</span>
+                  <span className="text-muted-foreground">Reserva en {s.currency}</span>
                   <div className="grid grid-cols-2 gap-2 sm:flex">
                     <Button className="min-h-11 w-full sm:w-auto" size="sm" variant="outline" onClick={() => openConvertSlice(s.currency, s.amount)}>
-                      Convertir
+                      Registrar cambio
                     </Button>
-                    {money(d.firm).gte(money(d.debt ?? "0")) && (
-                      <Button className="min-h-11 w-full sm:w-auto" size="sm" variant="outline" onClick={() => openReleaseSlice(s.currency, s.amount)}>
-                        Liberar
+                    {money(s.amount).gt(0) && (
+                      <Button className="min-h-11 w-full sm:w-auto" size="sm" variant="outline" onClick={() => openReleaseSlice(s.currency)}>
+                        Ajustar reserva
                       </Button>
                     )}
                   </div>
                 </div>
               ))}
+              {hasPendingRelease && !d.slices.some(s => s.currency === pendingCurrency && money(s.amount).gt(0)) && <Button variant="outline" onClick={() => openReleaseSlice(pendingCurrency)}>Revisar ajuste pendiente</Button>}
               {money(d.firm).gt(money(d.debt ?? "0")) && (
                 <Button className="min-h-11 w-full" size="sm" variant="outline" onClick={openWithdrawExcess}>
                   Sacar excedente ({formatCurrency(money(d.firm).minus(money(d.debt ?? "0")).toString(), d.currency)})
@@ -321,7 +303,7 @@ export function BucketDetail({ id }: { id: string }) {
               )}
               {money(d.firm).lt(money(d.debt ?? "0")) && (
                 <Button className="min-h-11 w-full" size="sm" variant="outline" onClick={openCover}>
-                  Cubrir faltante ({formatCurrency(money(d.debt ?? "0").minus(money(d.firm)).toString(), d.currency)})
+                  Reservar {d.currency} para pagar ({formatCurrency(money(d.debt ?? "0").minus(money(d.firm)).toString(), d.currency)})
                 </Button>
               )}
             </CardContent>
@@ -345,9 +327,9 @@ export function BucketDetail({ id }: { id: string }) {
                 className="flex flex-col gap-4"
               >
                 <DialogHeader>
-                  <DialogTitle>Convertir slice {convertSliceCurrency}</DialogTitle>
+                  <DialogTitle>Registrar cambio de {convertSliceCurrency} a {d.currency}</DialogTitle>
                   <DialogDescription>
-                    Registrá el cambio real y convertí {convertSliceCurrency} pendiente a {d.currency} firme.
+                    Registrá una conversión que hiciste entre tus cuentas y actualizá la reserva. Esta acción no paga la tarjeta.
                   </DialogDescription>
                 </DialogHeader>
                 <div className="flex flex-col gap-2">
@@ -411,44 +393,8 @@ export function BucketDetail({ id }: { id: string }) {
             </DialogContent>
           </Dialog>
 
-          <Dialog open={releaseSliceOpen} onOpenChange={setReleaseSliceOpen}>
-            <DialogContent>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!releaseSliceAmount.trim()) return;
-                  paymentReleaseForeignSliceMut.mutate({
-                    bucketId: id,
-                    sourceCurrency: releaseSliceCurrency as "ARS" | "USD",
-                    amount: releaseSliceAmount.trim(),
-                  });
-                }}
-                className="flex flex-col gap-4"
-              >
-                <DialogHeader>
-                  <DialogTitle>Liberar reserva {releaseSliceCurrency}</DialogTitle>
-                  <DialogDescription>
-                    Devolvé esta reserva extranjera a Para asignar sin convertirla ni modificar la deuda de la tarjeta.
-                  </DialogDescription>
-                </DialogHeader>
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="rps-amount">Monto ({releaseSliceCurrency})</Label>
-                  <Input
-                    id="rps-amount"
-                    inputMode="decimal"
-                    value={releaseSliceAmount}
-                    onChange={(e) => setReleaseSliceAmount(e.target.value)}
-                    placeholder="0"
-                  />
-                </div>
-                <DialogFooter>
-                  <Button type="submit" disabled={paymentReleaseForeignSliceMut.isPending}>
-                    {paymentReleaseForeignSliceMut.isPending ? "Liberando..." : "Devolver a Para asignar"}
-                  </Button>
-                </DialogFooter>
-              </form>
-            </DialogContent>
-          </Dialog>
+          {releaseSliceOpen && <PaymentReserveDialog key={`${id}:${releaseSliceCurrency}`} bucketId={id} sourceCurrency={releaseSliceCurrency as "ARS" | "USD"} client={webFeatures}
+            onClose={() => setReleaseSliceOpen(false)} onSaved={() => { void Promise.all([utils.bucket.detail.invalidate({ id }), utils.overview.get.invalidate(), utils.movement.list.invalidate()]); }} />}
 
           <Dialog open={withdrawExcessOpen} onOpenChange={setWithdrawExcessOpen}>
             <DialogContent>
@@ -503,9 +449,9 @@ export function BucketDetail({ id }: { id: string }) {
                 className="flex flex-col gap-4"
               >
                 <DialogHeader>
-                  <DialogTitle>Cubrir faltante</DialogTitle>
+                  <DialogTitle>Reservar {d.currency} para pagar</DialogTitle>
                   <DialogDescription>
-                    Cubrí el faltante del bucket de pago desde otro sobre o desde Para asignar.
+                    Asigná fondos en la moneda de la tarjeta desde Para asignar u otro sobre. No convierte reservas ni registra un pago.
                   </DialogDescription>
                 </DialogHeader>
                 <div className="flex flex-col gap-2">

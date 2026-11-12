@@ -676,7 +676,7 @@ async function createMovementCore(
       }
       const { firm } = await bucketSlicesFor(db, card.paymentBucketId);
       if (money(input.amount).gt(firm)) {
-        badRequest("No podés pagar más que el firme del bucket de pago. Convertí los slices pendientes primero.");
+        badRequest(`El pago supera los fondos reservados en ${card.currency}. Reservá fondos desde Para asignar u otro sobre, o registrá un cambio de moneda que ya hayas hecho. Reservar no convierte dinero ni paga la tarjeta.`);
       }
       return db.movement.create({
         data: {

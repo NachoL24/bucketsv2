@@ -1,4 +1,13 @@
 import type { FeatureHandlers } from "@/server/features/registry";
+
+/** Preserve a definite server rejection separately from an uncertain transport failure. */
+export class FeatureRequestError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "FeatureRequestError";
+  }
+}
+
 export type FeatureClient = {
   [K in keyof FeatureHandlers]: (
     input: unknown,
@@ -33,7 +42,7 @@ export function createFeatureClient(
         if (response.status === 401 && connection) response = await send(true);
         const result = await response.json();
         if (!response.ok || result.error)
-          throw new Error(result.error ?? "No se pudo completar la solicitud.");
+          throw new FeatureRequestError(result.error ?? "No se pudo completar la solicitud.", response.status);
         return result.data;
       },
   });

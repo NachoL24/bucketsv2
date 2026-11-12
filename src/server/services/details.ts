@@ -268,7 +268,7 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
         reserveCurrency = (reserve?.[0] as Currency | undefined) ?? null;
       } else if (movement.bucketDelta !== null) {
         const raw = money(movement.bucketDelta.toString());
-        firmDelta = movement.type === "bucket_transfer"
+        firmDelta = raw.isZero() && reserveDelta !== null ? null : movement.type === "bucket_transfer"
           ? (movement.bucketToId === bucket.id ? raw : raw.neg()).toString()
           : raw.toString();
       }
