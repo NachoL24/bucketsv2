@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createFeatureClient } from "./client";
+import { createFeatureClient, FeatureRequestError } from "./client";
 afterEach(() => vi.restoreAllMocks());
 it("rotates a native token once after 401 without changing the command or retrying domain errors", async () => {
   const fetch = vi
@@ -28,4 +28,20 @@ it("rotates a native token once after 401 without changing the command or retryi
     "Regla pendiente de revisión",
   );
   expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("preserves a definite conflict without retrying the command", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response('{"error":"La reserva cambió. Revisá nuevamente."}', { status: 409 }),
+  );
+  const request = createFeatureClient().notificationConfirm({ clientMutationId: "same-request" });
+  await expect(request).rejects.toBeInstanceOf(FeatureRequestError);
+  await expect(request).rejects.toMatchObject({ status: 409, message: "La reserva cambió. Revisá nuevamente." });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("does not label a lost response as a definite domain rejection", async () => {
+  const failure = new TypeError("Network response lost");
+  vi.spyOn(globalThis, "fetch").mockRejectedValue(failure);
+  await expect(createFeatureClient().notificationConfirm({})).rejects.toBe(failure);
 });

@@ -55,6 +55,15 @@ export const bucketPaymentReleaseForeignSliceInput = z.object({
   sourceCurrency: bucketCurrency,
   amount: positiveMoneyString,
 });
+export const bucketPaymentReleasePreviewInput = z.object({
+  bucketId: z.string().uuid(),
+  sourceCurrency: bucketCurrency,
+}).strict();
+export const bucketPaymentReleaseInput = bucketPaymentReleasePreviewInput.extend({
+  amount: z.string().regex(/^\d{1,14}(?:\.\d{1,4})?$/, "Usá un importe positivo con hasta 4 decimales.").pipe(positiveMoneyString),
+  previewToken: z.string().regex(/^[a-f0-9]{64}$/),
+  clientMutationId: z.string().uuid(),
+}).strict();
 export const bucketPaymentWithdrawExcessInput = z.object({
   bucketId: z.string().uuid(),
   amount: positiveMoneyString,

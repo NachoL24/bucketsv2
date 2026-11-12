@@ -1,5 +1,6 @@
 import { fundBucket, reassignBucket, withdrawBucket } from "@/server/services/bucket-funding";
 import type { PrismaClient } from "@prisma/client";
+import { previewPaymentRelease, releasePaymentReserve } from "@/server/services/payment-reserve-release";
 import { TRPCError } from "@trpc/server";
 import { convertReservation } from "@/server/services/reservations";
 import {
@@ -25,6 +26,8 @@ function badRequest(message: string): never {
 
 export function bucketHandlers(db: PrismaClient, userId: string) {
   return {
+    bucketPreviewPaymentRelease: (input: unknown) => previewPaymentRelease(db, userId, input),
+    bucketReleasePaymentReserve: (input: unknown) => releasePaymentReserve(db, userId, input),
     bucketCreate: async (input: unknown) => {
       const parsed = bucketCreateInput.parse(input);
       return db.bucket.create({

@@ -11,6 +11,7 @@ import { MovimientosPage } from "@/components/movimientos-page";
 const mutateAsyncMock = vi.fn();
 const recoveryMutateMock = vi.fn();
 let pendingRecoveries: Array<{ id: string; amount: string; currency: string; movement: { sharedWith: string; description: string } }> = [];
+let recentMovements: Array<{ id: string; type: string; source: string; description: string; occurredAt: string }> = [];
 
 function reviewAndConfirm() {
   fireEvent.click(screen.getByRole("button", { name: /revisar movimiento/i }));
@@ -45,7 +46,7 @@ vi.mock("@/trpc/react", () => ({
     },
     movement: {
       list: {
-        useQuery: () => ({ data: [] }),
+        useQuery: () => ({ data: recentMovements }),
       },
       create: {
         useMutation: () => ({
@@ -98,8 +99,16 @@ describe("MovimientosPage form submission (Issue #98)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     pendingRecoveries = [];
+    recentMovements = [];
     sessionStorage.clear();
     mutateAsyncMock.mockResolvedValue({});
+  });
+
+  it("keeps the audited reserve release visible without offering deletion", () => {
+    recentMovements = [{ id: "synthetic-release", type: "bucket_transfer", source: "payment_reserve_release", description: "Liberación de reserva de pago", occurredAt: "2026-10-19T12:00:00.000Z" }];
+    render(<MovimientosPage />);
+    expect(screen.getByText("Ajuste de reserva auditado · sin deshacer")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Borrar" })).not.toBeInTheDocument();
   });
 
   it("retains the receipt key across retries and a remount", () => {

@@ -5,6 +5,7 @@ import { createInput } from "@/server/trpc/routers/movement";
 import Decimal from "decimal.js";
 import type { PrismaClient, Currency } from "@prisma/client";
 import { assertToolScope } from "./scopes";
+import { previewPaymentRelease, releasePaymentReserve } from "../services/payment-reserve-release";
 import { handleInstallmentToolCall, installmentToolDefinitions } from "./installments";
 
 import { formatMoney, money } from "../../lib/money";
@@ -27,6 +28,25 @@ import { correctPaymentMethod, paymentCorrectionOptions, previewPaymentCorrectio
 
 export const toolDefinitions = [
   ...installmentToolDefinitions,
+  {
+    name: "preview_payment_reserve_release",
+    description: "Preview the maximum foreign-currency card reserve that can be released to unallocated funds while retaining coverage at the user's explicit reference rate. Returns nominal debt/reserves, estimated coverage, maxRelease and previewToken. Read only; not an exchange or card payment. Missing FX prevents estimated release but not release when same-currency funds already cover debt.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {
+      bucketId: { type: "string", format: "uuid" },
+      sourceCurrency: { type: "string", enum: ["ARS", "USD"] },
+    }, required: ["bucketId", "sourceCurrency"] },
+  },
+  {
+    name: "release_payment_reserve",
+    description: "Apply a reviewed foreign reserve release, up to the current preview maxRelease, in source-currency units. Requires previewToken and stable clientMutationId; retry the identical payload/key if the response was lost. A stale preview must be reviewed again. Reference FX coverage is estimated, not guaranteed at conversion. Changes only budget allocation: no accounts, debt, exchange or payment. Immutable audit receipt; no automatic undo.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {
+      bucketId: { type: "string", format: "uuid" },
+      sourceCurrency: { type: "string", enum: ["ARS", "USD"] },
+      amount: { type: "string", pattern: "^\\d{1,14}(?:\\.\\d{1,4})?$", description: "Positive amount in source currency, at most 4 decimals and no greater than preview maxRelease" },
+      previewToken: { type: "string", pattern: "^[a-f0-9]{64}$" },
+      clientMutationId: { type: "string", format: "uuid" },
+    }, required: ["bucketId", "sourceCurrency", "amount", "previewToken", "clientMutationId"] },
+  },
   {
     name: "refund_purchase",
     description: "Record an actually credited merchant refund linked to an expense or credit_expense. Reduces original card debt (can leave credit) or credits original cash/bank account. Explicit contactAmount adjusts shared recoveries, preserves past receipts, and records money owed back to the contact if necessary. Does not create income, collect from a contact, automatically fund categories or release card reserves. Amounts use the original account currency. Required stable clientMutationId makes identical retries safe; list_purchase_refunds before retrying with another key. Immutable: cannot delete or edit this refund or its original purchase.",
@@ -877,7 +897,7 @@ export async function handleToolCall(
           let firmDelta: string | null = null;
           if (m.bucketDelta !== null) {
             const raw = money(m.bucketDelta.toString());
-            firmDelta = (m.type === "bucket_transfer" ? (m.bucketToId === bucket.id ? raw : raw.neg()) : raw).toString();
+            firmDelta = raw.isZero() && m.reserveDelta !== null ? null : (m.type === "bucket_transfer" ? (m.bucketToId === bucket.id ? raw : raw.neg()) : raw).toString();
           }
           return {
             id: m.id,
@@ -1032,6 +1052,12 @@ export async function handleToolCall(
       });
     }
 
+    case "preview_payment_reserve_release": {
+      return previewPaymentRelease(db, userId, args);
+    }
+    case "release_payment_reserve": {
+      return releasePaymentReserve(db, userId, args);
+    }
     case "release_payment_foreign_slice": {
       return paymentReleaseForeignSlice(db, userId, {
         bucketId: args.bucketId,
