@@ -544,13 +544,24 @@ export function MobileShell({
               </p>
             ))}
             <SharedMovementForm
+              paymentClient={featureClient}
+              onPaymentSaved={() => {
+                setOverviewRefreshVersion(value => value + 1);
+                // Refresh in the background so loading options doesn't unmount
+                // the confirmed receipt or its reversal controls.
+                const generation = authGeneration.current;
+                void movementClient.options().then(options => {
+                  if (authGeneration.current === generation) setMovementOptions(options);
+                }).catch(() => {});
+              }}
+              ownerId={ownerUserId ?? undefined}
               options={movementOptions}
               optionsStatus={optionsStatus}
               onRefresh={() => setOptionsAttempt((attempt) => attempt + 1)}
               transport={movementTransport}
               origin="mobile"
             />
-            <NativeRecentMovements client={featureClient} />
+            <NativeRecentMovements key={overviewRefreshVersion} client={featureClient} />
           </section>
         )}
         {currentRoute === "notifications" && (

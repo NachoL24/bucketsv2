@@ -406,8 +406,8 @@ describe("createMovement: credit_expense (cross-moneda + split)", () => {
   });
 });
 
-describe("createMovement: credit_payment (tope con firme)", () => {
-  it("credit_payment: no se puede pagar más que el FIRME de la reserva (los slices no cuentan)", async () => {
+describe("createMovement: credit_payment (déficit explícito)", () => {
+  it("credit_payment: registra el pago real sin convertir reservas extranjeras", async () => {
     // Setup: tarjeta ARS, banco ARS, sobre ARS con reserva USD.
     const bancoArs = await db.account.create({
       data: { userId, name: "Banco ARS", type: "bank", currency: "ARS" },
@@ -448,14 +448,14 @@ describe("createMovement: credit_payment (tope con firme)", () => {
     expect(pago.firm.toString()).toBe("0");
     expect((pago.reserves["USD"] ?? new Decimal(0)).gt(0)).toBe(true);
 
-    // Intentar pagar $200.000 → rechaza porque el firme es 0.
-    await expect(
-      createMovement(db, userId, {
+    await createMovement(db, userId, {
         type: "credit_payment",
         accountFromId: bancoArs.id,
         accountToId: visaArs.id,
         amount: "200000",
-      }),
-    ).rejects.toThrow(/Reservá fondos desde Para asignar.*Reservar no convierte dinero ni paga la tarjeta/);
+      });
+    const after = await bucketSlicesFor(db, visaArs.paymentBucketId!);
+    expect(after.firm.toString()).toBe("-200000");
+    expect(after.reserves.USD.toString()).toBe(pago.reserves.USD.toString());
   });
 });

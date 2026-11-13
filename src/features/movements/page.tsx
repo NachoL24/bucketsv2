@@ -24,6 +24,7 @@ import {
 } from "./shared-form";
 import type { MovementCreateCommand, MovementOptions } from "./command";
 import { createMovementFeatureClient, movementOptionsSchema } from "./transport";
+import { ReverseCardPayment } from "./card-payment";
 import { FxRepairDialog } from "./fx-repair";
 
 type MovementType =
@@ -214,9 +215,11 @@ export function MovimientosPage({ dedicated = false, userId }: { dedicated?: boo
 
       {createMode && <SharedMovementForm
         key={initialType}
+        paymentClient={webFeatures}
+        ownerId={userId}
         options={movementOptions}
         optionsStatus={optionsStatus}
-        onRefresh={() => { void overview.refetch(); void contacts.refetch(); }}
+        onRefresh={() => { void overview.refetch(); void contacts.refetch(); void recent.refetch(); }}
         transport={transport}
         initialType={initialType}
         onTypeChange={setDisplayType}
@@ -260,7 +263,7 @@ export function MovimientosPage({ dedicated = false, userId }: { dedicated?: boo
             <div className="min-w-0"><p className="break-words text-sm font-medium">{MOVEMENT_LABELS[movement.type] ?? movement.type}{movement.description ? ` · ${movement.description}` : ""}</p><p className="text-xs text-muted-foreground">{new Date(movement.occurredAt).toLocaleDateString("es-AR")}</p></div>
             <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
               {amount && currency && <div className="text-right"><p className="text-sm tabular-nums">{formatCurrency(amount, currency)}</p>{movement.aRecuperar && <p className="text-xs text-primary">Parte original a cargo del contacto: {formatCurrency(movement.aRecuperar, currency)}</p>}</div>}
-              {movement.source === "payment_reserve_release" ? <span className="text-xs text-muted-foreground">Ajuste de reserva auditado · sin deshacer</span> : movement.source === "recovery_cancellation" ? <span className="text-xs text-muted-foreground">Cancelación auditada · sin deshacer</span> : <Button variant="ghost" size="sm" disabled={del.isPending} onClick={() => del.mutate({ id: movement.id })}>Borrar</Button>}
+              {movement.source === "card_payment" && movement.type === "credit_payment" ? <ReverseCardPayment movementId={movement.id} client={webFeatures} onSaved={() => { void overview.refetch(); void recent.refetch(); }} /> : movement.source.startsWith("card_payment") ? <span className="text-xs text-muted-foreground">Ajuste auditado del pago</span> : movement.source === "payment_reserve_release" ? <span className="text-xs text-muted-foreground">Ajuste de reserva auditado · sin deshacer</span> : movement.source === "recovery_cancellation" ? <span className="text-xs text-muted-foreground">Cancelación auditada · sin deshacer</span> : <Button variant="ghost" size="sm" disabled={del.isPending} onClick={() => del.mutate({ id: movement.id })}>Borrar</Button>}
               {movement.type === "exchange" && <Button variant="outline" size="sm" onClick={() => setRepairId(movement.id)}>Convertir asignaciones</Button>}
             </div>
           </CardContent></Card>;

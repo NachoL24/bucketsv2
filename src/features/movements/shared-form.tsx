@@ -1,5 +1,6 @@
 "use client";
 
+import { CardPaymentForm, type CardPaymentClient } from "./card-payment";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { FxSelectionEditor } from "./fx-selection";
 import type { FxSelection } from "@/lib/fx-allocation";
@@ -64,6 +65,9 @@ function formatExactAmount(value: string, currency: string): string {
 
 export function SharedMovementForm({
   options,
+  paymentClient,
+  onPaymentSaved,
+  ownerId,
   optionsStatus,
   onRefresh,
   transport,
@@ -74,6 +78,9 @@ export function SharedMovementForm({
   createClientMutationId = () => crypto.randomUUID(),
 }: {
   options: MovementOptions | null;
+  paymentClient?: CardPaymentClient;
+  onPaymentSaved?: () => void;
+  ownerId?: string;
   optionsStatus: OptionsStatus;
   onRefresh: () => void;
   transport: MovementCommandTransport;
@@ -299,6 +306,8 @@ export function SharedMovementForm({
   );
   if (options.accounts.length === 0) return <p className="text-sm text-muted-foreground">Creá al menos una cuenta antes de cargar movimientos.</p>;
 
+  if (type === "credit_payment" && paymentClient) return <CardPaymentForm key={ownerId} ownerId={ownerId} options={options} client={paymentClient} onSaved={onPaymentSaved ?? onRefresh} onBack={() => { changeType("expense"); onBack?.(); }} />;
+
   const accountChoices = type === "income" ? realAccounts : type === "credit_payment" ? realAccounts : type === "transfer" ? realAccounts : options.accounts;
   const accountSelect = (label: string, value: string, onChange: (id: string) => void, choices: MovementOptions["accounts"]) => (
     <div className="flex flex-col gap-2">
@@ -466,7 +475,7 @@ export function SharedMovementForm({
         <h2 className="font-medium">Efecto estimado</h2>
         {type === "contact_expense" ? <p className="mt-2 text-muted-foreground">No modifica tus cuentas reales; registra tu consumo y la deuda pendiente con el contacto.</p>
           : type === "expense" && sharedExpense ? <p className="mt-2 text-muted-foreground">Registra el gasto y el importe pendiente de recuperar.</p>
-          : type === "credit_payment" ? <p className="mt-2 text-muted-foreground">Registra el pago desde la cuenta elegida. El servidor valida el saldo firme del sobre de pago.</p>
+          : type === "credit_payment" ? <p className="mt-2 text-muted-foreground">Registra el pago desde la cuenta elegida. Si falta reserva, queda un déficit presupuestario visible.</p>
             : isCrossCurrencyTransfer ? <>
               <p className="mt-2 text-muted-foreground">Cambio {from.currency} → {to.currency}. Esta vista previa usa la cotización que se enviará para registrar el cambio.</p>
               {fxPreview && <div role="status" aria-label="Vista previa del cambio" className="mt-3 space-y-1 rounded-lg border border-input p-3 tabular-nums">

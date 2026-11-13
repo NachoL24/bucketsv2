@@ -1,6 +1,7 @@
+import { archiveAccount } from "@/server/services/account-archive";
 import { TRPCError } from "@trpc/server";
 
-import { formatMoney, money } from "@/lib/money";
+import { money } from "@/lib/money";
 import { accountBalanceFor } from "@/server/services/bucket-queries";
 import { createCreditCard } from "@/server/services/credit-cards";
 import { adjustmentMovementData, createMovement } from "@/server/services/movements";
@@ -71,47 +72,8 @@ export const accountRouter = router({
       return ctx.db.account.findUniqueOrThrow({ where: { id: input.id } });
     }),
 
-  archive: protectedProcedure
-    .input(accountArchiveInput)
-    .mutation(async ({ ctx, input }) => {
-      const acc = await ctx.db.account.findFirst({
-        where: { id: input.id, userId: ctx.session.user.id, archivedAt: null },
-      });
-      if (!acc) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Cuenta no encontrada." });
-      }
-
-      // R6-B: no se archiva una tarjeta con deuda pendiente; quedaría plata
-      // congelada en el bucket reserve. Se archiva la tarjeta + su bucket juntos.
-      if (acc.type === "credit_card") {
-        const debt = await accountBalanceFor(ctx.db, acc.id, ctx.session.user.id);
-        if (!debt.isZero()) {
-          throw new TRPCError({
-            code: "BAD_REQUEST",
-            message: `Primero pagá el saldo pendiente (${formatMoney(debt)}) antes de archivar la tarjeta.`,
-          });
-        }
-        const now = new Date();
-        await ctx.db.$transaction([
-          ctx.db.account.update({ where: { id: acc.id }, data: { archivedAt: now } }),
-          ...(acc.paymentBucketId
-            ? [
-                ctx.db.bucket.update({
-                  where: { id: acc.paymentBucketId },
-                  data: { archivedAt: now },
-                }),
-              ]
-            : []),
-        ]);
-        return { id: input.id };
-      }
-
-      await ctx.db.account.update({
-        where: { id: acc.id },
-        data: { archivedAt: new Date() },
-      });
-      return { id: input.id };
-    }),
+  archive: protectedProcedure.input(accountArchiveInput)
+    .mutation(({ ctx, input }) => archiveAccount(ctx.db, ctx.session.user.id, input)),
 
   // Puesta a punto: el usuario ingresa el saldo REAL absoluto; la app calcula el
   // delta contra el saldo derivado y lo registra como un adjustment. Solo cuentas

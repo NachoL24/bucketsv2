@@ -1,3 +1,4 @@
+import { previewCardPayment, applyCardPayment, reverseCardPayment, cardPaymentExchanges } from "@/server/services/card-payment";
 import { createInput } from "@/server/trpc/routers/movement";
 import { createMovement } from "@/server/services/movements";
 import { deleteMovement } from "@/server/services/movement-delete";
@@ -11,6 +12,10 @@ const movementDeleteInput = z.object({ id: z.string().uuid() });
 
 export function movementHandlers(db: PrismaClient, userId: string) {
   return {
+    cardPaymentPreview: (input: unknown) => previewCardPayment(db, userId, input),
+    cardPaymentApply: (input: unknown) => applyCardPayment(db, userId, input),
+    cardPaymentReverse: (input: unknown) => reverseCardPayment(db, userId, input),
+    cardPaymentExchanges: (input: unknown) => cardPaymentExchanges(db, userId, input),
     paymentCorrectionOptions: (input: unknown) => paymentCorrectionOptions(db, userId, input),
     paymentCorrectionPreview: (input: unknown) => previewPaymentCorrection(db, userId, input),
     paymentCorrectionApply: (input: unknown) => correctPaymentMethod(db, userId, input),

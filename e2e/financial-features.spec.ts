@@ -19,13 +19,14 @@ test("authenticated financial features: projections, rules, contacts, reports, C
     await page.getByPlaceholder("Password", { exact: true }).fill("synthetic-password-123");
     await page.getByRole("button", { name: "Entrar", exact: true }).click();
     await page.waitForURL("**/");
-    await page.getByText("Personalizar resumen", { exact: true }).click();
+    await page.getByRole("button", { name: "Personalizar", exact: true }).click();
     await page.getByRole("button", { name: "Preset patrimonio" }).click();
     await page.getByRole("button", { name: "Guardar resumen" }).click();
     await expect(page.getByText(/Preferencias guardadas para todos/)).toBeVisible();
     await page.reload();
     await expect(page.locator("[data-dashboard-module]").first()).toHaveAttribute("data-dashboard-module", "worth");
     await page.goto("/cuotas");
+    await page.locator("summary").filter({ hasText: "Nueva compra en cuotas" }).click();
     await page.getByRole("combobox", { name: "Tarjeta", exact: true }).selectOption(card.id);
     await page.getByRole("combobox", { name: "Categoría", exact: true }).selectOption(bucket.id);
     await page.getByLabel("Compra", { exact: true }).fill("Synthetic laptop");
@@ -34,11 +35,13 @@ test("authenticated financial features: projections, rules, contacts, reports, C
     await page.getByRole("button", { name: "Crear proyección" }).click();
     await expect(page.getByRole("heading", { name: "Synthetic laptop" })).toBeVisible();
     expect(await db.movement.count({ where: { userId: user.id } })).toBe(0);
+    await page.locator("summary").filter({ hasText: "Registrar cargo de esta cuota" }).first().click();
     await page.getByRole("button", { name: "Confirmar cargo de esta cuota" }).first().click();
     await expect(page.getByText(/Registrada/).first()).toBeVisible();
     expect(await db.movement.count({ where: { userId: user.id, type: "credit_expense" } })).toBe(1);
 
     await page.goto("/reglas");
+    await page.locator("summary").filter({ hasText: "Nueva regla" }).click();
     const ruleForm = page.locator("form").first();
     await ruleForm.getByLabel("Nombre", { exact: true }).fill("Synthetic supermarket");
     await ruleForm.getByLabel("Comercio contiene").fill("super");
@@ -50,15 +53,17 @@ test("authenticated financial features: projections, rules, contacts, reports, C
     await preview.getByLabel("Comercio", { exact: true }).fill("SUPER E2E");
     await preview.getByLabel("Importe", { exact: true }).fill("15");
     await preview.getByRole("button", { name: "Previsualizar", exact: true }).click();
-    await expect(page.getByRole("status")).toContainText("Synthetic supermarket");
+    await expect(page.getByRole("status").filter({ hasText: "Synthetic supermarket" })).toBeVisible();
     expect(await db.movement.count({ where: { userId: user.id } })).toBe(1);
 
     await page.goto("/movimientos/nuevo");
     await page.getByRole("combobox", { name: "Cuenta", exact: true }).selectOption(cash.id);
+    await page.locator("summary").filter({ hasText: "Más detalles" }).click();
     await page.getByLabel("Fecha", { exact: true }).fill("2026-01-20");
     await page.getByLabel("Monto", { exact: true }).fill("15");
     await page.getByLabel("Descripción (opcional)").fill("SUPER E2E");
-    await page.getByRole("button", { name: "Cargar movimiento", exact: true }).click();
+    await page.getByRole("button", { name: "Revisar movimiento", exact: true }).click();
+    await page.getByRole("button", { name: "Confirmar y registrar", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Revisar regla" })).toBeVisible();
     expect(await db.movement.count({ where: { userId: user.id } })).toBe(1);
     await page.getByRole("button", { name: "Registrar aplicando propuesta" }).click();
@@ -70,7 +75,7 @@ test("authenticated financial features: projections, rules, contacts, reports, C
     await page.getByRole("button", { name: "Crear contacto" }).click();
     await page.getByRole("combobox", { name: "Elegí contacto", exact: true }).selectOption({ label: "Synthetic friend" });
     await page.getByText("Saldo inicial manual", { exact: true }).click();
-    const opening = page.locator("details form").first();
+    const opening = page.locator("details").filter({ has: page.locator("summary").filter({ hasText: "Saldo inicial manual" }) }).locator("form");
     await opening.getByLabel("Importe", { exact: true }).fill("25");
     await opening.getByLabel("Motivo", { exact: true }).fill("Synthetic opening balance");
     await opening.getByRole("button", { name: "Registrar saldo inicial" }).click();
