@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CardPaymentForm, CardPaymentImpact, type CardPaymentClient } from "./card-payment";
 import { SharedMovementForm } from "./shared-form";
 import { FeatureRequestError } from "@/features/shared/client";
@@ -41,7 +41,7 @@ describe("card payment UI", () => {
   });
   it("cancels without mutation and never selects a prior exchange automatically", async () => {
     const f = fixture(); await review();
-    expect(screen.getByRole("heading", { name: "Revisar pago" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Revisar pago" })).toHaveFocus());
     expect(f.client.cardPaymentPreview.mock.calls[0][0]).not.toHaveProperty("exchange");
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
     expect(f.onBack).toHaveBeenCalledOnce(); expect(f.client.cardPaymentApply).not.toHaveBeenCalled();

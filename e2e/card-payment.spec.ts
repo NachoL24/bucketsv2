@@ -56,6 +56,10 @@ for (const surface of ["web", "mobile"] as const) test(`${surface}: one reviewed
     await page.getByText("Vincular un cambio ya registrado (opcional)", { exact: true }).click();
     await expect(page.getByLabel("Cambio registrado", { exact: true })).toHaveValue("");
     await page.getByRole("button", { name: "Revisar pago", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Revisar pago", exact: true })).toBeFocused();
+    await page.getByRole("button", { name: "Volver a editar", exact: true }).click();
+    await expect(page.getByLabel("Tarjeta", { exact: true })).toBeFocused();
+    await page.getByRole("button", { name: "Revisar pago", exact: true }).click();
     const preview = page.getByRole("region", { name: "Vista previa del pago" });
     await expect(preview).toContainText("544.478,4140"); await expect(preview).toContainText("329,8638");
     await expect(preview).toContainText("Después: ARS 0,0000");
