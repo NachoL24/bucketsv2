@@ -656,7 +656,7 @@ async function createMovementCore(
 
     case "credit_payment": {
       // Pago del resumen: UN insert (real -, deuda -, reserve -). El reserve
-      // (bucketFromId) es el de la tarjeta. No se puede pagar más de lo reservado.
+      // (bucketFromId) es el de la tarjeta. Un pago real sin cobertura deja firme negativo.
       if (input.accountFromId === input.accountToId) {
         badRequest("Origen y destino no pueden ser la misma cuenta.");
       }
@@ -673,10 +673,6 @@ async function createMovementCore(
       }
       if (real.currency !== card.currency) {
         badRequest("Pago en otra moneda: se modela como exchange + pago, no como credit_payment directo.");
-      }
-      const { firm } = await bucketSlicesFor(db, card.paymentBucketId);
-      if (money(input.amount).gt(firm)) {
-        badRequest(`El pago supera los fondos reservados en ${card.currency}. Reservá fondos desde Para asignar u otro sobre, o registrá un cambio de moneda que ya hayas hecho. Reservar no convierte dinero ni paga la tarjeta.`);
       }
       return db.movement.create({
         data: {
@@ -717,6 +713,9 @@ export async function createMovement(db: DbClient, userId: string, input: Create
   if (input.clientMutationId) {
     const existing = await db.movement.findFirst({ where: { userId, clientMutationId: input.clientMutationId } });
     if (existing) {
+      if (input.type === "credit_payment" && (existing.source === "card_payment" || existing.type !== input.type || existing.accountFromId !== input.accountFromId || existing.accountToId !== input.accountToId || !money(existing.amountFrom?.toString() ?? "0").eq(input.amount) || (input.occurredAt && existing.occurredAt.toISOString() !== new Date(input.occurredAt).toISOString()) || (existing.description ?? undefined) !== input.description)) {
+        throw new TRPCError({ code: "CONFLICT", message: "La clave de reintento corresponde a otro pago." });
+      }
       if (input.type === "exchange" && input.allocationSelections) {
         const receipt = await db.fxAllocation.findUnique({ where: { userId_requestId: { userId, requestId: input.clientMutationId } } });
         const signature = JSON.stringify({ exchangeId: existing.id, selections: input.allocationSelections });

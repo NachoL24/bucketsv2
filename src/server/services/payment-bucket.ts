@@ -121,7 +121,7 @@ async function paymentReleaseForeignSliceCore(
   if (input.sourceCurrency === currency) {
     badRequest("Usá 'Sacar excedente' para liberar fondos en la moneda de la tarjeta.");
   }
-  if (firm.lt(debt)) {
+  if (firm.lt(Decimal.max(debt, 0))) {
     badRequest("Primero cubrí el faltante en la moneda de la tarjeta antes de liberar una reserva extranjera.");
   }
   const slices = await bucketSlicesFor(db, input.bucketId, userId);

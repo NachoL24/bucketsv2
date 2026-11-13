@@ -245,7 +245,7 @@ describe("credit_payment", () => {
     expect((await bucketSlicesFor(db, paymentBucket.id)).firm.toString()).toBe("3000");
   });
 
-  it("rechaza pagar más de lo reservado", async () => {
+  it("registra sobrepago real con déficit y saldo a favor", async () => {
     const api = await authedCaller(userId);
     const { account: card } = await api.account.createCreditCard({
       name: "Visa",
@@ -261,14 +261,9 @@ describe("credit_payment", () => {
       amountTo: "5000",
     });
 
-    await expect(
-      api.movement.create({
-        type: "credit_payment",
-        accountFromId: bank.id,
-        accountToId: card.id,
-        amount: "6000",
-      }),
-    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await api.movement.create({ type: "credit_payment", accountFromId: bank.id, accountToId: card.id, amount: "6000" });
+    expect((await accountBalanceFor(db, card.id)).toString()).toBe("-1000");
+    expect((await bucketSlicesFor(db, card.paymentBucketId!)).firm.toString()).toBe("-1000");
   });
 });
 

@@ -1,6 +1,7 @@
+import { archiveAccount } from "@/server/services/account-archive";
 import type { PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
-import { formatMoney, money } from "@/lib/money";
+import { money } from "@/lib/money";
 import { accountBalanceFor } from "@/server/services/bucket-queries";
 import { createCreditCard } from "@/server/services/credit-cards";
 import { adjustmentMovementData, createMovement } from "@/server/services/movements";
@@ -52,39 +53,7 @@ export function accountHandlers(db: PrismaClient, userId: string) {
       return db.account.findFirstOrThrow({ where: { id: parsed.id, userId } });
     },
 
-    accountArchive: async (input: unknown) => {
-      const { id } = accountArchiveInput.parse(input);
-      const account = await db.account.findFirst({
-        where: { id, userId, archivedAt: null },
-      });
-      if (!account) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Cuenta no encontrada." });
-      }
-      if (account.type === "credit_card") {
-        const debt = await accountBalanceFor(db, account.id, userId);
-        if (!debt.isZero()) {
-          throw new TRPCError({
-            code: "BAD_REQUEST",
-            message: `Primero pagá el saldo pendiente (${formatMoney(debt)}) antes de archivar la tarjeta.`,
-          });
-        }
-        const now = new Date();
-        await db.$transaction([
-          db.account.update({ where: { id: account.id }, data: { archivedAt: now } }),
-          ...(account.paymentBucketId
-            ? [
-                db.bucket.updateMany({
-                  where: { id: account.paymentBucketId, userId },
-                  data: { archivedAt: now },
-                }),
-              ]
-            : []),
-        ]);
-        return { id };
-      }
-      await db.account.update({ where: { id: account.id }, data: { archivedAt: new Date() } });
-      return { id };
-    },
+    accountArchive: (input: unknown) => archiveAccount(db, userId, input),
 
     accountSetBalance: async (input: unknown) => {
       const parsed = accountSetBalanceInput.parse(input);

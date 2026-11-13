@@ -1,4 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { archiveAccount } from "../services/account-archive";
+import { cardPaymentToolDefinitions, handleCardPaymentToolCall } from "./card-payment";
 import { createPurchaseRefund, listPurchaseRefunds, purchaseRefundInput, purchaseRefundListInput } from "../services/purchase-refunds";
 import { previewRules } from "@/server/features/rules";
 import { createInput } from "@/server/trpc/routers/movement";
@@ -8,7 +10,7 @@ import { assertToolScope } from "./scopes";
 import { previewPaymentRelease, releasePaymentReserve } from "../services/payment-reserve-release";
 import { handleInstallmentToolCall, installmentToolDefinitions } from "./installments";
 
-import { formatMoney, money } from "../../lib/money";
+import { money } from "../../lib/money";
 import { computeNextRun } from "../../lib/dates";
 import { getOverview } from "../services/overview";
 import { createCreditCard } from "../services/credit-cards";
@@ -28,6 +30,7 @@ import { correctPaymentMethod, paymentCorrectionOptions, previewPaymentCorrectio
 
 export const toolDefinitions = [
   ...installmentToolDefinitions,
+  ...cardPaymentToolDefinitions,
   {
     name: "preview_payment_reserve_release",
     description: "Preview the maximum foreign-currency card reserve that can be released to unallocated funds while retaining coverage at the user's explicit reference rate. Returns nominal debt/reserves, estimated coverage, maxRelease and previewToken. Read only; not an exchange or card payment. Missing FX prevents estimated release but not release when same-currency funds already cover debt.",
@@ -640,38 +643,7 @@ export async function handleToolCall(
       return db.account.findUniqueOrThrow({ where: { id: args.id } });
     }
 
-    case "archive_account": {
-      const acc = await db.account.findFirst({
-        where: { id: args.id, userId, archivedAt: null },
-      });
-      if (!acc) throw new Error("Cuenta no encontrada.");
-
-      if (acc.type === "credit_card") {
-        const debt = await accountBalanceFor(db, acc.id);
-        if (!debt.isZero()) {
-          throw new Error(`Primero pagá el saldo pendiente (${formatMoney(debt)}) antes de archivar la tarjeta.`);
-        }
-        const now = new Date();
-        await db.$transaction([
-          db.account.update({ where: { id: acc.id }, data: { archivedAt: now } }),
-          ...(acc.paymentBucketId
-            ? [
-                db.bucket.update({
-                  where: { id: acc.paymentBucketId },
-                  data: { archivedAt: now },
-                }),
-              ]
-            : []),
-        ]);
-        return { success: true, id: args.id };
-      }
-
-      await db.account.update({
-        where: { id: acc.id },
-        data: { archivedAt: new Date() },
-      });
-      return { success: true, id: args.id };
-    }
+    case "archive_account": return { success: true, ...await archiveAccount(db, userId, args) };
 
     case "set_account_balance": {
       const acc = await db.account.findFirst({
@@ -1051,6 +1023,11 @@ export async function handleToolCall(
         toAccountId: args.toAccountId,
       });
     }
+
+    case "preview_card_payment":
+    case "register_card_payment":
+    case "list_card_payment_exchanges":
+    case "reverse_card_payment": return handleCardPaymentToolCall(db, userId, toolName, args);
 
     case "preview_payment_reserve_release": {
       return previewPaymentRelease(db, userId, args);

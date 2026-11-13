@@ -1,3 +1,4 @@
+import { CARD_PAYMENT_FX_LINK } from "@/lib/card-payment";
 import { TRPCError } from "@trpc/server";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { money } from "@/lib/money";
@@ -7,6 +8,23 @@ import { getOverview } from "./overview";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 const fail = (message: string): never => { throw new TRPCError({ code: "BAD_REQUEST", message }); };
+
+/** Shared cap calculation for previews and the explicit exchange picker. */
+export function exchangeAllocationUsage(
+  exchange: { amountFrom: { toString(): string } | null; amountTo: { toString(): string } | null; bucketDelta: unknown; reserveDelta: unknown },
+  receipts: Array<{ reversedAt: Date | null; movementIds: string[]; reversalIds: string[] }>,
+  children: Array<{ id: string; amountFrom: { toString(): string } | null; amountTo: { toString(): string } | null }>,
+) {
+  const reversed = new Set(receipts.filter(r => r.reversedAt).flatMap(r => [...r.movementIds, ...r.reversalIds]));
+  const active = children.filter(c => !reversed.has(c.id));
+  let usedFrom = active.reduce((s, c) => s.plus(c.amountFrom?.toString() ?? "0"), money(0));
+  let usedTo = active.reduce((s, c) => s.plus(c.amountTo?.toString() ?? "0"), money(0));
+  // Older marked exchanges already converted their complete account legs.
+  if (exchange.bucketDelta != null || exchange.reserveDelta != null) {
+    usedFrom = money(exchange.amountFrom!.toString()); usedTo = money(exchange.amountTo!.toString());
+  }
+  return { usedFrom, usedTo };
+}
 
 async function context(db: Db, userId: string, exchangeId: string) {
   const exchange = await db.movement.findFirst({ where: { id: exchangeId, userId, type: "exchange" } });
@@ -18,14 +36,7 @@ async function context(db: Db, userId: string, exchangeId: string) {
     db.movement.findMany({ where: { userId, parentMovementId: exchangeId, type: "bucket_exchange" } }),
     getOverview(db, userId),
   ]);
-  const reversed = new Set(receipts.filter(r => r.reversedAt).flatMap(r => [...r.movementIds, ...r.reversalIds]));
-  const active = children.filter(c => !reversed.has(c.id));
-  let usedFrom = active.reduce((s, c) => s.plus(c.amountFrom?.toString() ?? "0"), money(0));
-  let usedTo = active.reduce((s, c) => s.plus(c.amountTo?.toString() ?? "0"), money(0));
-  // Older marked exchanges already converted their complete account legs.
-  if (exchange.bucketDelta != null || exchange.reserveDelta != null) {
-    usedFrom = money(exchange.amountFrom!.toString()); usedTo = money(exchange.amountTo!.toString());
-  }
+  const { usedFrom, usedTo } = exchangeAllocationUsage(exchange, receipts, children);
   const buckets = await Promise.all(rawBuckets.map(async b => {
     const slices = await bucketSlicesFor(db, b.id, userId);
     return { id: b.id, name: b.name, currency: b.currency, firm: slices.firm.toString(),
@@ -90,12 +101,14 @@ export async function allocateExchange(db: Db, userId: string, input: { exchange
   return { id: receipt.id, reversed: false };
 }
 
-export async function reverseExchangeAllocation(db: Db, userId: string, receiptId: string): Promise<{ id: string; reversed: boolean }> {
-  if ("$transaction" in db) return db.$transaction(tx => reverseExchangeAllocation(tx, userId, receiptId), { maxWait: 15000, timeout: 30000 });
+export async function reverseExchangeAllocation(db: Db, userId: string, receiptId: string, ownerPaymentId?: string): Promise<{ id: string; reversed: boolean }> {
+  if ("$transaction" in db) return db.$transaction(tx => reverseExchangeAllocation(tx, userId, receiptId, ownerPaymentId), { maxWait: 15000, timeout: 30000 });
   await db.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
   const receipt = await db.fxAllocation.findFirst({ where: { id: receiptId, userId } });
   if (!receipt) throw new TRPCError({ code: "NOT_FOUND", message: "Conversión no encontrada." });
   if (receipt.reversedAt) return { id: receipt.id, reversed: true };
+  const paymentLink = await db.movement.findFirst({ where: { userId, source: CARD_PAYMENT_FX_LINK, notes: receiptId } });
+  if (paymentLink && paymentLink.parentMovementId !== ownerPaymentId) fail("Esta conversión pertenece a un pago. Revertí el pago completo.");
   const rows = await db.movement.findMany({ where: { userId, id: { in: receipt.movementIds } } });
   if (rows.length !== receipt.movementIds.length) fail("El historial de esta conversión está incompleto; no se puede revertir automáticamente.");
   const required = new Map<string, ReturnType<typeof money>>();

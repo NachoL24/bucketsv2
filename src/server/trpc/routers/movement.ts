@@ -1,3 +1,5 @@
+import { cardPaymentPreviewInput, cardPaymentApplyInput } from "@/lib/card-payment";
+import { previewCardPayment, applyCardPayment, reverseCardPayment, cardPaymentExchanges } from "@/server/services/card-payment";
 import { createPurchaseRefund, listPurchaseRefunds, purchaseRefundInput, purchaseRefundListInput } from "@/server/services/purchase-refunds";
 import { z } from "zod";
 import { fxSelectionSchema } from "@/lib/fx-allocation";
@@ -105,6 +107,10 @@ const coreInput = z.discriminatedUnion("type", [
 export const createInput = coreInput.and(z.object({ ruleMode: z.literal("bypass").optional(), confirmedRuleId: z.string().uuid().optional(), confirmedRuleVersion: z.string().datetime().optional(), origin: z.enum(["web", "mobile", "notification"]).optional() }));
 
 export const movementRouter = router({
+  cardPaymentPreview: protectedProcedure.input(cardPaymentPreviewInput).query(({ ctx, input }) => previewCardPayment(ctx.db, ctx.session.user.id, input)),
+  cardPaymentApply: protectedProcedure.input(cardPaymentApplyInput).mutation(({ ctx, input }) => applyCardPayment(ctx.db, ctx.session.user.id, input)),
+  cardPaymentReverse: protectedProcedure.input(z.object({ movementId: z.string().uuid() })).mutation(({ ctx, input }) => reverseCardPayment(ctx.db, ctx.session.user.id, input)),
+  cardPaymentExchanges: protectedProcedure.input(z.object({ cardId: z.string().uuid() })).query(({ ctx, input }) => cardPaymentExchanges(ctx.db, ctx.session.user.id, input)),
   refund: protectedProcedure.input(purchaseRefundInput).mutation(({ ctx, input }) => createPurchaseRefund(ctx.db, ctx.session.user.id, input)),
   refunds: protectedProcedure.input(purchaseRefundListInput).query(({ ctx, input }) => listPurchaseRefunds(ctx.db, ctx.session.user.id, input.purchaseId)),
   create: protectedProcedure

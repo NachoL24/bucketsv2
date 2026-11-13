@@ -7,6 +7,7 @@ import {
 } from "@/features/shared/client";
 import { filtersFromUrl, historyQuery, type HistoryFilters } from "./filters";
 import { formatCurrency, MOVEMENT_TYPE_LABELS } from "@/lib/format";
+import { ReverseCardPayment } from "./card-payment";
 import { FxRepairDialog } from "./fx-repair";
 import { PaymentCorrectionDialog } from "./payment-correction";
 
@@ -240,6 +241,7 @@ export function MovementHistory({
             )}
             {result.rows.map((row) => (
               <article key={row.id} className="history-movement">
+                {row.source === "card_payment" && row.type === "credit_payment" && <ReverseCardPayment movementId={row.id} client={client} onSaved={() => setFilters(old => ({ ...old }))} />}
                 {row.type === "expense" && <button type="button" className="min-h-11 rounded-xl border px-3 text-sm" onClick={() => setPaymentId(row.id)}>Corregir pago a tarjeta</button>}
                 {row.type === "exchange" && row.accountFrom && row.accountTo && <button type="button" className="min-h-11 rounded-xl border px-3 text-sm" onClick={() => setRepairId(row.id)}>Convertir asignaciones</button>}
                 <p className="font-medium">
