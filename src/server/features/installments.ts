@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import Decimal from "decimal.js";
+import { fromZonedTime } from "date-fns-tz";
 import type { PrismaClient, Prisma } from "@prisma/client";
 import { dateOnly } from "@/features/movements/filters";
 import { amountInput, reasonInput } from "@/features/shared/validation";
@@ -152,6 +153,9 @@ export async function listSeries(db: PrismaClient, userId: string) {
       total: row.total.toString(),
       count: row.count,
       firstNumber: row.firstNumber,
+      sourceMovementId: row.sourceMovementId,
+      deferralMovementId: row.deferralMovementId,
+      budgetPolicy: row.sourceMovementId ? "purchase_already_consumed" : "consume_on_confirmation",
       remaining: row.items
         .filter((item) => item.status === "planned")
         .reduce((sum, item) => sum.plus(item.amount.toString()), new Decimal(0))
@@ -200,6 +204,36 @@ export async function confirmInstallment(
         code: "NOT_FOUND",
         message: "Cuota no encontrada.",
       });
+    if (item.series.sourceMovementId) {
+      if (input.existingMovementId || input.rate)
+        return bad("Las cuotas convertidas sólo registran deuda; no admiten vincular gastos ni cotizaciones.");
+      if (item.status === "confirmed") {
+        const posted = await tx.movement.findUniqueOrThrow({ where: { id: item.movementId! } });
+        if (input.occurredAt && posted.occurredAt.toISOString() !== new Date(input.occurredAt).toISOString())
+          throw new TRPCError({ code: "CONFLICT", message: "La cuota ya fue confirmada con otra fecha." });
+        return { movementId: posted.id };
+      }
+      if (item.status !== "planned") return bad("La cuota está cancelada.");
+      const card = await tx.account.findFirst({ where: { id: item.series.cardId, userId, type: "credit_card", archivedAt: null } });
+      if (!card) return bad("La tarjeta de la cuota no está disponible.");
+      const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
+      const posted = await tx.movement.create({ data: {
+        userId, type: "adjustment", source: "installment_posting",
+        accountToId: card.id, amountTo: item.amount, currencyTo: item.series.currency,
+        occurredAt: input.occurredAt ? new Date(input.occurredAt)
+          : fromZonedTime(`${item.dueDate.toISOString().slice(0, 10)}T00:00:00`, user.timezone),
+        description: `${item.series.description} · cuota ${item.number}/${item.series.count}`,
+      } });
+      await tx.installment.update({ where: { id: item.id }, data: { status: "confirmed", movementId: posted.id } });
+      await tx.installmentEvent.create({ data: {
+        seriesId: item.seriesId, kind: "confirmed", detail: {
+          actorUserId: userId, number: item.number, movementId: posted.id,
+          sourceMovementId: item.series.sourceMovementId, amount: item.amount.toString(),
+          occurredAt: posted.occurredAt.toISOString(), budgetConsumed: "0", recoveryCreated: false,
+        },
+      } });
+      return { movementId: posted.id };
+    }
     if (item.status === "confirmed") return { movementId: item.movementId! };
     if (item.status !== "planned") return bad("La cuota está cancelada.");
     const movement = input.existingMovementId
@@ -305,6 +339,8 @@ export async function changeSeries(
         code: "NOT_FOUND",
         message: "Serie no encontrada.",
       });
+    if (series.sourceMovementId && !input.dueDate)
+      return bad("Una compra convertida no puede cancelarse sin una reversión contable; podés cambiar sus fechas.");
     await tx.installment.updateMany({
       where: { seriesId: series.id, status: "planned" },
       data: input.dueDate

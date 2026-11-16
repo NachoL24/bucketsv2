@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import Decimal from "decimal.js";
+import { convertedCommitmentFor } from "./installment-commitments";
 import { z } from "zod";
 import type { PrismaClient, Prisma, RecoveryStatus } from "@prisma/client";
 import { money } from "@/lib/money";
@@ -79,7 +80,8 @@ export async function settleRecovery(
       allocationReason = "card_unavailable";
       if (card && bucket) {
         paymentBucketId = bucket.id;
-        const debt = await accountBalanceFor(tx, card.id, userId);
+        const debt = (await accountBalanceFor(tx, card.id, userId))
+          .plus(await convertedCommitmentFor(tx, userId, card.id));
         allocationReason = "card_paid";
         if (debt.gt(0)) {
           const slices = await bucketSlicesFor(tx, bucket.id, userId);

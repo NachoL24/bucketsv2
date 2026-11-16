@@ -289,6 +289,8 @@ model Movement {
   originalPurchase Movement? @relation("PurchaseRefunds", fields: [originalPurchaseId, userId], references: [id, userId], onDelete: Restrict)
   purchaseRefunds Movement[] @relation("PurchaseRefunds")
   installment Installment?
+  convertedSeries InstallmentSeries? @relation("InstallmentPurchase")
+  deferredSeries InstallmentSeries? @relation("InstallmentDeferral")
   ruleAudits MovementRuleAudit[]
 
   @@unique([id, userId], map: "movements_id_user_key")
@@ -582,6 +584,13 @@ model InstallmentSeries {
   total Decimal @db.Decimal(18, 4)
   count Int
   firstNumber Int @default(1) @map("first_number")
+  // Converted purchases keep their original budget/recovery ledger unchanged.
+  sourceMovementId String? @unique @map("source_movement_id") @db.Uuid
+  deferralMovementId String? @unique @map("deferral_movement_id") @db.Uuid
+  conversionKey String? @map("conversion_key") @db.Uuid
+  conversionRequest Json? @map("conversion_request")
+  sourceMovement Movement? @relation("InstallmentPurchase", fields: [sourceMovementId, userId], references: [id, userId], onDelete: Restrict)
+  deferralMovement Movement? @relation("InstallmentDeferral", fields: [deferralMovementId, userId], references: [id, userId], onDelete: Restrict)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   card Account @relation(fields: [cardId], references: [id], onDelete: Restrict)
@@ -589,6 +598,9 @@ model InstallmentSeries {
   items Installment[]
   events InstallmentEvent[]
   @@unique([id, userId])
+  @@unique([sourceMovementId, userId])
+  @@unique([deferralMovementId, userId])
+  @@unique([userId, conversionKey])
   @@index([userId])
   @@map("installment_series")
 }

@@ -60,8 +60,9 @@ export async function createPurchaseRefund(db: PrismaClient, userId: string, raw
     }
     const purchase = await tx.movement.findFirst({
       where: { id: input.purchaseId, userId },
-      include: { accountFrom: true, accountTo: true, contactLedgerEntries: true, recoveries: true, purchaseRefunds: true },
+      include: { convertedSeries: true, accountFrom: true, accountTo: true, contactLedgerEntries: true, recoveries: true, purchaseRefunds: true },
     });
+    if (purchase?.convertedSeries) bad("La compra convertida a cuotas requiere una reversión contable específica antes de reintegrar.");
     if (!purchase) throw new TRPCError({ code: "NOT_FOUND", message: "Compra no encontrada." });
     if (!["expense", "credit_expense"].includes(purchase.type) || ["contact_settlement", "contact_reversal", "recovery"].includes(purchase.source))
       bad("Sólo se reintegran compras pagadas por vos en efectivo/cuenta o tarjeta.");

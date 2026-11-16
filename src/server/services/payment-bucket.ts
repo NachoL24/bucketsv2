@@ -1,3 +1,4 @@
+import { convertedCommitmentFor } from "./installment-commitments";
 import { withBudgetLock } from "./budget-lock";
 import Decimal from "decimal.js";
 import { TRPCError } from "@trpc/server";
@@ -78,7 +79,7 @@ async function paymentBucketState(db: Prisma.TransactionClient, userId: string, 
     bucketSlicesFor(db, bucketId, userId),
     accountBalanceFor(db, card.id, userId),
   ]);
-  return { firm, debt, currency };
+  return { firm, debt: debt.plus(await convertedCommitmentFor(db, userId, card.id)), currency };
 }
 
 // Sacar excedente (spec §4): movimiento de UNA pata de bucket — el firme baja y

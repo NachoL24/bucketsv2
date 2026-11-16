@@ -7,7 +7,7 @@ import { PaymentReserveDialog, PaymentReserveSummary, formatReserveAmount, type 
 
 const bucketId = "00000000-0000-4000-8000-000000000001";
 const preview = { bucketId, cardId: "00000000-0000-4000-8000-000000000002", currency: "ARS" as const,
-  sourceCurrency: "USD" as const, debt: "150000", firm: "10000", reserved: "200", coverage: "250000",
+  sourceCurrency: "USD" as const, debt: "150000", coverageDebt: "150000", futureCommitment: "0", firm: "10000", reserved: "200", coverage: "250000",
   maxRelease: "83.3333", remainingAtMax: "116.6667", fxRateUsdArs: "1200", sourceToCardRate: "1200",
   usesEstimate: true, status: "available" as const, previewToken: "a".repeat(64) };
 const result = { movementId: "release-1", releasedAmount: "83.3333", sourceCurrency: "USD" as const,

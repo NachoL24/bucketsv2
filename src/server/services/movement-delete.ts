@@ -12,6 +12,8 @@ export async function deleteMovement(db: PrismaClient, userId: string, id: strin
       where: { id, userId },
       select: { type: true, purchaseRefunds: { select: { id: true } }, ruleAudits: { select: { id: true } }, installment: { select: { id: true } }, source: true, settledRecoveries: { select: { id: true } }, recoveries: { where: { status: { in: ["settled", "cancelled"] } }, select: { id: true } } },
     });
+    if (movement && ["installment_deferral", "installment_posting"].includes(movement.source))
+      throw new TRPCError({ code: "BAD_REQUEST", message: "El diferimiento y sus cuotas se conservan para auditoría; requieren una reversión contable." });
     if (!movement) throw new TRPCError({ code: "NOT_FOUND", message: "Movimiento no encontrado." });
     if ([CARD_PAYMENT, CARD_PAYMENT_REVERSAL, CARD_PAYMENT_FX_LINK].includes(movement.source)) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "El pago y sus ajustes se conservan para auditoría. Usá Revertir pago." });
