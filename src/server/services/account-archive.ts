@@ -2,6 +2,7 @@ import type { PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { formatMoney } from "@/lib/money";
 import { accountArchiveInput } from "@/server/features/account-contracts";
+import { convertedCommitmentFor } from "./installment-commitments";
 import { withBudgetLock } from "./budget-lock";
 import { accountBalanceFor, bucketSlicesFor } from "./bucket-queries";
 
@@ -14,6 +15,8 @@ export async function archiveAccount(db: PrismaClient, userId: string, raw: unkn
     const now = new Date();
     if (account.type === "credit_card") {
       const debt = await accountBalanceFor(tx, id, userId);
+      const future = await convertedCommitmentFor(tx, userId, id);
+      if (!future.isZero()) throw new TRPCError({ code: "BAD_REQUEST", message: "La tarjeta conserva saldo pendiente de cuotas futuras; confirmalas antes de archivar." });
       if (!debt.isZero()) throw new TRPCError({ code: "BAD_REQUEST", message: `Primero pagá el saldo pendiente (${formatMoney(debt)}) antes de archivar la tarjeta.` });
       if (account.paymentBucketId) {
         const slices = await bucketSlicesFor(tx, account.paymentBucketId, userId);

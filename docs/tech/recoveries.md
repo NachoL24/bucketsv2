@@ -64,3 +64,7 @@ al enum; no modifica registros históricos. Debe desplegarse antes del código.
 No hay reversión de cancelación implementada: una corrección posterior necesita
 un flujo compensatorio auditable, nunca SQL ni borrado del historial. Retirar la
 función de la UI no debe retirar la lectura de estados y ajustes ya registrados.
+
+En compras [convertidas a cuotas](installment-conversion.md), la reserva respalda
+la deuda contabilizada más los compromisos convertidos aún futuros. El diferimiento
+no libera reservas ni duplica presupuesto o recuperos.

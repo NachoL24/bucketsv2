@@ -573,6 +573,7 @@ export async function handleToolCall(
 ): Promise<any> {
   assertToolScope(toolName, scopes);
   switch (toolName) {
+    case "convert_expense_to_installments":
     case "list_installment_series":
     case "create_installment_series":
     case "confirm_installment":

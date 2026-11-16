@@ -13,13 +13,13 @@ const create = {
 };
 
 describe("MCP installment boundary", () => {
-  it("exposes the six tools exactly once with read/write scopes and explicit schemas", () => {
+  it("exposes the seven tools exactly once with read/write scopes and explicit schemas", () => {
     for (const tool of installmentToolDefinitions) {
       expect(toolDefinitions.filter((candidate) => candidate.name === tool.name)).toEqual([tool]);
       expect(tool.inputSchema.additionalProperties).toBe(false);
       expect(requiredToolScope(tool.name)).toBe(tool.name === "list_installment_series" ? "buckets:read" : "buckets:write");
     }
-    expect(installmentToolDefinitions).toHaveLength(6);
+    expect(installmentToolDefinitions).toHaveLength(7);
     expect(installmentToolDefinitions.find((tool) => tool.name === "accelerate_installment_series")?.inputSchema.required).toContain("dueDate");
     expect(installmentToolDefinitions.find((tool) => tool.name === "cancel_installment_series")?.inputSchema.properties).not.toHaveProperty("dueDate");
   });

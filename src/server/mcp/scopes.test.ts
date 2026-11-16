@@ -9,7 +9,7 @@ describe("MCP OAuth scope boundary", () => {
     expect(reads.map((tool) => tool.name).sort()).toEqual([...READ_ONLY_TOOLS].sort());
     expect(reads).toHaveLength(17);
     const writes = toolDefinitions.filter((tool) => requiredToolScope(tool.name) === "buckets:write");
-    expect(writes).toHaveLength(35);
+    expect(writes).toHaveLength(36);
     const db = new Proxy({}, { get() { throw new Error("DB must not be accessed"); } }) as PrismaClient;
     for (const tool of writes) {
       await expect(handleToolCall(db, "user", tool.name, {}, ["buckets:read"]))

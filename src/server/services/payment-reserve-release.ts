@@ -5,6 +5,7 @@ import { money } from "@/lib/money";
 import { bucketPaymentReleasePreviewInput, bucketPaymentReleaseInput } from "@/server/features/bucket-contracts";
 import { withBudgetLock } from "./budget-lock";
 import { accountBalanceFor, bucketSlicesFor } from "./bucket-queries";
+import { convertedCommitmentFor } from "./installment-commitments";
 import { paymentReserveCoverage } from "./payment-reserve-coverage";
 
 export const PAYMENT_RESERVE_RELEASE = "payment_reserve_release";
@@ -29,14 +30,17 @@ async function prepare(tx: Prisma.TransactionClient, userId: string, input: Targ
     accountBalanceFor(tx, card.id, userId),
     tx.user.findUniqueOrThrow({ where: { id: userId }, select: { fxRateUsdArs: true } }),
   ]);
+  const future = await convertedCommitmentFor(tx, userId, card.id);
   const state = {
+    coverageDebt: debt.plus(future).toString(), futureCommitment: future.toString(),
     bucketId: input.bucketId, cardId: card.id,
     ...paymentReserveCoverage({
       currency: card.currency, sourceCurrency: input.sourceCurrency,
-      debt: debt.toString(), firm: slices.firm.toString(),
+      debt: debt.plus(future).toString(), firm: slices.firm.toString(),
       reserved: (slices.reserves[input.sourceCurrency] ?? money("0")).toString(),
       fxRateUsdArs: user.fxRateUsdArs?.toString() ?? null,
     }),
+    debt: debt.toString(),
   };
   const previewToken = createHash("sha256").update(JSON.stringify({ version: 1, userId, ...state })).digest("hex");
   return { ...state, previewToken };

@@ -5,6 +5,7 @@ import { TRPCError } from "@trpc/server";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { reasonInput } from "@/features/shared/validation";
 import { accountBalanceFor, bucketSlicesFor } from "./bucket-queries";
+import { convertedCommitmentFor } from "./installment-commitments";
 import { bucketAvailableFromSlices } from "./balances";
 
 export const PAYMENT_CORRECTION = "payment_method_correction";
@@ -67,7 +68,8 @@ async function prepare(tx: Db, userId: string, input: z.infer<typeof targetInput
   const coverage = bucketAvailableFromSlices(card!.currency, [], slices, fx);
   const debt = await accountBalanceFor(tx, card!.id, userId);
   const total = new Decimal(movement.amountFrom!.toString());
-  let gap = Decimal.max(debt.plus(total).minus(coverage).minus(ownCoverage), 0);
+  const future = await convertedCommitmentFor(tx, userId, card!.id);
+  let gap = Decimal.max(debt.plus(future).plus(total).minus(coverage).minus(ownCoverage), 0);
   const funding = receipts.map(r => {
     const amount = Decimal.min(r.amount.toString(), gap).toDecimalPlaces(4, Decimal.ROUND_DOWN);
     gap = gap.minus(amount);

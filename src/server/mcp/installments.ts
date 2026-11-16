@@ -1,3 +1,4 @@
+import { convertExpenseToInstallments, convertExpenseInput } from "@/server/features/installment-conversion";
 import type { PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import {
@@ -24,6 +25,16 @@ const amount = { type: "string", pattern: "^\\d+(?:\\.\\d{1,4})?$", description:
 
 export const installmentToolDefinitions = [
   {
+    name: "convert_expense_to_installments",
+    description: "Convert an existing full credit-card purchase into installments without rewriting its purchase, recoveries or budget. Appends an audited debt deferral and preserves reserves for total commitment. First installment is confirmed. Reuse clientMutationId only for the identical request; dates are explicit, with cent rounding and remainder in the last installment. Refunds and cancellation require separate supported accounting workflows.",
+    inputSchema: { type: "object", additionalProperties: false, properties: {
+      movementId: id, clientMutationId: id,
+      expectedTotal: { type: "string", description: "Original gross purchase amount in exact cents; fails if changed" },
+      dueDates: { type: "array", minItems: 2, maxItems: 120, items: date, description: "Strictly increasing explicit dates for ALL installments, including installment 1" },
+      reason,
+    }, required: ["movementId", "clientMutationId", "expectedTotal", "dueDates", "reason"] },
+  },
+  {
     name: "list_installment_series",
     description: "List your installment purchases (cuotas), installment IDs, amounts, dates, statuses, linked movement IDs and audit events, plus monthly projections by currency. Planned installments are commitments, not posted card debt.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
@@ -48,14 +59,14 @@ export const installmentToolDefinitions = [
   },
   {
     name: "confirm_installment",
-    description: "Confirm one planned installment, creating its credit_expense and applying the usual budget/reserve effects. Alternatively link an existing movement owned by you with exactly the same card, category, currency and installment amount, not already linked to another installment. A full-purchase charge cannot be split or converted here. Retries of a confirmed installment return its existing movement without another charge. Cancelled installments cannot be confirmed.",
+    description: "For a converted purchase, post card debt only: no new budget consumption or recovery. existingMovementId and rate are rejected, and occurredAt defaults to the due date in the user timezone. For ordinary series, confirm one planned installment, creating its credit_expense and applying the usual budget/reserve effects. Alternatively link an existing movement owned by you with exactly the same card, category, currency and installment amount, not already linked to another installment. A full-purchase charge cannot be split or converted here. Retries of a confirmed installment return its existing movement without another charge. Cancelled installments cannot be confirmed.",
     inputSchema: {
       type: "object",
       properties: {
         id: { ...id, description: "Installment ID (items[].id from list_installment_series), not the series ID" },
         existingMovementId: { ...id, description: "Optional matching credit_expense ID to link without creating a charge; rate and occurredAt do not modify an existing movement" },
         rate: { ...amount, description: "Optional exchange rate in ARS per USD for a new charge. Falls back to your reference rate; cross-currency spending requires an available rate" },
-        occurredAt: { type: "string", format: "date-time", description: "Optional UTC ISO timestamp for a new charge; defaults to now, not the installment due date" },
+        occurredAt: { type: "string", format: "date-time", description: "Optional UTC ISO timestamp; defaults to now for ordinary series, or the explicit due date in the user timezone for converted purchases" },
       },
       required: ["id"],
       additionalProperties: false,
@@ -83,7 +94,7 @@ export const installmentToolDefinitions = [
   },
   {
     name: "cancel_installment_series",
-    description: "Cancel ALL remaining planned installments of a purchase and audit the reason. Confirmed charges, card debt and existing reservations are preserved. Does not refund, delete movements, or undo a full-purchase charge.",
+    description: "Cancel ALL remaining planned installments of an ordinary purchase and audit the reason. Converted purchases cannot be cancelled without a supported accounting reversal. Confirmed charges, card debt and existing reservations are preserved. Does not refund, delete movements, or undo a full-purchase charge.",
     inputSchema: {
       type: "object",
       properties: { id: { ...id, description: "Purchase series ID from list_installment_series" }, reason },
@@ -96,6 +107,8 @@ export const installmentToolDefinitions = [
 // Called only after the central dispatcher has enforced the authenticated scopes.
 export async function handleInstallmentToolCall(db: PrismaClient, userId: string, name: string, args: unknown) {
   switch (name) {
+    case "convert_expense_to_installments":
+      return convertExpenseToInstallments(db, userId, convertExpenseInput.parse(args));
     case "list_installment_series":
       emptyInput.parse(args);
       return listSeries(db, userId);

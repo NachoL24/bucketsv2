@@ -7,6 +7,7 @@ import { money } from "@/lib/money";
 import { CARD_PAYMENT, CARD_PAYMENT_REVERSAL, CARD_PAYMENT_FX_LINK, cardPaymentPreviewInput, cardPaymentApplyInput, type CardPaymentInput } from "@/lib/card-payment";
 import { withBudgetLock } from "./budget-lock";
 import { getOverview } from "./overview";
+import { convertedCommitmentFor } from "./installment-commitments";
 import { paymentReserveCoverage } from "./payment-reserve-coverage";
 import { allocateExchange, previewExchangeAllocation, reverseExchangeAllocation, exchangeAllocationUsage } from "./fx-allocation";
 
@@ -46,11 +47,12 @@ async function prepare(tx: Prisma.TransactionClient, userId: string, input: Card
   const cover = input.useFreeFunds ? Decimal.min(positive(money(input.amount).minus(firmAfterFx)), positive(freeAfterFx)) : money(0);
   const firm = firmAfterFx.plus(cover).minus(input.amount);
   const debt = money(card.balance).minus(input.amount);
+  const future = await convertedCommitmentFor(tx, userId, card.id);
   const remainingForeign = reserved.minus(convertedFrom);
-  const coverage = paymentReserveCoverage({ currency, sourceCurrency, debt: debt.toString(), firm: firm.toString(), reserved: remainingForeign.toString(), fxRateUsdArs: overview.fxRateUsdArs });
+  const coverage = paymentReserveCoverage({ currency, sourceCurrency, debt: debt.plus(future).toString(), firm: firm.toString(), reserved: remainingForeign.toString(), fxRateUsdArs: overview.fxRateUsdArs });
   const release = input.releaseExcess ? positive(money(coverage.maxRelease).minus(input.keepForeign)) : money(0);
   const afterCoverage = paymentReserveCoverage({ ...coverage, reserved: remainingForeign.minus(release).toString() });
-  const beforeCoverage = paymentReserveCoverage({ currency, sourceCurrency, debt: card.balance, firm: bucket.firm, reserved: reserved.toString(), fxRateUsdArs: overview.fxRateUsdArs });
+  const beforeCoverage = paymentReserveCoverage({ currency, sourceCurrency, debt: money(card.balance).plus(future).toString(), firm: bucket.firm, reserved: reserved.toString(), fxRateUsdArs: overview.fxRateUsdArs });
   const state = {
     userId, account: { id: account.id, name: account.name }, card: { id: card.id, name: card.name }, bucketId: bucket.id,
     currency, sourceCurrency, fxRateUsdArs: overview.fxRateUsdArs, exchange,
@@ -59,7 +61,7 @@ async function prepare(tx: Prisma.TransactionClient, userId: string, input: Card
       free: freeAfterFx.minus(cover).toString(), foreignFree: foreignFree.plus(convertedFrom).plus(release).toString(), coverage: afterCoverage.coverage },
     cover: cover.toString(), release: release.toString(), maxRelease: coverage.maxRelease,
     budgetShortfall: positive(firm.neg()).toString(),
-    remainingCoverageGap: afterCoverage.coverage === null ? null : positive(positive(debt).minus(afterCoverage.coverage)).toString(),
+    remainingCoverageGap: afterCoverage.coverage === null ? null : positive(positive(debt.plus(future)).minus(afterCoverage.coverage)).toString(),
     insufficientAccount: money(account.balance).lt(input.amount),
   };
   return { ...state, previewToken: hash({ version: 1, input, state }) };
