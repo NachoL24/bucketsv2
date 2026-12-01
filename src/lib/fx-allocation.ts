@@ -1,6 +1,8 @@
 import { money, roundMoney } from "./money";
 import { z } from "zod";
 
+export const fxBudgetMonthSchema = z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/, "Elegí un mes válido (AAAA-MM).");
+
 export const fxSelectionSchema = z.object({
   bucketFromId: z.string().uuid(), bucketToId: z.string().uuid(),
   amountFrom: z.string().refine(value => {
