@@ -4,7 +4,7 @@ export const READ_ONLY_TOOLS = new Set([
   "get_bucket_detail", "list_movements", "list_recoveries", "list_recurrent_rules",
   "list_reminders", "list_installment_series",
   "get_payment_correction_options", "preview_payment_correction",
-  "preview_payment_reserve_release", "preview_card_payment", "list_card_payment_exchanges",
+  "preview_exchange_allocation", "preview_payment_reserve_release", "preview_card_payment", "list_card_payment_exchanges",
 ]);
 
 export function requiredToolScope(name: string): "buckets:read" | "buckets:write" {
