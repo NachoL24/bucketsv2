@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { archiveAccount } from "../services/account-archive";
+import { exchangeAllocationToolDefinitions, handleExchangeAllocationToolCall } from "./exchange-allocations";
 import { cardPaymentToolDefinitions, handleCardPaymentToolCall } from "./card-payment";
 import { createPurchaseRefund, listPurchaseRefunds, purchaseRefundInput, purchaseRefundListInput } from "../services/purchase-refunds";
 import { previewRules } from "@/server/features/rules";
@@ -31,6 +32,7 @@ import { correctPaymentMethod, paymentCorrectionOptions, previewPaymentCorrectio
 export const toolDefinitions = [
   ...installmentToolDefinitions,
   ...cardPaymentToolDefinitions,
+  ...exchangeAllocationToolDefinitions,
   {
     name: "preview_payment_reserve_release",
     description: "Preview the maximum foreign-currency card reserve that can be released to unallocated funds while retaining coverage at the user's explicit reference rate. Returns nominal debt/reserves, estimated coverage, maxRelease and previewToken. Read only; not an exchange or card payment. Missing FX prevents estimated release but not release when same-currency funds already cover debt.",
@@ -1024,6 +1026,9 @@ export async function handleToolCall(
         toAccountId: args.toAccountId,
       });
     }
+
+    case "preview_exchange_allocation":
+    case "apply_exchange_allocation": return handleExchangeAllocationToolCall(db, userId, toolName, args);
 
     case "preview_card_payment":
     case "register_card_payment":

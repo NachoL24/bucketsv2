@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { POST } from "@/app/api/mcp/route";
+import { createApiKey } from "@/server/auth/api-keys";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
 import { allocateExchange, previewExchangeAllocation, reverseExchangeAllocation } from "./fx-allocation";
@@ -43,6 +45,42 @@ describe("budget-only exchange allocations on isolated PostgreSQL", () => {
     expect(await db.movement.count({ where: { userId, type: "exchange" } })).toBe(1);
     expect((await getOverview(db, userId)).reconciliation.every(r => r.isReconciled)).toBe(true);
   });
+  it("previews and applies an existing exchange through MCP without affecting bank balances", async () => {
+    const { rawKey } = await createApiKey(db, userId, "Synthetic MCP test key");
+    const request = async (method: string, params?: unknown) => {
+      const response = await POST(new Request("http://localhost/api/mcp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${rawKey}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      }));
+      expect(response.status).toBe(200);
+      return (await response.json()).result;
+    };
+    const invoke = (name: string, args: Record<string, unknown>) => request("tools/call", { name, arguments: args });
+    expect((await request("tools/list")).tools.map((tool: { name: string }) => tool.name))
+      .toEqual(expect.arrayContaining(["preview_exchange_allocation", "apply_exchange_allocation"]));
+
+    const before = await balances();
+    const { selections, requestId } = command();
+    const inspected = await invoke("preview_exchange_allocation", { exchangeId });
+    expect(JSON.parse(inspected.content[0].text)).toMatchObject({ previewToken: null, receipts: [] });
+    const review = await invoke("preview_exchange_allocation", { exchangeId, selections });
+    const { previewToken } = JSON.parse(review.content[0].text);
+    expect(await db.fxAllocation.count({ where: { userId } })).toBe(0);
+    const payload = { exchangeId, selections, previewToken, clientMutationId: requestId };
+    const result = await invoke("apply_exchange_allocation", payload);
+    expect(result.isError).not.toBe(true);
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ id: expect.any(String), reversed: false });
+    expect(await invoke("apply_exchange_allocation", payload)).toEqual(result);
+    expect((await invoke("apply_exchange_allocation", { ...payload, clientMutationId: randomUUID() })).isError).toBe(true);
+    expect(await db.fxAllocation.count({ where: { userId } })).toBe(1);
+    expect(await db.movement.count({ where: { userId, type: "exchange" } })).toBe(1);
+    expect(await balances()).toEqual(before);
+    const slices = await bucketSlicesFor(db, bucketId, userId);
+    expect(slices.firm.toString()).toBe("640000");
+    expect(slices.reserves.USD.toString()).toBe("500");
+  });
+
   it("serializes duplicate submissions and rejects changed payloads with the same request UUID", async () => {
     const input = command();
     const results = await Promise.all([allocateExchange(db, userId, input), allocateExchange(db, userId, input)]);
