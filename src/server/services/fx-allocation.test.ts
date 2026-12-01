@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { formatInTimeZone } from "date-fns-tz";
 import { randomUUID } from "node:crypto";
 import { POST } from "@/app/api/mcp/route";
 import { createApiKey } from "@/server/auth/api-keys";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
-import { allocateExchange, previewExchangeAllocation, reverseExchangeAllocation } from "./fx-allocation";
+import { allocateExchange, exchangeAllocationPreviewToken, previewExchangeAllocation, reverseExchangeAllocation } from "./fx-allocation";
 import { createMovement } from "./movements";
 import { deleteMovement } from "./movement-delete";
 import { accountBalanceFor, bucketSlicesFor } from "./bucket-queries";
@@ -45,6 +46,62 @@ describe("budget-only exchange allocations on isolated PostgreSQL", () => {
     expect(await db.movement.count({ where: { userId, type: "exchange" } })).toBe(1);
     expect((await getOverview(db, userId)).reconciliation.every(r => r.isReconciled)).toBe(true);
   });
+  it("posts only the budget child at the selected local closing date and previews later balances", async () => {
+    const currentMonth = formatInTimeZone(new Date(), "America/Argentina/Buenos_Aires", "yyyy-MM");
+    await db.movement.update({ where: { id: exchangeId }, data: { occurredAt: new Date("2026-01-16T14:00:00Z") } });
+    const input = { ...command(), budgetMonth: "2026-01" };
+    const beforeCash = await balances();
+    const { rawKey } = await createApiKey(db, userId, "Synthetic historical MCP key");
+    const invoke = async (name: string, arguments_: Record<string, unknown>) => {
+      const response = await POST(new Request("http://localhost/api/mcp", {
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${rawKey}` },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: arguments_ } }),
+      }));
+      const result = (await response.json()).result;
+      expect(result.isError).not.toBe(true);
+      return JSON.parse(result.content[0].text);
+    };
+    const { requestId, ...params } = input;
+    const preview = await invoke("preview_exchange_allocation", params);
+    expect(preview).toMatchObject({ exchangeMonth: "2026-01", currentMonth, budgetMonth: "2026-01" });
+    const delta = { id: bucketId, slices: [{ currency: "USD", before: "900", after: "500" }, { currency: "ARS", before: "0", after: "640000" }] };
+    expect(preview.monthImpact[0]).toMatchObject({ month: "2026-01", buckets: [delta] });
+    expect(preview.monthImpact.at(-1)).toMatchObject({ month: currentMonth, buckets: [delta] });
+    expect(await db.fxAllocation.count({ where: { userId } })).toBe(0);
+    const payload = { ...params, previewToken: preview.previewToken, clientMutationId: requestId };
+    const receipt = await invoke("apply_exchange_allocation", payload);
+    expect(await invoke("apply_exchange_allocation", payload)).toEqual(receipt);
+    const child = await db.movement.findFirstOrThrow({ where: { parentMovementId: exchangeId } });
+    expect(child.occurredAt.toISOString()).toBe("2026-02-01T02:59:59.999Z");
+    expect(await balances()).toEqual(beforeCash);
+    expect((await previewExchangeAllocation(db, userId, { exchangeId, selections: [] })).receipts[0].budgetMonth).toBe("2026-01");
+    await expect(allocateExchange(db, userId, { ...input, budgetMonth: currentMonth, previewToken: preview.previewToken })).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+
+  it("rejects months outside the interval and reserves that were not available at the historical close", async () => {
+    await db.movement.update({ where: { id: exchangeId }, data: { occurredAt: new Date("2026-01-16T14:00:00Z") } });
+    await db.bucketPeriod.updateMany({ where: { bucketId }, data: { periodStart: new Date("2026-02-01") } });
+    const input = command();
+    await expect(previewExchangeAllocation(db, userId, { ...input, budgetMonth: "2025-12" })).rejects.toThrow("entre el cambio");
+    await expect(previewExchangeAllocation(db, userId, { ...input, budgetMonth: "2099-01" })).rejects.toThrow("entre el cambio");
+    await expect(previewExchangeAllocation(db, userId, { ...input, budgetMonth: "2026-01" })).rejects.toThrow("al cierre de 2026-01");
+    const preview = await previewExchangeAllocation(db, userId, { ...input, budgetMonth: "2026-02" });
+    await expect(allocateExchange(db, userId, { ...input, budgetMonth: "2026-02" })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(exchangeAllocationPreviewToken(userId, preview)).toMatch(/^[a-f0-9]{64}$/);
+    expect(await db.fxAllocation.count({ where: { userId } })).toBe(0);
+  });
+
+  it("rejects a backdated allocation if it would overdraw an intervening month", async () => {
+    await db.movement.update({ where: { id: exchangeId }, data: { occurredAt: new Date("2026-01-16T14:00:00Z") } });
+    await db.bucketPeriod.createMany({ data: [
+      { bucketId, periodStart: new Date("2026-02-01"), sourceCurrency: "USD", allocated: "-700" },
+      { bucketId, periodStart: new Date("2026-03-01"), sourceCurrency: "USD", allocated: "700" },
+    ] });
+    const input = { ...command(), budgetMonth: "2026-01" };
+    await expect(previewExchangeAllocation(db, userId, input)).rejects.toThrow("al cierre de 2026-02");
+    expect(await db.fxAllocation.count({ where: { userId } })).toBe(0);
+  });
+
   it("previews and applies an existing exchange through MCP without affecting bank balances", async () => {
     const { rawKey } = await createApiKey(db, userId, "Synthetic MCP test key");
     const request = async (method: string, params?: unknown) => {

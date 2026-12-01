@@ -15,6 +15,12 @@ beforeEach(() => {
     exchangeAllocationPreview: vi.fn(async (input: unknown) => ({
       exchange, buckets, toAssign: [{ currency: "USD", amount: "-400" }, { currency: "ARS", amount: "800000" }],
       receipts: [], after: [], proposedAssignedFrom: "400",
+      currentMonth: "2026-12", exchangeMonth: "2026-11",
+      budgetMonth: (input as { budgetMonth?: string }).budgetMonth ?? "2026-12",
+      previewToken: (input as { selections: [] }).selections.length ? "a".repeat(64) : null,
+      monthImpact: (input as { selections: [] }).selections.length ? [
+        { month: "2026-11", buckets: [{ id, name: "Demo reserve", slices: [{ currency: "ARS", before: "-650000", after: "-10000" }] }] },
+      ] : [],
       plan: planFxAllocation({ ...exchange, buckets, selections: (input as { selections: [] }).selections }),
     })),
     exchangeAllocationApply: vi.fn().mockResolvedValue({ id, reversed: false }),
@@ -69,4 +75,16 @@ it("shows a retryable preview error and never confirms unreviewed selections", a
   fireEvent.click(screen.getByRole("button", { name: /reintentar carga/i }));
   await screen.findByRole("button", { name: /elegir otro slice/i });
   expect(client.exchangeAllocationApply).not.toHaveBeenCalled();
+});
+
+it("reviews the newly selected month before allowing a historical confirmation", async () => {
+  render(<FxRepairDialog exchangeId={exchangeId} client={client} onClose={() => {}} />);
+  await chooseReserve();
+  fireEvent.change(screen.getByLabelText("Mes de la asignación"), { target: { value: "2026-11" } });
+  const confirm = screen.getByRole("button", { name: /confirmar solo asignaciones/i });
+  expect(confirm).toBeDisabled();
+  await screen.findByRole("region", { name: "Impacto por mes" });
+  expect(confirm).toBeEnabled();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(client.exchangeAllocationApply).toHaveBeenCalledWith(expect.objectContaining({ budgetMonth: "2026-11", previewToken: "a".repeat(64) })));
 });

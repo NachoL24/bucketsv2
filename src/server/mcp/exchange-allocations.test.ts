@@ -9,6 +9,7 @@ vi.mock("../services/fx-allocation", { spy: true });
 const userId = randomUUID(), exchangeId = randomUUID(), bucketId = randomUUID();
 const selections = [{ bucketFromId: bucketId, bucketToId: bucketId, amountFrom: "50" }];
 const snapshot = {
+  budgetMonth: "2026-12", currentMonth: "2026-12", exchangeMonth: "2026-11", monthImpact: [],
   exchange: { id: exchangeId, currencyFrom: "USD", currencyTo: "ARS", amountFrom: "100", amountTo: "160000", usedFrom: "0", usedTo: "0" },
   buckets: [{ id: bucketId, name: "Housing", currency: "ARS", firm: "0", reserves: { USD: "60" }, isPaymentBucket: false }],
   receipts: [],
@@ -56,6 +57,13 @@ describe("MCP budget-only exchange allocation", () => {
     const input = await apply();
     vi.mocked(previewExchangeAllocation).mockResolvedValue({ ...snapshot, toAssign: [{ currency: "USD", amount: "-49" }] as typeof snapshot.toAssign });
     await expect(handleToolCall(db, userId, "apply_exchange_allocation", input, ["buckets:write"])).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(allocateExchange).not.toHaveBeenCalled();
+  });
+
+  it("rejects changing the reviewed month even when the allocations match", async () => {
+    const input = await apply();
+    vi.mocked(previewExchangeAllocation).mockResolvedValue({ ...snapshot, budgetMonth: "2026-11" });
+    await expect(handleToolCall(db, userId, "apply_exchange_allocation", { ...input, budgetMonth: "2026-11" }, ["buckets:write"])).rejects.toMatchObject({ code: "CONFLICT" });
     expect(allocateExchange).not.toHaveBeenCalled();
   });
 

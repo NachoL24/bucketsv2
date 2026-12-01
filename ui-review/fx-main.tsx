@@ -19,11 +19,11 @@ Object.assign(window, { fxReviewCalls: calls });
 window.fetch = async () => { throw new Error("Esta demo no permite solicitudes a servidores."); };
 const client: FxRepairClient = {
   exchangeAllocationPreview: async (input: unknown) => {
-    const selections = (input as { selections: FxSelection[] }).selections;
+    const { selections, budgetMonth = "2026-10" } = input as { selections: FxSelection[]; budgetMonth?: string };
     const previous = active ? planFxAllocation({ ...exchange, buckets: [bucket], selections: active.selections }) : null;
     const usedFrom = previous?.selectedFrom ?? "0", usedTo = previous?.selectedTo ?? "0";
     const currentBucket = { ...bucket, firm: usedTo, reserves: { USD: String(900 - Number(usedFrom)) } };
-    return { exchange: { ...exchange, usedFrom, usedTo }, buckets: [currentBucket], toAssign: [{ currency: "USD", amount: String(-400 + Number(usedFrom)) }, { currency: "ARS", amount: String(800000 - Number(usedTo)) }], after: [], proposedAssignedFrom: "400", plan: planFxAllocation({ ...exchange, usedFrom, usedTo, buckets: [currentBucket], selections }), receipts: active ? [{ id: id(5), createdAt: "2026-10-22T00:00:00Z", reversedAt: null, rows: previous!.rows.map(row => ({ from: bucket.name, to: bucket.name, amountFrom: row.amountFrom, amountTo: row.amountTo, currencyFrom: "USD" as const, currencyTo: "ARS" as const })) }] : [] };
+    return { budgetMonth, currentMonth: "2026-10", exchangeMonth: "2026-09", monthImpact: [], previewToken: selections.length ? "a".repeat(64) : null, exchange: { ...exchange, usedFrom, usedTo }, buckets: [currentBucket], toAssign: [{ currency: "USD", amount: String(-400 + Number(usedFrom)) }, { currency: "ARS", amount: String(800000 - Number(usedTo)) }], after: [], proposedAssignedFrom: "400", plan: planFxAllocation({ ...exchange, usedFrom, usedTo, buckets: [currentBucket], selections }), receipts: active ? [{ id: id(5), createdAt: "2026-10-22T00:00:00Z", budgetMonth, reversedAt: null, rows: previous!.rows.map(row => ({ from: bucket.name, to: bucket.name, amountFrom: row.amountFrom, amountTo: row.amountTo, currencyFrom: "USD" as const, currencyTo: "ARS" as const })) }] : [] };
   },
   exchangeAllocationApply: async (input: unknown) => { calls.push({ operation: "budgetOnlyApply", input }); active = input as typeof active; return { id: id(5), reversed: false }; },
   exchangeAllocationReverse: async (input: unknown) => { calls.push({ operation: "budgetOnlyReverse", input }); active = null; return { id: id(5), reversed: true }; },
