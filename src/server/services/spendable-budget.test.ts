@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { summarizeSpendableBudget } from "./spendable-budget";
+
+const account = (id: string, balance: string, currency: "ARS" | "USD" = "ARS", paymentBucketId: string | null = null) =>
+  ({ id, name: id, balance, currency, type: paymentBucketId ? "credit_card" as const : "wallet" as const, paymentBucketId });
+const bucket = (id: string, firm: string, isPaymentBucket = false, currency: "ARS" | "USD" = "ARS", reserves: Record<string, string> = {}) =>
+  ({ id, name: id, currency, isPaymentBucket, firm, available: firm, reserves, monthlyTarget: null, goalTarget: null });
+type NetWorth = Parameters<typeof summarizeSpendableBudget>[0]["netWorth"];
+const netWorth: NetWorth = { assetsByCurrency: [], cardDebtByCurrency: [], legacyRecoveryByCurrency: [],
+  contactDebtByCurrency: [], contactCreditByCurrency: [], netWorthByCurrency: [], netWorthArs: "0", netWorthUsd: "0" };
+const base = { netWorth, fxRateUsdArs: "1700" };
+const none = { protectedAccountIds: [], protectedBuckets: [] };
+
+describe("spendable budget read model", () => {
+  it("estimates USD and values cross-currency envelope reserves in ARS and leaves unassigned separate", () => {
+    const result = summarizeSpendableBudget({
+      ...base, accounts: [account("usd", "500", "USD")],
+      buckets: [bucket("food", "-40000", false, "ARS", { USD: "200" }), bucket("fun", "10", false, "USD", { ARS: "17000" })],
+    }, [], none);
+    expect(result).toMatchObject({ totalSpendableArs: "850000", toAssignArs: "516000", missingCoverageArs: "0",
+      buckets: [{ id: "food", spendableArs: "300000" }, { id: "fun", spendableArs: "34000", nativeCurrency: "USD" }],
+      estimate: { referenceArsPerUsd: "1700", referenceSource: "user_entered", referenceAsOf: null },
+    });
+  });
+
+  it("replays salary in USD, a peso Visa purchase, actual exchange, and card payment", () => {
+    const stages = [
+      { pesos: "0", dollars: "500", debt: "0", food: "300000", free: "850000", unassigned: "550000" },
+      { pesos: "0", dollars: "500", debt: "120000", food: "180000", free: "730000", unassigned: "550000" },
+      { pesos: "169000", dollars: "400", debt: "120000", food: "180000", free: "729000", unassigned: "549000" },
+      { pesos: "49000", dollars: "400", debt: "0", food: "180000", free: "729000", unassigned: "549000" },
+    ];
+    for (const step of stages) {
+      expect(summarizeSpendableBudget({
+        ...base,
+        accounts: [account("pesos", step.pesos), account("arq", step.dollars, "USD"), account("visa", step.debt, "ARS", "visa-pay")],
+        buckets: [bucket("food", step.food), bucket("visa-pay", step.debt, true)],
+      }, [], none)).toMatchObject({
+        totalSpendableArs: step.free, toAssignArs: step.unassigned,
+        buckets: [{ id: "food", spendableArs: step.food }],
+      });
+    }
+  });
+
+  it.each([
+    { cash: "500000", posted: "0", future: "300000" },
+    { cash: "500000", posted: "100000", future: "200000" },
+    { cash: "400000", posted: "0", future: "200000" },
+  ])("counts a card installment once at cash $cash posted $posted future $future", ({ cash, posted, future }) => {
+    const result = summarizeSpendableBudget({
+      ...base, accounts: [account("cash", cash), account("visa", posted, "ARS", "visa-pay")],
+      buckets: [bucket("visa-pay", String(Number(posted) + Number(future)), true)],
+    }, [{ cardId: "visa", bucketId: "category", currency: "ARS", amount: future, alreadyConsumed: true }], none);
+    expect(result).toMatchObject({ totalSpendableArs: "200000", toAssignArs: "200000",
+      deductions: { postedCardDebtArs: posted, plannedInstallmentsArs: future, extraCardReserveArs: "0" } });
+  });
+
+  it("removes ordinary planned installments from category spending room without subtracting funding twice", () => {
+    const result = summarizeSpendableBudget({
+      ...base, accounts: [account("cash", "500000")], buckets: [bucket("desk", "350000")],
+    }, [{ cardId: "visa", bucketId: "desk", currency: "ARS", amount: "300000", alreadyConsumed: false }], none);
+    expect(result).toMatchObject({ totalSpendableArs: "200000", toAssignArs: "150000",
+      buckets: [{ id: "desk", spendableArs: "50000" }] });
+  });
+
+  it("deduplicates paired protection and still allows separate protection from a mixed-use wallet", () => {
+    const result = summarizeSpendableBudget({
+      ...base, accounts: [account("fima", "4600000"), account("investment", "4400", "USD"), account("wallet", "1000", "USD")],
+      buckets: [bucket("savings", "4600000"), bucket("equity", "4400", false, "USD"), bucket("earmark", "700", false, "USD"), bucket("food", "170000")],
+    }, [], { protectedAccountIds: ["fima", "investment"], protectedBuckets: [
+      { bucketId: "savings", backingAccountId: "fima" }, { bucketId: "equity", backingAccountId: "investment" }, { bucketId: "earmark" },
+    ] });
+    expect(result).toMatchObject({ totalSpendableArs: "510000", toAssignArs: "340000",
+      buckets: [{ id: "food", spendableArs: "170000" }] });
+  });
+
+  it("exposes an overall allocation gap without inventing bucket priority", () => {
+    const result = summarizeSpendableBudget({
+      ...base, accounts: [account("cash", "300000")], buckets: [bucket("foo", "200000"), bucket("bar", "150000"), bucket("deficit", "-80")],
+    }, [], none);
+    expect(result).toMatchObject({ totalSpendableArs: "300000", toAssignArs: "0", missingCoverageArs: "50000",
+      buckets: [{ estimatedBudgetArs: "200000", spendableArs: null }, { spendableArs: null }, { spendableArs: "0" }] });
+  });
+
+  it("withholds estimates when a required FX rate is absent", () => {
+    expect(summarizeSpendableBudget({ ...base, fxRateUsdArs: null, accounts: [account("usd", "1", "USD")], buckets: [] }, [], none))
+      .toMatchObject({ totalSpendableArs: null, toAssignArs: null, missingCoverageArs: null });
+  });
+
+  it("holds actual outstanding contact payables but does not count expected receipts as cash", () => {
+    const result = summarizeSpendableBudget({
+      ...base, accounts: [account("cash", "400000")], buckets: [],
+      netWorth: { ...netWorth, contactCreditByCurrency: [{ currency: "ARS", amount: "40000" }],
+        contactDebtByCurrency: [{ currency: "ARS", amount: "30000" }] },
+    }, [], none);
+    expect(result).toMatchObject({ totalSpendableArs: "370000", deductions: { contactPayablesArs: "30000" } });
+  });
+});

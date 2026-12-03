@@ -1,0 +1,9 @@
+# MCP: consulta de presupuesto disponible
+
+`get_spendable_budget` es una consulta de solo lectura. La referencia manual de pesos por dólar es la misma de `get_overview`. No tiene fecha ni fuente de mercado registrada; si falta una referencia necesaria, los estimados son nulos.
+
+- Enviar `protectedAccountIds` y `protectedBuckets` explícitamente. Para cada sobre que representa fondos de una cuenta protegida, enviar `{ "bucketId": "...", "backingAccountId": "..." }`. Para protección independiente dentro de una cuenta operativa, enviar solo `bucketId`. Usar los IDs de `get_overview` y no deducir su propósito a partir del nombre. Las listas vacías afirman que no hay protección.
+- Disponible total: caja estimada menos protección, deuda registrada, cuotas futuras, reserva de tarjeta excedente y deuda con contactos. Un saldo a cobrar no se considera caja. Las cuotas pagadas no vuelven a sumar una obligación; las cuotas confirmadas se leen como parte de la deuda registrada, no del plan futuro. Si un cargo manual no está vinculado a su cuota planeada, ambos pueden aparecer como compromisos separados; la consulta no adivina coincidencias. Una reserva aplicada a esa misma deuda o compromiso no se descuenta otra vez.
+- Para asignar: parte del disponible total que no se destinó a sobres operativos. Si falta respaldo, se informa la diferencia y no se prioriza un sobre por sobre otro. El saldo nativo y el presupuesto estimado se muestran por separado.
+- Para sobres operativos con cuotas de consumo al confirmar, se excluye del saldo gastable el compromiso ya deducido globalmente. Los casos que consumieron al comprar no vuelven a reducir el saldo del sobre.
+- Es una vista del libro actual: no resetea ni simula cierres, no incluye facturas futuras aún no registradas, no garantiza la cotización de liquidación y no ordena pagos.

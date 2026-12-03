@@ -13,6 +13,7 @@ import { handleInstallmentToolCall, installmentToolDefinitions } from "./install
 
 import { money } from "../../lib/money";
 import { computeNextRun } from "../../lib/dates";
+import { getSpendableBudget, spendableBudgetToolDefinition } from "./spendable-budget";
 import { getOverview } from "../services/overview";
 import { createCreditCard } from "../services/credit-cards";
 import { adjustmentMovementData, CreateMovementInput, createMovement } from "../services/movements";
@@ -31,6 +32,7 @@ import { correctPaymentMethod, paymentCorrectionOptions, previewPaymentCorrectio
 
 export const toolDefinitions = [
   ...installmentToolDefinitions,
+  spendableBudgetToolDefinition,
   ...cardPaymentToolDefinitions,
   ...exchangeAllocationToolDefinitions,
   {
@@ -584,6 +586,7 @@ export async function handleToolCall(
     case "cancel_installment_series":
       return handleInstallmentToolCall(db, userId, toolName, args);
     case "preview_movement_rules": return previewRules(db, userId, createInput.parse(args.movement), "mcp");
+    case "get_spendable_budget": return getSpendableBudget(db, userId, args);
     case "get_overview": {
       return getOverview(db, userId);
     }
