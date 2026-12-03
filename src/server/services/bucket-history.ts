@@ -76,13 +76,13 @@ export function bucketHistory(
   const allocByMonth = new Map<string, Decimal>();
   for (const p of periods) {
     const amount = money(String(p.allocated));
-    const isReservation =
-      bucketCurrency !== undefined &&
-      p.sourceCurrency !== undefined &&
-      p.sourceCurrency !== bucketCurrency;
-    const contribution = isReservation
-      ? amount.times(p.indicativeRate == null ? new Decimal(0) : money(String(p.indicativeRate)))
-      : amount;
+    let contribution = amount;
+    if (bucketCurrency && p.sourceCurrency && p.sourceCurrency !== bucketCurrency) {
+      const rate = money(String(p.indicativeRate ?? "0"));
+      contribution = rate.gt(0)
+        ? fxConvert(amount, p.sourceCurrency, bucketCurrency, rate)
+        : new Decimal(0);
+    }
     allocByMonth.set(
       p.periodStart,
       (allocByMonth.get(p.periodStart) ?? new Decimal(0)).plus(contribution),

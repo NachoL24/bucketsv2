@@ -33,6 +33,31 @@ describe("bucketHistory", () => {
     ]);
   });
 
+  it.each([
+    { currency: "USD", source: "ARS", reserve: "15408", firm: "16.81", expense: "119.29", allocated: "25.81", available: "-93.48" },
+    { currency: "ARS", source: "USD", reserve: "9", firm: "16.81", expense: "119.29", allocated: "15424.81", available: "15305.52" },
+  ])("convierte el fondeo $source → $currency usando ARS por USD", ({ currency, source, reserve, firm, expense, allocated, available }) => {
+    const periodStart = "2026-11-01";
+    const rows = bucketHistory([
+      { periodStart, sourceCurrency: currency, allocated: firm },
+      { periodStart, sourceCurrency: source, allocated: reserve, indicativeRate: "1712" },
+    ], [{
+      type: "expense", bucketId: B, amountFrom: expense, amountTo: null,
+      occurredAt: "2026-12-01T02:59:59.999Z",
+    }], B, currency);
+    expect(rows).toEqual([{ month: periodStart, allocated, spent: expense, transferred: "0", available }]);
+  });
+
+  it("no valora reservas sin cotización positiva ni revalúa el fondeo firme", () => {
+    const periodStart = "2026-11-01";
+    const rows = bucketHistory([
+      { periodStart, sourceCurrency: "USD", allocated: "17", indicativeRate: "1712" },
+      { periodStart, sourceCurrency: "ARS", allocated: "9000" },
+      { periodStart, sourceCurrency: "ARS", allocated: "1000", indicativeRate: "0" },
+    ], [], B, "USD");
+    expect(rows[0]).toMatchObject({ allocated: "17", available: "17" });
+  });
+
   it("spent de un movimiento marcado = |bucketDelta| + |reserveDelta| convertido", () => {
     const rows = bucketHistory([], [{
       type: "credit_expense", bucketId: "b1", amountFrom: null, amountTo: "100",
