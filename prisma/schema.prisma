@@ -483,6 +483,9 @@ model Recovery {
   status               RecoveryStatus @default(open)
   settlementMovementId String?        @map("settlement_movement_id") @db.Uuid
   settlementKind String? @map("settlement_kind")
+  confirmedAmount Decimal? @map("confirmed_amount") @db.Decimal(18, 4)
+  confirmedAgainstAmount Decimal? @map("confirmed_against_amount") @db.Decimal(18, 4)
+  confirmedReceivedBy DateTime? @map("confirmed_received_by") @db.Date
   createdAt            DateTime       @default(now()) @map("created_at") @db.Timestamptz
   settledAt            DateTime?      @map("settled_at") @db.Timestamptz
 

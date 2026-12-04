@@ -1,4 +1,5 @@
 import { budgetCloseCutoffInput, getBudgetCloseCutoff } from "@/server/services/budget-close-cutoff";
+import { listReimbursementConfirmations, listReimbursementConfirmationsInput, saveReimbursementConfirmation, saveReimbursementConfirmationInput } from "@/server/services/reimbursement-confirmations";
 import { getBudgetClosePreview } from "@/server/mcp/budget-close-preview";
 import { budgetClosePreviewInput, saveBudgetCloseDraftInput } from "@/server/features/budget-close-contracts";
 import { getBudgetCloseDraft, saveBudgetCloseDraft } from "@/server/services/budget-close-draft";
@@ -16,6 +17,12 @@ export const overviewRouter = router({
   ),
   saveBudgetCloseDraft: protectedProcedure.input(saveBudgetCloseDraftInput).mutation(({ ctx, input }) =>
     saveBudgetCloseDraft(ctx.db, ctx.session.user.id, input),
+  ),
+  listReimbursementConfirmations: protectedProcedure.input(listReimbursementConfirmationsInput).query(({ ctx }) =>
+    listReimbursementConfirmations(ctx.db, ctx.session.user.id),
+  ),
+  saveReimbursementConfirmation: protectedProcedure.input(saveReimbursementConfirmationInput).mutation(({ ctx, input }) =>
+    saveReimbursementConfirmation(ctx.db, ctx.session.user.id, input),
   ),
   getSpendableBudget: protectedProcedure.input(spendableBudgetInput).query(({ ctx, input }) =>
     getSpendableBudget(ctx.db, ctx.session.user.id, input),
