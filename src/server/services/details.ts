@@ -224,6 +224,7 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
       amountTo: movement.amountTo?.toString() ?? null,
       occurredAt: movement.occurredAt.toISOString(),
       bucketDelta: movement.bucketDelta?.toString() ?? null,
+      bucketCoveredDelta: movement.bucketCoveredDelta?.toString() ?? null,
       reserveDelta: movement.reserveDelta?.toString() ?? null,
       reserveCurrency: movement.reserveCurrency,
       currencyFrom: movement.currencyFrom,

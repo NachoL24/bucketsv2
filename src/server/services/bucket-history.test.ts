@@ -58,6 +58,23 @@ describe("bucketHistory", () => {
     expect(rows[0]).toMatchObject({ allocated: "17", available: "17" });
   });
 
+  it.each(["expense", "credit_expense"])("ignora la parte propia cero en un %s recuperable al 100%", (type) => {
+    const rows = bucketHistory([{ periodStart: "2026-07-01", allocated: "1000" }], [{
+      type, bucketId: B, amountFrom: type === "expense" ? "400" : null,
+      amountTo: type === "credit_expense" ? "400" : null, occurredAt: "2026-07-04T12:00:00Z",
+      bucketDelta: null, reserveDelta: null, bucketCoveredDelta: "0",
+    }], B, "ARS");
+    expect(rows[0]).toMatchObject({ spent: "0", available: "1000" });
+  });
+
+  it("mantiene el importe bruto para crédito legado sin ningún marcador", () => {
+    const rows = bucketHistory([], [{
+      type: "credit_expense", bucketId: B, amountFrom: null, amountTo: "400",
+      occurredAt: "2026-07-04T12:00:00Z", bucketCoveredDelta: null,
+    }], B, "ARS");
+    expect(rows[0]).toMatchObject({ spent: "400", available: "-400" });
+  });
+
   it("spent de un movimiento marcado = |bucketDelta| + |reserveDelta| convertido", () => {
     const rows = bucketHistory([], [{
       type: "credit_expense", bucketId: "b1", amountFrom: null, amountTo: "100",

@@ -184,6 +184,14 @@ function addSlice(s: BucketSlices, bucketCurrency: string, ccy: string, amt: Dec
 // - credit_payment: firme del bucket de pago baja por amountFrom (sin cambios).
 // - bucket_transfer / expense legado: bucketDelta firme (sin cambios).
 // Precondición: bucketId ≠ bucketToId en credit_expense (la categoría nunca es el bucket de pago; lo garantiza assertNotPaymentBucket).
+// A stored zero is intent, not missing data. New zero-share expenses can
+// have no firm or FX debit, but their coverage marker is explicitly zero.
+export function hasCategorySliceBreakdown(
+  movement: Partial<Pick<MovementLeg, "bucketDelta" | "bucketCoveredDelta" | "reserveDelta">>,
+): boolean {
+  return movement.bucketDelta != null || movement.bucketCoveredDelta != null || movement.reserveDelta != null;
+}
+
 export function isCreditBudgetEffect(m: MovementLeg): boolean {
   return m.type === "credit_expense" || (m.source === "recovery_cancellation" && m.bucketCoveredDelta != null);
 }
@@ -196,7 +204,7 @@ export function bucketSliceEffects(
   const s: BucketSlices = { firm: new Decimal(0), reserves: {} };
   for (const m of movements) {
     if (isCreditBudgetEffect(m)) {
-      const marked = m.reserveDelta != null || m.bucketDelta != null;
+      const marked = hasCategorySliceBreakdown(m);
 
       if (m.bucketId === bucketId) {
         if (marked) {

@@ -7,6 +7,8 @@ import { createMovement } from "@/server/services/movements";
 import { accountBalanceFor, bucketSlicesFor } from "@/server/services/bucket-queries";
 import { getOverview } from "@/server/services/overview";
 import { createCreditCard } from "@/server/services/credit-cards";
+import { bucketDetailForUser } from "@/server/services/details";
+import { createInput } from "@/server/trpc/routers/movement";
 import type { Account, Bucket } from "@prisma/client";
 
 let userId: string;
@@ -372,6 +374,26 @@ describe("createMovement: credit_expense (cross-moneda + split)", () => {
     const pago = await bucketSlicesFor(db, visaArs.paymentBucketId!);
     expect(pago.firm.toString()).toBe("0");
     expect((pago.reserves["USD"] ?? new Decimal(0)).toString()).toBe("46.1538");
+  });
+
+  it("conserva deuda y recupero sin consumir la categoría ni crear cobertura para una compra 100% a recuperar", async () => {
+    const input = createInput.parse({
+      type: "credit_expense", accountToId: visaArs.id, bucketId: superBucket.id,
+      amountTo: "250000", bucketAmount: "0", sharedWith: "Contacto de prueba",
+      occurredAt: "2026-07-10T15:00:00.000Z",
+    });
+    const movement = await createMovement(db, userId, input);
+    expect(movement.bucketCoveredDelta?.toString()).toBe("0");
+    expect((await accountBalanceFor(db, visaArs.id)).toString()).toBe("250000");
+    expect((await db.recovery.findFirstOrThrow({ where: { movementId: movement.id } })).amount.toString()).toBe("250000");
+    const category = await bucketSlicesFor(db, superBucket.id);
+    expect(category.firm.toString()).toBe("0");
+    expect(category.reserves.USD?.toString()).toBe("200");
+    const payment = await bucketSlicesFor(db, visaArs.paymentBucketId!);
+    expect(payment.firm.toString()).toBe("0");
+    expect(Object.keys(payment.reserves)).toHaveLength(0);
+    const detail = await bucketDetailForUser(db, userId, superBucket.id);
+    expect(detail.history).toMatchObject([{ month: "2026-07-01", spent: "0", available: "260000" }]);
   });
 
   it("credit_expense rechaza mi parte mayor al total (split inválido)", async () => {
