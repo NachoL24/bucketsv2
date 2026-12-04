@@ -16,6 +16,18 @@ const positive = (d: Decimal) => Decimal.max(d, 0);
 export type BudgetCurrency = "ARS" | "USD";
 export type BudgetPlan = { currency: BudgetCurrency; month: string; envelopes: { bucketId: string; remaining: string }[] };
 
+export function localBudgetMonths(asOf: Date, timeZone: string) {
+  const dateParts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timeZone, year: "numeric", month: "2-digit",
+  }).formatToParts(asOf);
+  const year = Number(dateParts.find((p) => p.type === "year")?.value);
+  const month = Number(dateParts.find((p) => p.type === "month")?.value);
+  const monthLabel = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
+  const currentMonth = monthLabel(year, month);
+  const nextMonth = month === 12 ? monthLabel(year + 1, 1) : monthLabel(year, month + 1);
+  return { currentMonth, nextMonth };
+}
+
 export function previewBudgetClose(
   overview: Snapshot,
   planned: Planned[],
@@ -62,14 +74,7 @@ export function previewBudgetClose(
     return fxConvert(value, currency, options.currency, rate);
   };
 
-  const dateParts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: options.timeZone, year: "numeric", month: "2-digit",
-  }).formatToParts(asOf);
-  const year = Number(dateParts.find((p) => p.type === "year")?.value);
-  const month = Number(dateParts.find((p) => p.type === "month")?.value);
-  const monthLabel = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
-  const currentMonth = monthLabel(year, month);
-  const nextMonth = month === 12 ? monthLabel(year + 1, 1) : monthLabel(year, month + 1);
+  const { currentMonth, nextMonth } = localBudgetMonths(asOf, options.timeZone);
   const cash = sum(overview.accounts.filter((a) => a.type !== "credit_card").map((a) => budgetValue(a.balance, a.currency)));
   const protectedBalances = new Map(overview.accounts.filter((a) => protectedAccountIds.has(a.id))
     .map((a) => [a.id, positive(budgetValue(a.balance, a.currency))]));

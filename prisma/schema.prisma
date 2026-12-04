@@ -108,6 +108,7 @@ model User {
   contacts                Contact[]
   installmentSeries InstallmentSeries[]
   categorizationRules CategorizationRule[]
+  budgetCloseDrafts    BudgetCloseDraft[]
 
   @@map("users")
 }
@@ -735,4 +736,19 @@ model CardStatementEntry {
 
   @@index([statementId], map: "card_statement_entries_statement_idx")
   @@map("card_statement_entries")
+}
+
+// Explicitly saved simulation inputs; never an allocation, closing snapshot or ledger entry.
+model BudgetCloseDraft {
+  userId    String   @map("user_id") @db.Uuid
+  month     String   @db.VarChar(7)
+  currency  Currency
+  snapshot  Json
+  revision  Int      @default(1)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, month], map: "budget_close_drafts_pkey")
+  @@map("budget_close_drafts")
 }

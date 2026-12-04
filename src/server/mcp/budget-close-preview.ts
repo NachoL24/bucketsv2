@@ -1,24 +1,12 @@
 import type { PrismaClient } from "@prisma/client";
-import { z } from "zod";
 
 import { getOverview } from "../services/overview";
 import { previewBudgetClose } from "../services/budget-close-preview";
 
+import { budgetClosePreviewInput, budgetCloseAmountPattern as amountPattern } from "../features/budget-close-contracts";
+export { budgetClosePreviewInput };
+
 const ids = { type: "string", format: "uuid" };
-const amountPattern = "^-?[0-9]{1,18}(?:[.][0-9]{1,24})?$";
-export const budgetClosePreviewInput = z.object({
-  protectedAccountIds: z.array(z.string().uuid()).max(100),
-  protectedBuckets: z.array(z.object({
-    bucketId: z.string().uuid(), backingAccountId: z.string().uuid().optional(),
-  }).strict()).max(100),
-  scenarioRateArsPerUsd: z.string().regex(/^[0-9]{1,10}(?:[.][0-9]{1,8})?$/).optional(),
-  plan: z.object({
-    currency: z.enum(["ARS", "USD"]), month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
-    envelopes: z.array(z.object({
-      bucketId: z.string().uuid(), remaining: z.string().regex(new RegExp(amountPattern)),
-    }).strict()),
-  }).strict().optional(),
-}).strict();
 
 export const budgetClosePreviewToolDefinition = {
   name: "preview_budget_close",

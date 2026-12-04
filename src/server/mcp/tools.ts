@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { reimbursementConfirmationTools, handleReimbursementConfirmationTool } from "./reimbursement-confirmations";
 import { cardStatementTools, handleCardStatementTool } from "./card-statements";
+import { budgetCloseDraftToolDefinitions } from "./budget-close-draft";
+import { getBudgetCloseDraft, saveBudgetCloseDraft } from "../services/budget-close-draft";
 import { budgetClosePreviewToolDefinition, getBudgetClosePreview } from "./budget-close-preview";
 import { budgetReimbursementProjectionToolDefinition, previewBudgetReimbursements } from "./budget-reimbursement-projection";
 import { archiveAccount } from "../services/account-archive";
@@ -39,6 +41,7 @@ export const toolDefinitions = [
   ...reimbursementConfirmationTools,
   budgetReimbursementProjectionToolDefinition,
   budgetClosePreviewToolDefinition,
+  ...budgetCloseDraftToolDefinitions,
   ...installmentToolDefinitions,
   spendableBudgetToolDefinition,
   ...cardPaymentToolDefinitions,
@@ -591,6 +594,8 @@ export async function handleToolCall(
     case "save_card_cycle": return handleCardStatementTool(db, userId, toolName, args);
     case "preview_budget_reimbursements": return previewBudgetReimbursements(db, userId, args);
     case "preview_budget_close": return getBudgetClosePreview(db, userId, args);
+    case "get_budget_close_draft": return getBudgetCloseDraft(db, userId);
+    case "save_budget_close_draft": return saveBudgetCloseDraft(db, userId, args);
     case "convert_expense_to_installments":
     case "list_installment_series":
     case "create_installment_series":

@@ -10,6 +10,12 @@ type Protection = { protectedAccountIds: string[]; protectedBuckets: { bucketId:
 
 export default function BudgetClosePage() {
   const overview = api.overview.get.useQuery();
+  const saved = api.overview.getBudgetCloseDraft.useQuery(undefined, { refetchOnWindowFocus: false });
+  const utils = api.useUtils();
+  const saveDraft = api.overview.saveBudgetCloseDraft.useMutation({
+    onSuccess: () => utils.overview.getBudgetCloseDraft.invalidate(),
+  });
+  const draft = saved.data?.draft;
   const [accounts, setAccounts] = useState<string[]>([]);
   const [buckets, setBuckets] = useState<Record<string, string>>({});
   const [request, setRequest] = useState<Protection | null>(null);
@@ -38,6 +44,27 @@ export default function BudgetClosePage() {
           Simulá abrir el mes siguiente sin cambiar saldos, sobres ni movimientos.
         </p>
       </header>
+      <aside className="space-y-2 rounded-xl border border-border bg-card p-4" aria-label="Borrador mensual">
+        <h2 className="font-semibold">Borrador guardado</h2>
+        <p className="text-sm text-muted-foreground">
+          Guardá los importes y las protecciones para volver a simular. El borrador no se aplica automáticamente ni se actualiza con gastos nuevos.
+        </p>
+        {saved.isError && <p role="alert">No se pudo consultar el borrador.</p>}
+        {draft?.issue && <p role="alert">{draft.issue} El borrador no se aplicó.</p>}
+        {draft?.input && (
+          <button type="button" className="text-sm underline" onClick={() => {
+            const input = draft.input;
+            if (!input) return;
+            const protection = { protectedAccountIds: input.protectedAccountIds, protectedBuckets: input.protectedBuckets };
+            setAccounts(protection.protectedAccountIds);
+            setBuckets(Object.fromEntries(protection.protectedBuckets.map((p) => [p.bucketId, p.backingAccountId ?? ""])));
+            setFixedPlan(input.plan);
+            setScenario(undefined);
+            setScenarioDraft("");
+            setRequest(protection);
+          }}>Usar el borrador guardado ({draft.input.plan.month})</button>
+        )}
+      </aside>
       {overview.isPending ? <p role="status">Cargando cuentas y sobres…</p> : overview.isError ? (
         <p role="alert">No se pudieron cargar las cuentas y los sobres.</p>
       ) : (
@@ -132,7 +159,7 @@ export default function BudgetClosePage() {
           <div className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-6">
             <h2 className="font-semibold">{result.currentMonth} → {result.nextMonth}</h2>
             <p className="text-sm text-muted-foreground">
-              {result.planSource === "fixed_single_currency" ? "Plan fijo para esta sesión. Los sobres no cambian con la cotización." : "Propuesta basada en saldos actuales acumulados. No es un cierre histórico."}
+              {result.planSource === "fixed_single_currency" ? "Plan fijo de simulación. Los sobres no cambian con la cotización ni se actualizan con movimientos nuevos." : "Propuesta basada en saldos actuales acumulados. No es un cierre histórico."}
               {result.reference.arsPerUsd ? ` Referencia ${result.reference.source === "scenario" ? "simulada" : "manual"}: ${result.reference.arsPerUsd} ARS por USD.` : ""}
             </p>
             {result.valuationIncomplete && <p role="status" className="text-sm text-warning">Falta una cotización válida para calcular los importes entre monedas.</p>}
@@ -148,6 +175,22 @@ export default function BudgetClosePage() {
                 <dd className="text-xl font-semibold tabular-nums">{format(amount)}</dd>
               </div>)}
             </dl>
+            {result.reusablePlan && request && saved.isSuccess && (
+              <div className="space-y-2">
+                <button type="button" className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50"
+                  disabled={saveDraft.isPending || saved.isFetching} onClick={() => {
+                    if (!result.reusablePlan) return;
+                    saveDraft.mutate({ ...request, plan: result.reusablePlan, expectedRevision: draft?.revision ?? null });
+                  }}>{draft ? "Reemplazar borrador guardado" : "Guardar como borrador del mes"}</button>
+                {saveDraft.isSuccess && <p role="status" className="text-sm">Borrador guardado, sin modificar saldos.</p>}
+                {saveDraft.isError && <div role="alert" className="space-y-1 text-sm">
+                  <p>{saveDraft.error.message}</p>
+                  <button type="button" className="underline" onClick={() => { saveDraft.reset(); void saved.refetch(); }}>
+                    Volver a consultar el borrador
+                  </button>
+                </div>}
+              </div>
+            )}
             {result.reusablePlan && !fixedPlan && <button type="button" className="text-sm underline" onClick={() => setFixedPlan(result.reusablePlan ?? undefined)}>
               Fijar estos importes para comparar la cotización en esta sesión
             </button>}
