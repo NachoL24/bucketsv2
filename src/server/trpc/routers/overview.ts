@@ -1,3 +1,4 @@
+import { listReimbursementConfirmations, listReimbursementConfirmationsInput, saveReimbursementConfirmation, saveReimbursementConfirmationInput } from "@/server/services/reimbursement-confirmations";
 import { budgetClosePreviewInput, getBudgetClosePreview } from "@/server/mcp/budget-close-preview";
 import { budgetReimbursementProjectionInput, previewBudgetReimbursements } from "@/server/mcp/budget-reimbursement-projection";
 import { getSpendableBudget, spendableBudgetInput } from "@/server/mcp/spendable-budget";
@@ -5,6 +6,12 @@ import { getOverview } from "@/server/services/overview";
 import { protectedProcedure, router } from "../trpc";
 
 export const overviewRouter = router({
+  listReimbursementConfirmations: protectedProcedure.input(listReimbursementConfirmationsInput).query(({ ctx }) =>
+    listReimbursementConfirmations(ctx.db, ctx.session.user.id),
+  ),
+  saveReimbursementConfirmation: protectedProcedure.input(saveReimbursementConfirmationInput).mutation(({ ctx, input }) =>
+    saveReimbursementConfirmation(ctx.db, ctx.session.user.id, input),
+  ),
   getSpendableBudget: protectedProcedure.input(spendableBudgetInput).query(({ ctx, input }) =>
     getSpendableBudget(ctx.db, ctx.session.user.id, input),
   ),
