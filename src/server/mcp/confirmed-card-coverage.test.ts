@@ -44,3 +44,13 @@ describe("confirmed third-party coverage of a card charge", () => {
       .toEqual([]);
   });
 });
+it("uses the stored charge deadline and prior statement allocation without re-entering dates", async () => {
+  const purchase = { ...open, movement: { ...movement, cardStatementEntry: { kind: "charge",
+    statement: { accountId: "card", closedOn: new Date("2026-12-30"), dueOn: new Date("2027-01-08") } } } };
+  const prior = { ...payment, cardStatementEntry: { kind: "payment", amountApplied: "100000",
+    statement: { accountId: "card", closedOn: new Date("2026-11-26") } } };
+  const input = { ...row, statementDueOn: undefined };
+  expect((await read([purchase], [prior], [input])).cards).toEqual([{ cardId: "card", amount: "100000" }]);
+  expect((await read([purchase], [prior], [{ ...input, statementDueOn: "2027-01-10" }])).cards).toEqual([]);
+  expect((await read([open], [prior], [input])).cards).toEqual([]);
+});
