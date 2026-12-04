@@ -1,9 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { budgetClosePreviewToolDefinition, getBudgetClosePreview } from "./budget-close-preview";
+import { cardStatementTools, handleCardStatementTool } from "./card-statements";
 import { budgetCloseCutoffToolDefinition } from "./budget-close-cutoff";
 import { getBudgetCloseCutoff } from "../services/budget-close-cutoff";
 import { budgetCloseDraftToolDefinitions } from "./budget-close-draft";
 import { getBudgetCloseDraft, saveBudgetCloseDraft } from "../services/budget-close-draft";
+import { budgetClosePreviewToolDefinition, getBudgetClosePreview } from "./budget-close-preview";
+import { budgetReimbursementProjectionToolDefinition, previewBudgetReimbursements } from "./budget-reimbursement-projection";
 import { archiveAccount } from "../services/account-archive";
 import { exchangeAllocationToolDefinitions, handleExchangeAllocationToolCall } from "./exchange-allocations";
 import { cardPaymentToolDefinitions, handleCardPaymentToolCall } from "./card-payment";
@@ -36,6 +38,8 @@ import { correctPaymentMethod, paymentCorrectionOptions, previewPaymentCorrectio
 // ─── Tool Definitions & Schemas ──────────────────────────────────────────────
 
 export const toolDefinitions = [
+  ...cardStatementTools,
+  budgetReimbursementProjectionToolDefinition,
   budgetClosePreviewToolDefinition,
   ...budgetCloseDraftToolDefinitions,
   budgetCloseCutoffToolDefinition,
@@ -585,10 +589,13 @@ export async function handleToolCall(
 ): Promise<any> {
   assertToolScope(toolName, scopes);
   switch (toolName) {
+    case "list_card_cycles":
+    case "save_card_cycle": return handleCardStatementTool(db, userId, toolName, args);
+    case "preview_budget_reimbursements": return previewBudgetReimbursements(db, userId, args);
+    case "preview_budget_close": return getBudgetClosePreview(db, userId, args);
     case "get_budget_close_cutoff": return getBudgetCloseCutoff(db, userId, args);
     case "get_budget_close_draft": return getBudgetCloseDraft(db, userId);
     case "save_budget_close_draft": return saveBudgetCloseDraft(db, userId, args);
-    case "preview_budget_close": return getBudgetClosePreview(db, userId, args);
     case "convert_expense_to_installments":
     case "list_installment_series":
     case "create_installment_series":
