@@ -13,6 +13,15 @@ function next(month: string) {
   return number === 12 ? `${year + 1}-01` : `${year}-${String(number + 1).padStart(2, "0")}`;
 }
 
+const cutoffCache = new Map<string, number | null>();
+const maxCachedCutoffs = 96;
+const offsetWindowMs = 26 * 60 * 60 * 1000;
+
+function rememberCutoff(key: string, cutoff: number | null) {
+  if (cutoffCache.size >= maxCachedCutoffs) cutoffCache.delete(cutoffCache.keys().next().value!);
+  cutoffCache.set(key, cutoff);
+}
+
 export function cutoffCalendar(timeZone: string) {
   const calendar = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit" });
   function monthOf(date: Date) {
@@ -20,22 +29,39 @@ export function cutoffCalendar(timeZone: string) {
     const part = (type: "month" | "year") => parts.find((item) => item.type === type)!.value;
     return `${part("year")}-${part("month")}`;
   }
-  // Find the real first instant in the local calendar month, including zones
-  // with offset transitions at the month boundary. Bracket UTC midnight using
-  // an offset buffer wider than supported IANA offsets.
+  function ambiguous(): never {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "No se pudo verificar un único corte: el reloj local vuelve al mes anterior." });
+  }
+
+  // Month membership is not monotonic across a rollback. IANA UTC offsets and
+  // transitions use whole seconds; check each second across the UTC-offset
+  // window around midnight. Never provide one range for a split local month.
   function firstLocalInstant(month: string) {
+    const key = `${timeZone}:${month}`;
+    const cached = cutoffCache.get(key);
+    if (cached === null) ambiguous();
+    if (cached !== undefined) return new Date(cached);
+
     const midnight = Date.parse(`${month}-01T00:00:00.000Z`);
-    let low = midnight - 2 * 86_400_000;
-    let high = midnight + 2 * 86_400_000;
+    const low = midnight - offsetWindowMs;
+    const high = midnight + offsetWindowMs;
     if (!Number.isFinite(midnight) || monthOf(new Date(low)) >= month || monthOf(new Date(high)) !== month) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "No se pudo verificar el límite del mes local." });
     }
-    while (high - low > 1) {
-      const mid = Math.floor((low + high) / 2);
-      if (monthOf(new Date(mid)) < month) low = mid;
-      else high = mid;
+    const targetLabel = calendar.format(high);
+    let first: number | undefined;
+    for (let instant = low + 1000; instant <= high; instant += 1000) {
+      if (calendar.format(instant) === targetLabel) first ??= instant;
+      else if (first !== undefined) {
+        rememberCutoff(key, null);
+        ambiguous();
+      }
     }
-    return new Date(high);
+    if (first === undefined) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "No se pudo verificar el límite del mes local." });
+    }
+    rememberCutoff(key, first);
+    return new Date(first);
   }
   return { monthOf, firstLocalInstant };
 }

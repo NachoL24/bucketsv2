@@ -10,6 +10,24 @@ describe("read-only local month cutoff guard", () => {
     expect(calendar.monthOf(new Date("2026-12-01T03:00:00.000Z"))).toBe("2026-12");
   });
 
+  it("refuses a split local month at the St. John's midnight rollback without reading the ledger", async () => {
+    const timezone = "America/St_Johns";
+    const calendar = cutoffCalendar(timezone);
+    expect(calendar.monthOf(new Date("2009-11-01T02:30:00.000Z"))).toBe("2009-11");
+    expect(calendar.monthOf(new Date("2009-11-01T02:31:00.000Z"))).toBe("2009-10");
+    expect(calendar.monthOf(new Date("2009-11-01T03:30:00.000Z"))).toBe("2009-11");
+
+    const count = vi.fn();
+    const tx = {
+      user: { findUniqueOrThrow: vi.fn().mockResolvedValue({ timezone }) },
+      movement: { count },
+    };
+    const db = { $transaction: vi.fn((fn) => fn(tx)) } as unknown as PrismaClient;
+    await expect(getBudgetCloseCutoff(db, "u", { month: "2009-10" }, new Date("2009-11-04T12:00Z")))
+      .rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringMatching(/único corte/) });
+    expect(count).not.toHaveBeenCalled();
+  });
+
   it("preserves existing December activity and distinguishes November backfills from edits", async () => {
     const cutoff = new Date("2026-12-01T03:00:00.000Z");
     const close = new Date("2026-11-28T15:00:00Z");
