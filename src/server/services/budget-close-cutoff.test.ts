@@ -10,13 +10,24 @@ describe("read-only local month cutoff guard", () => {
     expect(calendar.monthOf(new Date("2026-12-01T03:00:00.000Z"))).toBe("2026-12");
   });
 
-  it("refuses a split local month at the St. John's midnight rollback without reading the ledger", async () => {
-    const timezone = "America/St_Johns";
-    const calendar = cutoffCalendar(timezone);
-    expect(calendar.monthOf(new Date("2009-11-01T02:30:00.000Z"))).toBe("2009-11");
-    expect(calendar.monthOf(new Date("2009-11-01T02:31:00.000Z"))).toBe("2009-10");
-    expect(calendar.monthOf(new Date("2009-11-01T03:30:00.000Z"))).toBe("2009-11");
+  it("supports UTC and refuses Buenos Aires outside the reviewed fixed-offset interval", () => {
+    expect(cutoffCalendar("UTC").firstLocalInstant("2026-12").toISOString()).toBe("2026-12-01T00:00:00.000Z");
+    expect(cutoffCalendar("Etc/UTC").firstLocalInstant("2026-12").toISOString()).toBe("2026-12-01T00:00:00.000Z");
+    const art = cutoffCalendar("America/Argentina/Buenos_Aires");
+    expect(art.firstLocalInstant("2010-01").toISOString()).toBe("2010-01-01T03:00:00.000Z");
+    expect(art.firstLocalInstant("2028-01").toISOString()).toBe("2028-01-01T03:00:00.000Z");
+    expect(() => art.firstLocalInstant("2009-11")).toThrow(/intervalo histórico/);
+    expect(() => art.firstLocalInstant("2028-02")).toThrow(/intervalo histórico/);
+  });
 
+  it("refuses unsupported zones including the St. John's midnight rollback without reading the ledger", async () => {
+    const timezone = "America/St_Johns";
+    // November briefly started at 02:30Z, fell back into October at
+    // 02:31Z, and did not start again until 03:30Z.
+    const month = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, month: "2-digit" });
+    expect(month.format(new Date("2009-11-01T02:30:00.000Z"))).toBe("11");
+    expect(month.format(new Date("2009-11-01T02:31:00.000Z"))).toBe("10");
+    expect(month.format(new Date("2009-11-01T03:30:00.000Z"))).toBe("11");
     const count = vi.fn();
     const tx = {
       user: { findUniqueOrThrow: vi.fn().mockResolvedValue({ timezone }) },
@@ -24,7 +35,7 @@ describe("read-only local month cutoff guard", () => {
     };
     const db = { $transaction: vi.fn((fn) => fn(tx)) } as unknown as PrismaClient;
     await expect(getBudgetCloseCutoff(db, "u", { month: "2009-10" }, new Date("2009-11-04T12:00Z")))
-      .rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringMatching(/único corte/) });
+      .rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringMatching(/no está habilitado/) });
     expect(count).not.toHaveBeenCalled();
   });
 

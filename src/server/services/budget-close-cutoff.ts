@@ -13,56 +13,58 @@ function next(month: string) {
   return number === 12 ? `${year + 1}-01` : `${year}-${String(number + 1).padStart(2, "0")}`;
 }
 
-const cutoffCache = new Map<string, number | null>();
-const maxCachedCutoffs = 96;
-const offsetWindowMs = 26 * 60 * 60 * 1000;
+const buenosAires = "America/Argentina/Buenos_Aires";
+const firstVerifiedArtBoundary = "2010-01";
+const lastVerifiedArtBoundary = "2028-01";
 
-function rememberCutoff(key: string, cutoff: number | null) {
-  if (cutoffCache.size >= maxCachedCutoffs) cutoffCache.delete(cutoffCache.keys().next().value!);
-  cutoffCache.set(key, cutoff);
+function unsupportedTimeZone(): never {
+  throw new TRPCError({
+    code: "BAD_REQUEST",
+    message: "El corte histórico aún no está habilitado para esta zona horaria.",
+  });
 }
 
 export function cutoffCalendar(timeZone: string) {
-  const calendar = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit" });
+  // A single interval requires a verified, fixed offset. No generic fallback
+  // for IANA zones with clock changes, and no scan inside the DB transaction.
+  const isArt = timeZone === buenosAires;
+  if (!isArt && timeZone !== "UTC" && timeZone !== "Etc/UTC") unsupportedTimeZone();
+  const addMs = isArt ? 3 * 60 * 60 * 1000 : 0;
+  const calendar = new Intl.DateTimeFormat("en-CA", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  });
+  function parts(date: Date) {
+    return Object.fromEntries(calendar.formatToParts(date).map(({ type, value }) => [type, value]));
+  }
   function monthOf(date: Date) {
-    const parts = calendar.formatToParts(date);
-    const part = (type: "month" | "year") => parts.find((item) => item.type === type)!.value;
-    return `${part("year")}-${part("month")}`;
-  }
-  function ambiguous(): never {
-    throw new TRPCError({ code: "BAD_REQUEST", message: "No se pudo verificar un único corte: el reloj local vuelve al mes anterior." });
+    const { year, month } = parts(date);
+    return `${year}-${month}`;
   }
 
-  // Month membership is not monotonic across a rollback. IANA UTC offsets and
-  // transitions use whole seconds; check each second across the UTC-offset
-  // window around midnight. Never provide one range for a split local month.
   function firstLocalInstant(month: string) {
-    const key = `${timeZone}:${month}`;
-    const cached = cutoffCache.get(key);
-    if (cached === null) ambiguous();
-    if (cached !== undefined) return new Date(cached);
-
-    const midnight = Date.parse(`${month}-01T00:00:00.000Z`);
-    const low = midnight - offsetWindowMs;
-    const high = midnight + offsetWindowMs;
-    if (!Number.isFinite(midnight) || monthOf(new Date(low)) >= month || monthOf(new Date(high)) !== month) {
-      throw new TRPCError({ code: "BAD_REQUEST", message: "No se pudo verificar el límite del mes local." });
+    // IANA's Buenos Aires series has no transitions in this reviewed window.
+    // Keep an explicit end to avoid assuming future legislative changes cannot
+    // happen. The end is an inclusive boundary, not another month to close.
+    if (isArt && (month < firstVerifiedArtBoundary || month > lastVerifiedArtBoundary)) {
+      throw new TRPCError({
+        code: "BAD_REQUEST",
+        message: "La fecha está fuera del intervalo histórico verificado para Buenos Aires.",
+      });
     }
-    const targetLabel = calendar.format(high);
-    let first: number | undefined;
-    for (let instant = low + 1000; instant <= high; instant += 1000) {
-      if (calendar.format(instant) === targetLabel) first ??= instant;
-      else if (first !== undefined) {
-        rememberCutoff(key, null);
-        ambiguous();
-      }
+    const cut = new Date(Date.parse(`${month}-01T00:00:00.000Z`) + addMs);
+    if (!Number.isFinite(+cut)) throw new TRPCError({ code: "BAD_REQUEST", message: "Mes inválido." });
+    const { year, month: actualMonth, day, hour, minute, second } = parts(cut);
+    const previous = monthOf(new Date(+cut - 1));
+    // Fail closed if the server's time-zone data differs from the verified
+    // boundary specification; do not emit an estimated cutoff.
+    if (`${year}-${actualMonth}` !== month || day !== "01" || hour !== "00" ||
+        minute !== "00" || second !== "00" || previous >= month) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "El límite local no coincide con el horario verificado." });
     }
-    if (first === undefined) {
-      throw new TRPCError({ code: "BAD_REQUEST", message: "No se pudo verificar el límite del mes local." });
-    }
-    rememberCutoff(key, first);
-    return new Date(first);
+    return cut;
   }
+
   return { monthOf, firstLocalInstant };
 }
 
