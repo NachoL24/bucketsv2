@@ -91,6 +91,7 @@ model User {
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
   dashboardPreferences Json? @map("dashboard_preferences")
+  budgetCloseDrafts    BudgetCloseDraft[]
 
   googleIdentity          GoogleIdentity?
   googleLinkIntents        GoogleLinkIntent[]
@@ -110,6 +111,21 @@ model User {
   categorizationRules CategorizationRule[]
 
   @@map("users")
+}
+
+// Explicitly saved simulation inputs; never an allocation, closing snapshot or ledger entry.
+model BudgetCloseDraft {
+  userId    String   @map("user_id") @db.Uuid
+  month     String   @db.VarChar(7)
+  currency  Currency
+  snapshot  Json
+  revision  Int      @default(1)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, month], map: "budget_close_drafts_pkey")
+  @@map("budget_close_drafts")
 }
 
 // Una cuenta = un lugar donde vive plata. Moneda inmutable post-create (se valida

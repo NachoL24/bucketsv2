@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { budgetClosePreviewToolDefinition, getBudgetClosePreview } from "./budget-close-preview";
+import { budgetCloseDraftToolDefinitions } from "./budget-close-draft";
+import { getBudgetCloseDraft, saveBudgetCloseDraft } from "../services/budget-close-draft";
 import { archiveAccount } from "../services/account-archive";
 import { exchangeAllocationToolDefinitions, handleExchangeAllocationToolCall } from "./exchange-allocations";
 import { cardPaymentToolDefinitions, handleCardPaymentToolCall } from "./card-payment";
@@ -33,6 +35,7 @@ import { correctPaymentMethod, paymentCorrectionOptions, previewPaymentCorrectio
 
 export const toolDefinitions = [
   budgetClosePreviewToolDefinition,
+  ...budgetCloseDraftToolDefinitions,
   ...installmentToolDefinitions,
   spendableBudgetToolDefinition,
   ...cardPaymentToolDefinitions,
@@ -579,6 +582,8 @@ export async function handleToolCall(
 ): Promise<any> {
   assertToolScope(toolName, scopes);
   switch (toolName) {
+    case "get_budget_close_draft": return getBudgetCloseDraft(db, userId);
+    case "save_budget_close_draft": return saveBudgetCloseDraft(db, userId, args);
     case "preview_budget_close": return getBudgetClosePreview(db, userId, args);
     case "convert_expense_to_installments":
     case "list_installment_series":

@@ -1,8 +1,16 @@
-import { budgetClosePreviewInput, getBudgetClosePreview } from "@/server/mcp/budget-close-preview";
+import { getBudgetClosePreview } from "@/server/mcp/budget-close-preview";
+import { budgetClosePreviewInput, saveBudgetCloseDraftInput } from "@/server/features/budget-close-contracts";
+import { getBudgetCloseDraft, saveBudgetCloseDraft } from "@/server/services/budget-close-draft";
 import { getOverview } from "@/server/services/overview";
 import { protectedProcedure, router } from "../trpc";
 
 export const overviewRouter = router({
+  getBudgetCloseDraft: protectedProcedure.query(({ ctx }) =>
+    getBudgetCloseDraft(ctx.db, ctx.session.user.id),
+  ),
+  saveBudgetCloseDraft: protectedProcedure.input(saveBudgetCloseDraftInput).mutation(({ ctx, input }) =>
+    saveBudgetCloseDraft(ctx.db, ctx.session.user.id, input),
+  ),
   previewBudgetClose: protectedProcedure.input(budgetClosePreviewInput).query(({ ctx, input }) =>
     getBudgetClosePreview(ctx.db, ctx.session.user.id, input),
   ),
