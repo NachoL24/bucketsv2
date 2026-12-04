@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { budgetClosePreviewToolDefinition, getBudgetClosePreview } from "./budget-close-preview";
+import { budgetCloseCutoffToolDefinition } from "./budget-close-cutoff";
+import { getBudgetCloseCutoff } from "../services/budget-close-cutoff";
 import { budgetCloseDraftToolDefinitions } from "./budget-close-draft";
 import { getBudgetCloseDraft, saveBudgetCloseDraft } from "../services/budget-close-draft";
 import { archiveAccount } from "../services/account-archive";
@@ -36,6 +38,7 @@ import { correctPaymentMethod, paymentCorrectionOptions, previewPaymentCorrectio
 export const toolDefinitions = [
   budgetClosePreviewToolDefinition,
   ...budgetCloseDraftToolDefinitions,
+  budgetCloseCutoffToolDefinition,
   ...installmentToolDefinitions,
   spendableBudgetToolDefinition,
   ...cardPaymentToolDefinitions,
@@ -582,6 +585,7 @@ export async function handleToolCall(
 ): Promise<any> {
   assertToolScope(toolName, scopes);
   switch (toolName) {
+    case "get_budget_close_cutoff": return getBudgetCloseCutoff(db, userId, args);
     case "get_budget_close_draft": return getBudgetCloseDraft(db, userId);
     case "save_budget_close_draft": return saveBudgetCloseDraft(db, userId, args);
     case "preview_budget_close": return getBudgetClosePreview(db, userId, args);
