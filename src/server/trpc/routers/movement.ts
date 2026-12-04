@@ -4,7 +4,7 @@ import { createPurchaseRefund, listPurchaseRefunds, purchaseRefundInput, purchas
 import { z } from "zod";
 import { fxSelectionSchema } from "@/lib/fx-allocation";
 
-import { positiveMoneyString } from "@/lib/validators";
+import { nonNegativeMoneyString, positiveMoneyString } from "@/lib/validators";
 import { createMovement } from "@/server/services/movements";
 import { deleteMovement } from "@/server/services/movement-delete";
 import { protectedProcedure, router } from "../trpc";
@@ -29,7 +29,7 @@ const coreInput = z.discriminatedUnion("type", [
     accountFromId: z.string().uuid(),
     amountFrom: positiveMoneyString,
     bucketId: z.string().uuid().optional(),
-    bucketAmount: positiveMoneyString.optional(),
+    bucketAmount: nonNegativeMoneyString.optional(),
     rate: positiveMoneyString.optional(),
     sharedWith: z.string().trim().min(1).optional(),
     occurredAt,
@@ -86,7 +86,7 @@ const coreInput = z.discriminatedUnion("type", [
     accountToId: z.string().uuid(), // la tarjeta
     bucketId: z.string().uuid(), // categoría
     amountTo: positiveMoneyString,
-    bucketAmount: positiveMoneyString.optional(),
+    bucketAmount: nonNegativeMoneyString.optional(),
     rate: positiveMoneyString.optional(),
     sharedWith: z.string().trim().min(1).optional(),
     occurredAt,

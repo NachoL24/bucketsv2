@@ -840,6 +840,7 @@ export async function handleToolCall(
           amountTo: m.amountTo?.toString() ?? null,
           occurredAt: m.occurredAt.toISOString(),
           bucketDelta: m.bucketDelta?.toString() ?? null,
+          bucketCoveredDelta: m.bucketCoveredDelta?.toString() ?? null,
           reserveDelta: m.reserveDelta?.toString() ?? null,
           reserveCurrency: m.reserveCurrency,
           fxRate: m.fxRate?.toString() ?? null,

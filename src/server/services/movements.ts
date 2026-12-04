@@ -295,6 +295,7 @@ async function createMovementCore(
         const bucket = await loadBucket(db, userId, input.bucketId);
         await assertNotPaymentBucket(db, userId, bucket.id);
         const myShare = money(input.bucketAmount ?? input.amountFrom);
+        if (myShare.isNegative() && !myShare.isZero()) badRequest("Mi parte no puede ser negativa.");
         if (myShare.gt(total)) {
           badRequest("Mi parte no puede superar el total del gasto.");
         }
@@ -585,6 +586,7 @@ async function createMovementCore(
       if (input.sharedWith !== undefined && input.bucketAmount === undefined) {
         badRequest("Un gasto compartido necesita indicar tu parte.");
       }
+      if (myShare.isNegative() && !myShare.isZero()) badRequest("Mi parte no puede ser negativa.");
       if (myShare.gt(money(input.amountTo))) {
         badRequest("Mi parte no puede superar el total del gasto.");
       }

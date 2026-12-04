@@ -2,6 +2,7 @@ import Decimal from "decimal.js";
 import { toZonedTime, format } from "date-fns-tz";
 
 import { money, fxConvert } from "@/lib/money";
+import { hasCategorySliceBreakdown } from "./balances";
 
 const TZ = "America/Argentina/Buenos_Aires";
 
@@ -22,6 +23,7 @@ interface MovementRow {
   amountTo: { toString(): string } | string | number | null;
   occurredAt: string | Date;
   bucketDelta?: { toString(): string } | string | number | null;
+  bucketCoveredDelta?: { toString(): string } | string | number | null;
   reserveDelta?: { toString(): string } | string | number | null;
   reserveCurrency?: string | null;
   currencyFrom?: string | null;
@@ -47,7 +49,7 @@ function spentAmount(m: MovementRow, bucketCurrency?: string): Decimal {
   // Cualquier tipo con bucketDelta explícito es "marcado": expense con split tiene
   // bucketDelta = −(mi parte) y reserveDelta null → debe usar |bucketDelta|, no amountFrom.
   // Un expense viejo sin split tiene bucketDelta = −amountFrom → |bucketDelta| = amountFrom → mismo resultado.
-  const marked = (m.type === "expense" || m.type === "credit_expense" || m.source === "recovery_cancellation") && (m.reserveDelta != null || m.bucketDelta != null);
+  const marked = (m.type === "expense" || m.type === "credit_expense" || m.source === "recovery_cancellation") && hasCategorySliceBreakdown(m);
   if (marked && bucketCurrency) {
     const firm = money(String(m.bucketDelta ?? "0")).abs();
     const res = money(String(m.reserveDelta ?? "0")).abs();
