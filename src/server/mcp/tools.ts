@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { cardStatementTools, handleCardStatementTool } from "./card-statements";
 import { budgetClosePreviewToolDefinition, getBudgetClosePreview } from "./budget-close-preview";
 import { budgetReimbursementProjectionToolDefinition, previewBudgetReimbursements } from "./budget-reimbursement-projection";
 import { archiveAccount } from "../services/account-archive";
@@ -33,6 +34,7 @@ import { correctPaymentMethod, paymentCorrectionOptions, previewPaymentCorrectio
 // ─── Tool Definitions & Schemas ──────────────────────────────────────────────
 
 export const toolDefinitions = [
+  ...cardStatementTools,
   budgetReimbursementProjectionToolDefinition,
   budgetClosePreviewToolDefinition,
   ...installmentToolDefinitions,
@@ -581,6 +583,8 @@ export async function handleToolCall(
 ): Promise<any> {
   assertToolScope(toolName, scopes);
   switch (toolName) {
+    case "list_card_cycles":
+    case "save_card_cycle": return handleCardStatementTool(db, userId, toolName, args);
     case "preview_budget_reimbursements": return previewBudgetReimbursements(db, userId, args);
     case "preview_budget_close": return getBudgetClosePreview(db, userId, args);
     case "convert_expense_to_installments":

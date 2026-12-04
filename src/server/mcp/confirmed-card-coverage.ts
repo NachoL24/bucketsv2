@@ -3,12 +3,10 @@ import Decimal from "decimal.js";
 import { z } from "zod";
 
 import { money } from "@/lib/money";
+import { calendarDay, localCardDay, statementDate } from "../services/card-statements";
 import type { CardCoverage } from "../services/spendable-budget";
 
-const dateInput = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
-  const parsed = new Date(value + "T00:00:00Z");
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-}, "Expected a valid calendar date");
+const dateInput = statementDate;
 
 const positiveAmount = z.string().regex(/^\d{1,14}(?:\.\d{1,4})?$/).refine((value) => money(value).gt(0));
 
@@ -16,7 +14,7 @@ export const confirmation = z.object({
   recoveryId: z.string().uuid(),
   amount: positiveAmount,
   receivedBy: dateInput,
-  statementDueOn: dateInput,
+  statementDueOn: dateInput.optional(),
   priorStatementPayments: z.array(z.object({
     paymentMovementId: z.string().uuid(), statementClosedOn: dateInput, amountApplied: positiveAmount,
   }).strict()).max(20).optional(),
@@ -24,11 +22,7 @@ export const confirmation = z.object({
 
 type Confirmation = z.infer<typeof confirmation>;
 
-function day(value: Date) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/Argentina/Buenos_Aires", year: "numeric", month: "2-digit", day: "2-digit",
-  }).format(value);
-}
+const day = localCardDay;
 
 export function outstandingFloor(charge: Decimal, reductions: Decimal[]) {
   return Decimal.max(0, reductions.reduce((unpaid, reduction) => unpaid.minus(reduction), charge));
@@ -48,6 +42,7 @@ export async function readConfirmedCardCoverage(
     select: { id: true, amount: true, currency: true, movement: { select: {
       id: true, type: true, occurredAt: true, amountTo: true, currencyTo: true,
       accountTo: { select: { id: true, userId: true, type: true, currency: true, archivedAt: true } },
+      cardStatementEntry: { select: { kind: true, statement: { select: { accountId: true, closedOn: true, dueOn: true } } } },
     } } },
   });
   const byId = new Map(open.map((row) => [row.id, row]));
@@ -67,7 +62,19 @@ export async function readConfirmedCardCoverage(
       decisions.push({ recoveryId: row.recoveryId, status: "no_eligible_matched_card_charge" });
       continue;
     }
-    if (row.receivedBy < today || row.receivedBy >= row.statementDueOn || day(m.occurredAt) >= row.statementDueOn) {
+    const linked = m.cardStatementEntry;
+    const storedDue = linked?.kind === "charge" && linked.statement.accountId === a.id &&
+      day(m.occurredAt) <= calendarDay(linked.statement.closedOn) ? calendarDay(linked.statement.dueOn) : null;
+    if (linked && (!storedDue || (row.statementDueOn && storedDue !== row.statementDueOn))) {
+      decisions.push({ recoveryId: row.recoveryId, status: "statement_due_conflict" });
+      continue;
+    }
+    const due = storedDue ?? row.statementDueOn;
+    if (!due) {
+      decisions.push({ recoveryId: row.recoveryId, status: "verified_statement_due_required" });
+      continue;
+    }
+    if (row.receivedBy < today || row.receivedBy >= due || day(m.occurredAt) >= due) {
       decisions.push({ recoveryId: row.recoveryId, status: "not_confirmed_before_due_or_overdue" });
       continue;
     }
@@ -96,7 +103,12 @@ export async function readConfirmedCardCoverage(
       { accountFromId: id, occurredAt: { gte: first } },
       { accountToId: id, occurredAt: { gte: first } },
     ]) },
-    select: { id: true, type: true, occurredAt: true, accountFromId: true, amountFrom: true, accountToId: true, amountTo: true },
+    select: {
+      id: true, type: true, occurredAt: true, accountFromId: true, amountFrom: true, accountToId: true, amountTo: true,
+      cardStatementEntry: { select: {
+        kind: true, amountApplied: true, statement: { select: { accountId: true, closedOn: true } },
+      } },
+    },
   });
   for (const { card, charge, occurredAt, prior } of byCharge.values()) {
     const evidence = new Map(prior.map((p) => [p.paymentMovementId, p]));
@@ -105,7 +117,12 @@ export async function readConfirmedCardCoverage(
       const debit = money(m.accountFromId === card.cardId ? m.amountFrom?.toString() ?? "0" : "0");
       const credit = money(m.accountToId === card.cardId ? m.amountTo?.toString() ?? "0" : "0");
       if (m.type !== "credit_payment") return Decimal.max(0, debit.minus(credit));
-      const verified = evidence.get(m.id);
+      const known = m.cardStatementEntry;
+      const verified = known
+        ? known.kind === "payment" && known.statement.accountId === card.cardId && known.amountApplied
+          ? { amountApplied: known.amountApplied.toString(), statementClosedOn: calendarDay(known.statement.closedOn) }
+          : undefined
+        : evidence.get(m.id);
       const priorAmount = verified && m.accountToId === card.cardId &&
         verified.statementClosedOn < day(occurredAt) && money(verified.amountApplied).lte(credit)
         ? money(verified.amountApplied) : money("0");
