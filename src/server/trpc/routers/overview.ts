@@ -1,9 +1,13 @@
 import { budgetClosePreviewInput, getBudgetClosePreview } from "@/server/mcp/budget-close-preview";
 import { budgetReimbursementProjectionInput, previewBudgetReimbursements } from "@/server/mcp/budget-reimbursement-projection";
+import { getSpendableBudget, spendableBudgetInput } from "@/server/mcp/spendable-budget";
 import { getOverview } from "@/server/services/overview";
 import { protectedProcedure, router } from "../trpc";
 
 export const overviewRouter = router({
+  getSpendableBudget: protectedProcedure.input(spendableBudgetInput).query(({ ctx, input }) =>
+    getSpendableBudget(ctx.db, ctx.session.user.id, input),
+  ),
   previewBudgetReimbursements: protectedProcedure.input(budgetReimbursementProjectionInput).query(({ ctx, input }) =>
     previewBudgetReimbursements(ctx.db, ctx.session.user.id, input),
   ),

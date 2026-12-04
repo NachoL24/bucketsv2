@@ -96,3 +96,27 @@ describe("spendable budget read model", () => {
     expect(result).toMatchObject({ totalSpendableArs: "370000", deductions: { contactPayablesArs: "30000" } });
   });
 });
+
+describe("single Para asignar with matched card coverage", () => {
+  const covered = [{ cardId: "visa", amount: "100000" }];
+  const calculate = (cash: string, posted: string, alreadyReserved = "0", confirmation = covered) =>
+    summarizeSpendableBudget({
+      ...base, accounts: [account("cash", cash), account("visa", posted, "ARS", "payment")],
+      buckets: [bucket("payment", alreadyReserved, true)],
+    }, [], none, confirmation);
+
+  it("does not treat a recovery as cash once the card is paid", () => {
+    expect(calculate("500000", "100000")).toMatchObject({
+      toAssignArs: "500000", deductions: { postedCardDebtArs: "100000", confirmedCardCoverageArs: "100000" },
+    });
+    expect(calculate("400000", "0").toAssignArs).toBe("400000");
+    expect(calculate("500000", "0", "0", []).toAssignArs).toBe("500000");
+  });
+  it("reserves what is not covered and keeps configured allocations intact", () => {
+    expect(calculate("500000", "100000", "0", [{ cardId: "visa", amount: "70000" }]).toAssignArs).toBe("470000");
+    expect(calculate("500000", "100000", "60000")).toMatchObject({
+      toAssignArs: "440000", deductions: { postedCardDebtArs: "100000", confirmedCardCoverageArs: "40000" },
+    });
+    expect(calculate("500000", "100000", "0", [{ cardId: "other", amount: "100000" }]).toAssignArs).toBe("400000");
+  });
+});

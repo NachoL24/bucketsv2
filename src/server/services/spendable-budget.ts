@@ -6,6 +6,7 @@ import type { getOverview } from "./overview";
 
 type Snapshot = Pick<Awaited<ReturnType<typeof getOverview>>, "accounts" | "buckets" | "netWorth" | "fxRateUsdArs">;
 type Planned = { cardId: string; bucketId: string; currency: Currency; amount: string; alreadyConsumed: boolean };
+export type CardCoverage = { cardId: string; amount: string };
 export type Protection = {
   protectedAccountIds: string[];
   protectedBuckets: { bucketId: string; backingAccountId?: string }[];
@@ -13,7 +14,7 @@ export type Protection = {
 
 const positive = (d: Decimal) => Decimal.max(d, 0);
 
-export function summarizeSpendableBudget(overview: Snapshot, planned: Planned[], protection: Protection) {
+export function summarizeSpendableBudget(overview: Snapshot, planned: Planned[], protection: Protection, confirmed: CardCoverage[] = []) {
   const accounts = new Map(overview.accounts.map((a) => [a.id, a]));
   const buckets = new Map(overview.buckets.map((b) => [b.id, b]));
   const protectedAccountIds = new Set(protection.protectedAccountIds);
@@ -79,16 +80,25 @@ export function summarizeSpendableBudget(overview: Snapshot, planned: Planned[],
 
   let postedCardDebt = money("0");
   let extraCardReserve = money("0");
+  let externalCoverage = money("0");
+  const confirmedByCard = new Map<string, Decimal>();
+  for (const item of confirmed) {
+    confirmedByCard.set(item.cardId, (confirmedByCard.get(item.cardId) ?? money("0")).plus(item.amount));
+  }
   for (const card of overview.accounts.filter((a) => a.type === "credit_card")) {
     const debt = positive(ars(card.balance, card.currency));
     postedCardDebt = postedCardDebt.plus(debt);
     const reserved = bucketValues.get(card.paymentBucketId ?? "") ?? money("0");
     // The reserve backs the debt/commitment, so only a genuine excess is an additional hold.
-    extraCardReserve = extraCardReserve.plus(positive(reserved.minus(debt).minus(plannedByCard.get(card.id) ?? 0)));
+    const grossCommitment = debt.plus(plannedByCard.get(card.id) ?? 0);
+    extraCardReserve = extraCardReserve.plus(positive(reserved.minus(grossCommitment)));
+    const eligible = ars(confirmedByCard.get(card.id) ?? "0", card.currency);
+    // Do not release money already explicitly reserved; reduce only the unpaid gap.
+    externalCoverage = externalCoverage.plus(Decimal.min(debt, positive(eligible), positive(grossCommitment.minus(reserved))));
   }
   const futureInstallments = sum([...plannedByCard.values()]);
   const contactPayables = sum(overview.netWorth.contactDebtByCurrency.map((row) => ars(row.amount, row.currency)));
-  const afterHolds = cash.minus(protectedAmount).minus(postedCardDebt).minus(futureInstallments).minus(extraCardReserve).minus(contactPayables);
+  const afterHolds = cash.minus(protectedAmount).minus(postedCardDebt).minus(futureInstallments).minus(extraCardReserve).minus(contactPayables).plus(externalCoverage);
   const spendable = positive(afterHolds);
   const ordinaryBuckets = overview.buckets.filter((b) => !b.isPaymentBucket && !protectedBuckets.has(b.id))
     .map((b) => ({ bucket: b, budget: bucketValues.get(b.id)!,
@@ -111,12 +121,13 @@ export function summarizeSpendableBudget(overview: Snapshot, planned: Planned[],
     })),
     deductions: {
       protectedArs: value(protectedAmount), postedCardDebtArs: value(postedCardDebt),
+      confirmedCardCoverageArs: value(externalCoverage),
       plannedInstallmentsArs: value(futureInstallments), extraCardReserveArs: value(extraCardReserve),
       contactPayablesArs: value(contactPayables),
     },
     caveats: [
       "Protection uses only the explicit selection; other assets remain included.",
-      "Open receivables are excluded until collected. Contact payables are held gross until settled.",
+      "Open receivables are not cash. Eligible confirmed coverage lowers only the matched own-funds card hold. Contact payables are held gross until settled.",
       "Existing cumulative bucket balances are used; this query does not close or reset a month.",
       "An unlinked manual charge can be counted separately from a matching planned installment. Link them explicitly; matches are not inferred.",
       ...(missingFx ? ["Set a valid ARS-per-USD reference to calculate these estimates."] : []),

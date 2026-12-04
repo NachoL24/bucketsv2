@@ -12,7 +12,7 @@ const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
 }, "Expected a valid calendar date");
 const amount = z.string().refine((value) => /^\d{1,14}(?:\.\d{1,4})?$/.test(value) && money(value).gt(0), "Amount must be positive");
 
-export const budgetReimbursementProjectionInput = spendableBudgetInput.extend({
+export const budgetReimbursementProjectionInput = spendableBudgetInput.omit({ confirmedCardReimbursements: true }).extend({
   horizon: calendarDate,
   confirmations: z.array(z.object({
     recoveryId: z.string().uuid(), amount, receivedBy: calendarDate,
@@ -21,12 +21,13 @@ export const budgetReimbursementProjectionInput = spendableBudgetInput.extend({
 
 export const budgetReimbursementProjectionToolDefinition = {
   name: "preview_budget_reimbursements",
-  description: "Read-only ARS comparison of what can be assigned today versus after explicitly confirmed pending reimbursements by the supplied date. Never infer a promised date or amount, never post a receipt. Use list_recoveries for owned open IDs, confirmations are hypothetical inputs and are not saved. Dates are local calendar dates; an upper bound the user confirmed is allowed. The scenario holds other obligations and allocations fixed.",
+  description: "Legacy what-if comparison; for one current Para asignar with confirmed card coverage use get_spendable_budget instead. Read-only ARS comparison of what can be assigned today versus after explicitly confirmed pending reimbursements by the supplied date. Never infer a promised date or amount, never post a receipt. Use list_recoveries for owned open IDs, confirmations are hypothetical inputs and are not saved. Dates are local calendar dates; an upper bound the user confirmed is allowed. The scenario holds other obligations and allocations fixed.",
   inputSchema: {
     type: "object", additionalProperties: false,
     required: ["protectedAccountIds", "protectedBuckets", "horizon", "confirmations"],
     properties: {
-      ...spendableBudgetToolDefinition.inputSchema.properties,
+      protectedAccountIds: spendableBudgetToolDefinition.inputSchema.properties.protectedAccountIds,
+      protectedBuckets: spendableBudgetToolDefinition.inputSchema.properties.protectedBuckets,
       horizon: { type: "string", format: "date" },
       confirmations: { type: "array", maxItems: 100, items: {
         type: "object", required: ["recoveryId", "amount", "receivedBy"], additionalProperties: false,
