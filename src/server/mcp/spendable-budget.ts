@@ -1,11 +1,11 @@
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 
 import { getOverview } from "../services/overview";
 import { summarizeSpendableBudget } from "../services/spendable-budget";
 
 const ids = { type: "string", format: "uuid" };
-const input = z.object({
+export const spendableBudgetInput = z.object({
   protectedAccountIds: z.array(z.string().uuid()).max(100),
   protectedBuckets: z.array(z.object({ bucketId: z.string().uuid(), backingAccountId: z.string().uuid().optional() }).strict()).max(100),
 }).strict();
@@ -25,18 +25,20 @@ export const spendableBudgetToolDefinition = {
   },
 };
 
+export async function readSpendableBudget(tx: Prisma.TransactionClient, userId: string, protection: z.infer<typeof spendableBudgetInput>) {
+  const [overview, planned] = await Promise.all([
+    getOverview(tx, userId),
+    tx.installment.findMany({
+      where: { userId, status: "planned", movementId: null },
+      select: { amount: true, series: { select: { cardId: true, bucketId: true, currency: true, sourceMovementId: true } } },
+    }),
+  ]);
+  return summarizeSpendableBudget(overview, planned.map(({ amount, series }) => ({
+    ...series, amount: amount.toString(), alreadyConsumed: series.sourceMovementId !== null,
+  })), protection);
+}
+
 export async function getSpendableBudget(db: PrismaClient, userId: string, args: unknown) {
-  const protection = input.parse(args);
-  return db.$transaction(async (tx) => {
-    const [overview, planned] = await Promise.all([
-      getOverview(tx, userId),
-      tx.installment.findMany({
-        where: { userId, status: "planned", movementId: null },
-        select: { amount: true, series: { select: { cardId: true, bucketId: true, currency: true, sourceMovementId: true } } },
-      }),
-    ]);
-    return summarizeSpendableBudget(overview, planned.map(({ amount, series }) => ({
-      ...series, amount: amount.toString(), alreadyConsumed: series.sourceMovementId !== null,
-    })), protection);
-  }, { isolationLevel: "RepeatableRead" });
+  const protection = spendableBudgetInput.parse(args);
+  return db.$transaction((tx) => readSpendableBudget(tx, userId, protection), { isolationLevel: "RepeatableRead" });
 }
