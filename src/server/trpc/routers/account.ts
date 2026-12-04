@@ -1,3 +1,4 @@
+import { listCardCycles, listCardCyclesInput, saveCardCycle, saveCardCycleInput } from "@/server/services/card-statements";
 import { archiveAccount } from "@/server/services/account-archive";
 import { TRPCError } from "@trpc/server";
 
@@ -20,6 +21,8 @@ import { protectedProcedure, router } from "../trpc";
 // Path genérico de creación: bank/wallet/cash. La tarjeta de crédito tiene su
 // propio flujo (autocrea + vincula su bucket reserve de pago) — slice de tarjeta.
 export const accountRouter = router({
+  listCardCycles: protectedProcedure.input(listCardCyclesInput).query(({ ctx, input }) => listCardCycles(ctx.db, ctx.session.user.id, input)),
+  saveCardCycle: protectedProcedure.input(saveCardCycleInput).mutation(({ ctx, input }) => saveCardCycle(ctx.db, ctx.session.user.id, input)),
   create: protectedProcedure
     .input(accountCreateInput)
     .mutation(async ({ ctx, input }) => {

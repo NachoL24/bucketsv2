@@ -91,7 +91,6 @@ model User {
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
   dashboardPreferences Json? @map("dashboard_preferences")
-  budgetCloseDrafts    BudgetCloseDraft[]
 
   googleIdentity          GoogleIdentity?
   googleLinkIntents        GoogleLinkIntent[]
@@ -109,23 +108,9 @@ model User {
   contacts                Contact[]
   installmentSeries InstallmentSeries[]
   categorizationRules CategorizationRule[]
+  budgetCloseDrafts    BudgetCloseDraft[]
 
   @@map("users")
-}
-
-// Explicitly saved simulation inputs; never an allocation, closing snapshot or ledger entry.
-model BudgetCloseDraft {
-  userId    String   @map("user_id") @db.Uuid
-  month     String   @db.VarChar(7)
-  currency  Currency
-  snapshot  Json
-  revision  Int      @default(1)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@id([userId, month], map: "budget_close_drafts_pkey")
-  @@map("budget_close_drafts")
 }
 
 // Una cuenta = un lugar donde vive plata. Moneda inmutable post-create (se valida
@@ -142,6 +127,8 @@ model Account {
   // Se autocrea y vincula al crear la tarjeta. FK DEFERRABLE + CHECK (credit_card
   // exige payment_bucket_id) se agregan como raw SQL en la migración (§2.2).
   paymentBucketId String?     @map("payment_bucket_id") @db.Uuid
+  cardClosingDay  Int?        @map("card_closing_day")
+  cardDueDay      Int?        @map("card_due_day")
   archivedAt      DateTime?   @map("archived_at") @db.Timestamptz
   createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz
@@ -153,6 +140,8 @@ model Account {
   movementsTo             Movement[]              @relation("MovementAccountTo")
   recurrentRules          RecurrentRule[]
   reconciliationSnapshots AccountReconciliation[]
+
+  cardStatements          CardStatement[]
 
   @@index([userId], map: "accounts_user_idx")
   @@map("accounts")
@@ -308,6 +297,8 @@ model Movement {
   convertedSeries InstallmentSeries? @relation("InstallmentPurchase")
   deferredSeries InstallmentSeries? @relation("InstallmentDeferral")
   ruleAudits MovementRuleAudit[]
+
+  cardStatementEntry CardStatementEntry?
 
   @@unique([id, userId], map: "movements_id_user_key")
   @@unique([userId, clientMutationId], map: "movements_user_client_mutation_key")
@@ -716,4 +707,45 @@ model ContactMigration {
   detail Json
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   @@map("contact_migrations")
+}
+
+model CardStatement {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  closedOn  DateTime @map("closed_on") @db.Date
+  dueOn     DateTime @map("due_on") @db.Date
+
+  account Account              @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  entries CardStatementEntry[]
+
+  @@unique([accountId, closedOn], map: "card_statements_account_closed_key")
+  @@map("card_statements")
+}
+
+model CardStatementEntry {
+  movementId  String   @id @map("movement_id") @db.Uuid
+  statementId String   @map("statement_id") @db.Uuid
+  kind        String
+  amountApplied Decimal? @map("amount_applied") @db.Decimal(18, 4)
+
+  movement  Movement      @relation(fields: [movementId], references: [id], onDelete: Cascade)
+  statement CardStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
+
+  @@index([statementId], map: "card_statement_entries_statement_idx")
+  @@map("card_statement_entries")
+}
+
+// Explicitly saved simulation inputs; never an allocation, closing snapshot or ledger entry.
+model BudgetCloseDraft {
+  userId    String   @map("user_id") @db.Uuid
+  month     String   @db.VarChar(7)
+  currency  Currency
+  snapshot  Json
+  revision  Int      @default(1)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, month], map: "budget_close_drafts_pkey")
+  @@map("budget_close_drafts")
 }
