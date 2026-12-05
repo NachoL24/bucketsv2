@@ -46,7 +46,7 @@ export async function readBudgetInputs(tx: Prisma.TransactionClient, userId: str
       where: { userId, status: "planned", movementId: null },
       select: { amount: true, series: { select: { cardId: true, bucketId: true, currency: true, sourceMovementId: true } } },
     }),
-    includeSaved ? readSavedReimbursementConfirmations(tx, userId, true) : [],
+    includeSaved ? readSavedReimbursementConfirmations(tx, userId, true, asOf) : [],
   ]);
   const overrideIds = new Set(overrides.map((row) => row.recoveryId));
   const onlySaved = saved.filter((row) => !overrideIds.has(row.recoveryId));
