@@ -39,32 +39,40 @@ export const spendableBudgetToolDefinition = {
   },
 };
 
-export async function readSpendableBudget(tx: Prisma.TransactionClient, userId: string, protection: z.infer<typeof spendableBudgetInput>, includeSaved = true) {
+export async function readBudgetInputs(tx: Prisma.TransactionClient, userId: string, overrides: z.infer<typeof confirmation>[] = [], includeSaved = true, asOf = new Date()) {
   const [overview, planned, saved] = await Promise.all([
     getOverview(tx, userId),
     tx.installment.findMany({
       where: { userId, status: "planned", movementId: null },
       select: { amount: true, series: { select: { cardId: true, bucketId: true, currency: true, sourceMovementId: true } } },
     }),
-    includeSaved ? readSavedReimbursementConfirmations(tx, userId, true) : [],
+    includeSaved ? readSavedReimbursementConfirmations(tx, userId, true, asOf) : [],
   ]);
-  const overrides = protection.confirmedCardReimbursements ?? [];
   const overrideIds = new Set(overrides.map((row) => row.recoveryId));
   const onlySaved = saved.filter((row) => !overrideIds.has(row.recoveryId));
   const coverage = await readConfirmedCardCoverage(tx, userId, [
     ...overrides,
     ...onlySaved.filter((row) => row.status === "confirmed").map((row) =>
       ({ recoveryId: row.recoveryId, amount: row.remainingConfirmedAmount, receivedBy: row.receivedBy })),
-  ]);
+  ], asOf);
   return {
-    ...summarizeSpendableBudget(overview, planned.map(({ amount, series }) => ({
+    overview,
+    planned: planned.map(({ amount, series }) => ({
       ...series, amount: amount.toString(), alreadyConsumed: series.sourceMovementId !== null,
-    })), protection, coverage.cards),
+    })),
+    confirmedCards: coverage.cards,
     cardCoverageChecks: [
       ...coverage.decisions,
       ...onlySaved.filter((row) => row.status !== "confirmed").map(({ recoveryId, status }) => ({ recoveryId, status })),
     ],
   };
+}
+
+export async function readSpendableBudget(tx: Prisma.TransactionClient, userId: string, protection: z.infer<typeof spendableBudgetInput>, includeSaved = true) {
+  const { overview, planned, confirmedCards, cardCoverageChecks } = await readBudgetInputs(
+    tx, userId, protection.confirmedCardReimbursements, includeSaved,
+  );
+  return { ...summarizeSpendableBudget(overview, planned, protection, confirmedCards), cardCoverageChecks };
 }
 
 export async function getSpendableBudget(db: PrismaClient, userId: string, args: unknown) {

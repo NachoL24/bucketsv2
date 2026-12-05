@@ -202,6 +202,7 @@ export default function BudgetClosePage() {
               {([
                 ["Ahorros e inversiones", result.carried.protected],
                 ["Deuda de tarjeta registrada", result.carried.postedCardDebt],
+                ["Reintegros confirmados que cubren tarjeta", result.carried.confirmedCardCoverage],
                 ["Cuotas futuras", result.carried.plannedInstallments],
                 ["Deudas con otras personas", result.carried.contactPayables],
                 ["Reservas de tarjeta pendientes de conciliar", result.carried.unreleasedLegacyCardReserve],
