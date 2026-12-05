@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import Decimal from "decimal.js";
 import type { AgreedContactOffset } from "../features/contact-offset-contract";
-import { readAgreedContactOffset } from "./budget-contact-offset";
+import { readAgreedContactOffset, readAgreedContactOffsetSnapshot } from "./budget-contact-offset";
 
 const conflict = () => new TRPCError({ code: "CONFLICT", message: "La compensación cambió. Volvé a revisar la vista previa." });
 const scope = (userId: string, input: AgreedContactOffset) => ({ userId, contactId: input.contactId, currency: input.currency });
@@ -35,8 +35,8 @@ async function previewInTx(tx: Prisma.TransactionClient, userId: string, input: 
     contactId: input.contactId, currency: input.currency,
     payableMovementIds: [...input.payableMovementIds].sort(), amount: new Decimal(input.amount).toString(),
   };
-  const [preview, previous] = await Promise.all([
-    readAgreedContactOffset(tx, userId, canonical),
+  const [{ preview, historyFingerprint }, previous] = await Promise.all([
+    readAgreedContactOffsetSnapshot(tx, userId, canonical),
     tx.contactBudgetOffset.findFirst({
       where: scope(userId, canonical), orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { id: true, cancelledAt: true },
@@ -44,7 +44,7 @@ async function previewInTx(tx: Prisma.TransactionClient, userId: string, input: 
   ]);
   const activeAgreementId = previous && !previous.cancelledAt ? previous.id : null;
   const previewToken = createHash("sha256").update(JSON.stringify([
-    "contact-budget-offset-v1", userId, canonical, preview, previous?.id ?? null, activeAgreementId,
+    "contact-budget-offset-v2", userId, canonical, preview, historyFingerprint, previous?.id ?? null, activeAgreementId,
   ])).digest("hex");
   return { input: canonical, ...preview, activeAgreementId, previewToken,
     canConfirm: !activeAgreementId && preview.released !== "0" };
@@ -68,7 +68,10 @@ export async function confirmContactBudgetOffset(db: PrismaClient, userId: strin
         // A retry of a prior confirmation, including one later cancelled, must not revive it.
         return { id: existing.id, cancelled: existing.cancelledAt !== null };
       }
-      const current = await previewInTx(tx, userId, input);
+      const current = await previewInTx(tx, userId, input).catch((err: unknown) => {
+        if (err instanceof TRPCError && err.code === "BAD_REQUEST") throw conflict();
+        throw err;
+      });
       if (!current.canConfirm || current.previewToken !== previewToken) throw conflict();
       const row = await tx.contactBudgetOffset.create({
         data: { userId, ...current.input, previewToken }, select: { id: true },
