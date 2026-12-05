@@ -1,6 +1,9 @@
 import type { PrismaClient } from "@prisma/client";
 import { expect, it, vi } from "vitest";
 
+import { budgetClosePreviewInput } from "../features/budget-close-contracts";
+import { budgetClosePreviewToolDefinition } from "./budget-close-preview";
+import { spendableBudgetInput, spendableBudgetToolDefinition } from "./spendable-budget";
 import { getOverview } from "../services/overview";
 import { handleToolCall, toolDefinitions } from "./tools";
 
@@ -166,4 +169,21 @@ it("previews only the three explicitly matched contact-paid purchases in both bu
   expect(findEntries).toHaveBeenCalledWith(expect.objectContaining({
     where: { userId: "owner", contactId, currency: "ARS", contact: { archivedAt: null } },
   }));
+});
+
+it.each([
+  ["0", false], ["000.0000", false], ["0.0000", false],
+  ["0.0001", true], ["00.0100", true], ["0001", true],
+  ["99999999999999.9999", true], ["100000000000000", false],
+  ["0.00001", false], ["-1", false], ["1e2", false], [" 1", false],
+])("matches both advertised contact offset schemas for %s", (amount, valid) => {
+  const id = "a0000000-0000-4000-8000-000000000001";
+  const args = { protectedAccountIds: [], protectedBuckets: [],
+    agreedContactOffset: { contactId: id, currency: "ARS", payableMovementIds: [id], amount } };
+  for (const definition of [spendableBudgetToolDefinition, budgetClosePreviewToolDefinition]) {
+    const { pattern } = definition.inputSchema.properties.agreedContactOffset.properties.amount;
+    expect(new RegExp(pattern).test(amount)).toBe(valid);
+  }
+  expect(spendableBudgetInput.safeParse(args).success).toBe(valid);
+  expect(budgetClosePreviewInput.safeParse(args).success).toBe(valid);
 });

@@ -1,12 +1,12 @@
 import { z } from "zod";
 
-const positiveAmount = "^[0-9]{1,14}(?:[.][0-9]{1,4})?$";
+const positiveAmount = "^(?!0+(?:[.]0+)?$)[0-9]{1,14}(?:[.][0-9]{1,4})?$";
 
 export const agreedContactOffsetInput = z.object({
   contactId: z.string().uuid(),
   currency: z.enum(["ARS", "USD"]),
   payableMovementIds: z.array(z.string().uuid()).min(1).max(30),
-  amount: z.string().regex(new RegExp(positiveAmount)).refine((amount) => /[1-9]/.test(amount)),
+  amount: z.string().regex(new RegExp(positiveAmount)),
 }).strict();
 
 export const agreedContactOffsetSchema = {
