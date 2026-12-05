@@ -5,6 +5,7 @@ import Link from "next/link";
 
 import { formatCurrency } from "@/lib/format";
 import { api } from "@/trpc/react";
+import { ContactBudgetOffsetPanel } from "@/components/contact-budget-offset-panel";
 import { Card, CardContent } from "@/components/ui/card";
 
 export function ContactDetail({ id }: { id: string }) {
@@ -16,6 +17,7 @@ export function ContactDetail({ id }: { id: string }) {
 
   return <section className="space-y-5">
     <header className="space-y-1"><Link href="/contactos" className="text-sm text-primary hover:underline">← Contactos</Link><p className="text-sm text-muted-foreground">Cuenta corriente compartida</p><Link href={`/cuenta-corriente?contactId=${id}`} className="text-primary underline">Liquidar cuenta corriente</Link><h1 className="text-2xl font-semibold tracking-tight">{contact.data.name}</h1></header>
+    <ContactBudgetOffsetPanel id={id} entries={contact.data.entries} />
     <section className="space-y-3"><h2 className="font-semibold">Historial</h2>{contact.data.entries.length === 0 ? <p className="text-sm text-muted-foreground">Todavía no hay movimientos en la cuenta corriente.</p> : contact.data.entries.map((entry) => {
       const contactOwes = !entry.amount.startsWith("-");
       const settled = entry.balanceAfter === "0";

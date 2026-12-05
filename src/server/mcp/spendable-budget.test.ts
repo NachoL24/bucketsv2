@@ -187,3 +187,32 @@ it.each([
   expect(spendableBudgetInput.safeParse(args).success).toBe(valid);
   expect(budgetClosePreviewInput.safeParse(args).success).toBe(valid);
 });
+
+it("uses a saved agreement in both previews and does not stack a same-contact scenario", async () => {
+  const contactId = "a0000000-0000-4000-8000-000000000001";
+  const payable = "b0000000-0000-4000-8000-000000000001";
+  const tx = {
+    user: { findUniqueOrThrow: vi.fn().mockResolvedValue({ defaultCurrency: "ARS", timezone: "America/Argentina/Buenos_Aires" }) },
+    installment: { findMany: vi.fn().mockResolvedValue([]) },
+    recovery: { findMany: vi.fn().mockResolvedValue([]) },
+    contactBudgetOffset: { findMany: vi.fn().mockResolvedValue([{ id: "saved", contactId, currency: "ARS", amount: "90", payableMovementIds: [payable] }]) },
+    contactLedgerEntry: { findMany: vi.fn().mockResolvedValue([
+      { sequence: BigInt(1), kind: "adjustment", amount: "900", sourceMovementId: null, sourceMovement: null },
+      { sequence: BigInt(2), kind: "expense_debt", amount: "-300", sourceMovementId: payable,
+        sourceMovement: { source: "mcp", type: "contact_expense", recoveries: [] } },
+    ]) },
+  };
+  const db = { $transaction: vi.fn(async (fn) => fn(tx)) } as unknown as PrismaClient;
+  vi.mocked(getOverview).mockResolvedValue({
+    accounts: [{ id: "cash", type: "bank", currency: "ARS", balance: "1000" }],
+    buckets: [], fxRateUsdArs: "1745", netWorth: { contactDebtByCurrency: [{ currency: "ARS", amount: "300" }] },
+  } as unknown as Awaited<ReturnType<typeof getOverview>>);
+  const protection = { protectedAccountIds: [], protectedBuckets: [] };
+  await expect(handleToolCall(db, "owner", "get_spendable_budget", protection, ["buckets:read"]))
+    .resolves.toMatchObject({ toAssignArs: "790", savedContactOffsets: [{ id: "saved", status: "active" }] });
+  await expect(handleToolCall(db, "owner", "preview_budget_close", protection, ["buckets:read"]))
+    .resolves.toMatchObject({ close: { toAssignBefore: "790" }, savedContactOffsets: [{ id: "saved", status: "active" }] });
+  const scenario = { ...protection, agreedContactOffset: { contactId, currency: "ARS", amount: "40", payableMovementIds: [payable] } };
+  await expect(handleToolCall(db, "owner", "get_spendable_budget", scenario, ["buckets:read"]))
+    .resolves.toMatchObject({ toAssignArs: "740", savedContactOffsets: [] });
+});

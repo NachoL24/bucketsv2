@@ -55,7 +55,9 @@ export async function appendContactLedgerEntry(db: PrismaClient, userId: string,
 export async function getContactDetail(db: PrismaClient, userId: string, contactId: string) {
   const contact = await db.contact.findFirst({
     where: { id: contactId, userId },
-    include: { ledgerEntries: { orderBy: { sequence: "asc" } } },
+    include: { ledgerEntries: { orderBy: { sequence: "asc" }, include: {
+      reversal: { select: { id: true } }, sourceMovement: { select: { type: true, source: true } },
+    } } },
   });
   if (!contact) throw new TRPCError({ code: "NOT_FOUND", message: "Contacto no encontrado." });
 
@@ -69,6 +71,8 @@ export async function getContactDetail(db: PrismaClient, userId: string, contact
       amount: entry.amount.toString(),
       description: entry.description,
       sourceMovementId: entry.sourceMovementId,
+      canSelectForBudgetOffset: !entry.reversal && !entry.reversesEntryId && entry.sourceMovement?.type === "contact_expense" &&
+        (entry.kind === "expense_debt" || (entry.kind === "adjustment" && entry.sourceMovement.source !== "recovery")) && entry.amount.lt(0),
       createdAt: entry.createdAt,
       balanceAfter: balanceAfter.toString(),
     };

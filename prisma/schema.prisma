@@ -765,7 +765,7 @@ model ContactBudgetOffset {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz
 
-  contact Contact @relation(fields: [contactId, userId], references: [id, userId], onDelete: Cascade, map: "contact_budget_offsets_contact_fkey")
+  contact Contact @relation(fields: [contactId, userId], references: [id, userId], onDelete: Cascade)
 
   @@unique([userId, previewToken], map: "contact_budget_offsets_user_token_key")
   @@index([userId, cancelledAt], map: "contact_budget_offsets_user_cancelled_idx")

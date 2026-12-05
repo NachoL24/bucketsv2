@@ -19,3 +19,6 @@ via web y MCP. Un escenario explícito reemplaza, no suma, un acuerdo para ese
 mismo contacto y moneda solo en esa lectura. El presupuesto deja de contar
 acuerdos no elegibles por reversas, archivo del contacto o falta de saldo.
 No se aplica un cierre mensual real ni se registra una liquidación.
+
+En web se encuentra en la ficha del contacto, bajo «Compensación para el presupuesto».
+La pantalla deja revisar el importe liberado y confirmar o cancelar el acuerdo.
