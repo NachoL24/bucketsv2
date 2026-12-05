@@ -39,11 +39,11 @@ export async function getBudgetClosePreview(db: PrismaClient, userId: string, ar
   const { plan, scenarioRateArsPerUsd, agreedContactOffset, ...protection } = budgetClosePreviewInput.parse(args);
   return db.$transaction(async (tx) => {
     const asOf = new Date();
-    const [{ overview, planned, confirmedCards, contactOffset }, user] = await Promise.all([
+    const [{ overview, planned, confirmedCards, contactOffset, savedContactOffsets, contactOffsets }, user] = await Promise.all([
       readBudgetInputs(tx, userId, [], true, asOf, agreedContactOffset),
       tx.user.findUniqueOrThrow({ where: { id: userId }, select: { defaultCurrency: true, timezone: true } }),
     ]);
     return { ...previewBudgetClose(overview, planned, protection,
-      { currency: user.defaultCurrency, timeZone: user.timezone, plan, scenarioRateArsPerUsd }, asOf, confirmedCards, contactOffset), contactOffset };
+      { currency: user.defaultCurrency, timeZone: user.timezone, plan, scenarioRateArsPerUsd }, asOf, confirmedCards, contactOffsets), contactOffset, savedContactOffsets };
   }, { isolationLevel: "RepeatableRead" });
 }

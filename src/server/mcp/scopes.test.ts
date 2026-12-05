@@ -9,6 +9,10 @@ describe("MCP OAuth scope boundary", () => {
     expect(reads.map((tool) => tool.name).sort()).toEqual([...READ_ONLY_TOOLS].sort());
     expect(reads).toHaveLength(25);
     expect(requiredToolScope("preview_budget_reimbursements")).toBe("buckets:read");
+    expect(requiredToolScope("preview_contact_budget_offset")).toBe("buckets:read");
+    expect(requiredToolScope("list_contact_budget_offsets")).toBe("buckets:read");
+    expect(requiredToolScope("confirm_contact_budget_offset")).toBe("buckets:write");
+    expect(requiredToolScope("cancel_contact_budget_offset")).toBe("buckets:write");
     expect(requiredToolScope("preview_budget_close")).toBe("buckets:read");
     expect(requiredToolScope("get_budget_close_cutoff")).toBe("buckets:read");
     expect(requiredToolScope("get_budget_close_draft")).toBe("buckets:read");

@@ -20,7 +20,7 @@ export type CardCoverage = { cardId: string; amount: string };
 export function computeBudgetHolds(
   overview: Snapshot, planned: Planned[], protection: Protection,
   budgetCurrency: BudgetCurrency, confirmed: CardCoverage[], scenarioRateArsPerUsd?: string,
-  agreedOffset?: ContactOffsetPreview,
+  agreedOffset?: ContactOffsetPreview | ContactOffsetPreview[],
 ) {
   const accounts = new Map(overview.accounts.map((a) => [a.id, a]));
   const buckets = new Map(overview.buckets.map((b) => [b.id, b]));
@@ -109,9 +109,13 @@ export function computeBudgetHolds(
     externalCoverage = externalCoverage.plus(Decimal.min(debt, positive(eligible), positive(grossCommitment.minus(reserved))));
   }
   const futureInstallments = sum([...plannedByCard.values()]);
+  const offsets = Array.isArray(agreedOffset) ? agreedOffset : agreedOffset ? [agreedOffset] : [];
+  const byContactAndCurrency = new Map(offsets.map((offset) => [`${offset.contactId}:${offset.currency}`, offset]));
   let offsetUsed = money("0");
   const contactPayables = sum(overview.netWorth.contactDebtByCurrency.map((row) => {
-    const reduction = row.currency === agreedOffset?.currency ? Decimal.min(positive(money(row.amount)), agreedOffset.released) : money("0");
+    const eligible = sum([...byContactAndCurrency.values()]
+      .filter((offset) => offset.currency === row.currency).map((offset) => money(offset.released)));
+    const reduction = Decimal.min(positive(money(row.amount)), eligible);
     offsetUsed = offsetUsed.plus(budgetValue(reduction, row.currency));
     return budgetValue(money(row.amount).minus(reduction), row.currency);
   }));

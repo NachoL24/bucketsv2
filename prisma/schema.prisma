@@ -437,6 +437,7 @@ model Contact {
 
   user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   settlements ContactSettlement[]
+  budgetOffsets ContactBudgetOffset[]
   ledgerEntries ContactLedgerEntry[]
 
   @@unique([id, userId], map: "contacts_id_user_key")
@@ -751,4 +752,22 @@ model BudgetCloseDraft {
 
   @@id([userId, month], map: "budget_close_drafts_pkey")
   @@map("budget_close_drafts")
+}
+
+model ContactBudgetOffset {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  contactId String @map("contact_id") @db.Uuid
+  currency Currency
+  amount Decimal @db.Decimal(18,4)
+  payableMovementIds String[] @map("payable_movement_ids") @db.Uuid
+  previewToken String @map("preview_token") @db.VarChar(64)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz
+
+  contact Contact @relation(fields: [contactId, userId], references: [id, userId], onDelete: Cascade, map: "contact_budget_offsets_contact_fkey")
+
+  @@unique([userId, previewToken], map: "contact_budget_offsets_user_token_key")
+  @@index([userId, cancelledAt], map: "contact_budget_offsets_user_cancelled_idx")
+  @@map("contact_budget_offsets")
 }

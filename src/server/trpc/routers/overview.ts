@@ -6,9 +6,24 @@ import { getBudgetCloseDraft, saveBudgetCloseDraft } from "@/server/services/bud
 import { budgetReimbursementProjectionInput, previewBudgetReimbursements } from "@/server/mcp/budget-reimbursement-projection";
 import { getSpendableBudget, spendableBudgetInput } from "@/server/mcp/spendable-budget";
 import { getOverview } from "@/server/services/overview";
+import { agreedContactOffsetInput } from "@/server/features/contact-offset-contract";
+import { cancelContactBudgetOffsetInput, confirmContactBudgetOffsetInput } from "@/server/features/saved-contact-budget-offset-contract";
+import { cancelContactBudgetOffset, confirmContactBudgetOffset, listContactBudgetOffsets, previewContactBudgetOffset } from "@/server/services/saved-contact-budget-offset";
 import { protectedProcedure, router } from "../trpc";
 
 export const overviewRouter = router({
+  previewContactBudgetOffset: protectedProcedure.input(agreedContactOffsetInput).query(({ ctx, input }) =>
+    previewContactBudgetOffset(ctx.db, ctx.session.user.id, input),
+  ),
+  listContactBudgetOffsets: protectedProcedure.query(({ ctx }) =>
+    listContactBudgetOffsets(ctx.db, ctx.session.user.id),
+  ),
+  confirmContactBudgetOffset: protectedProcedure.input(confirmContactBudgetOffsetInput).mutation(({ ctx, input }) =>
+    confirmContactBudgetOffset(ctx.db, ctx.session.user.id, input.agreement, input.previewToken),
+  ),
+  cancelContactBudgetOffset: protectedProcedure.input(cancelContactBudgetOffsetInput).mutation(({ ctx, input }) =>
+    cancelContactBudgetOffset(ctx.db, ctx.session.user.id, input.agreementId),
+  ),
   getBudgetCloseCutoff: protectedProcedure.input(budgetCloseCutoffInput).query(({ ctx, input }) =>
     getBudgetCloseCutoff(ctx.db, ctx.session.user.id, input),
   ),
