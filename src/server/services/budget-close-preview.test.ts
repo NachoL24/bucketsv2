@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { summarizeSpendableBudget } from "./spendable-budget";
 import { previewBudgetClose, type BudgetPlan, type Planned } from "./budget-close-preview";
 
 const account = (id: string, balance: string, currency: "ARS" | "USD" = "ARS", paymentBucketId: string | null = null) =>
@@ -79,3 +80,20 @@ describe("budget close preview", () => {
       { ...options, plan }, date)).toThrow("unknown, protected or payment envelope");
   });
 });
+
+it.each([["0", "420000", "0"], ["200000", "590000", "170000"]])(
+  "matches current ARS spendable after applying eligible coverage %s without netting gross debt",
+  (amount, available, applied) => {
+    const snapshot = { ...base, accounts: [account("cash", "600000"), account("usd", "100", "USD"),
+      account("visa", "350000", "ARS", "payment"), account("protected", "40000")],
+    buckets: [bucket("food", "50000"), bucket("payment", "180000", true)] };
+    const protection = { ...none, protectedAccountIds: ["protected"] };
+    const coverage = [{ cardId: "visa", amount }];
+    const close = previewBudgetClose(snapshot, [], protection, options, date, coverage);
+    const current = summarizeSpendableBudget(snapshot, [], protection, coverage);
+    expect(close.close).toMatchObject({ totalSpendableAfter: available, toAssignBefore: current.toAssignArs,
+      plannedAssignmentsCleared: "50000" });
+    expect(close.close.totalSpendableAfter).toBe(current.totalSpendableArs);
+    expect(close.carried).toMatchObject({ postedCardDebt: "350000", confirmedCardCoverage: applied });
+  },
+);
