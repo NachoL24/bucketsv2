@@ -73,3 +73,70 @@ describe("read-only local month cutoff guard", () => {
       .rejects.toThrow(/ya haya terminado/);
   });
 });
+
+it("reconstructs native balances across the local boundary without consuming next-month activity", async () => {
+  const cutoff = new Date("2026-12-01T03:00:00.000Z");
+  const asOf = new Date("2026-12-05T15:00:00.000Z");
+  const initial = new Date("2026-10-31T15:00:00.000Z");
+  const lastNovember = new Date(+cutoff - 1);
+  const base = {
+    type: "expense", source: "mcp", bucket: null, accountFromId: null, accountToId: null,
+    amountFrom: null, amountTo: null, currencyTo: null, bucketId: null, bucketFromId: null,
+    bucketToId: null, bucketDelta: null, bucketCoveredDelta: null, reserveDelta: null, reserveCurrency: null, fxRate: null,
+  };
+  const movements = [
+    { ...base, type: "income", occurredAt: initial, accountToId: "bank", amountTo: "1000" },
+    { ...base, type: "credit_expense", occurredAt: lastNovember, accountToId: "visa", amountTo: "160", currencyTo: "ARS",
+      bucketId: "super", bucketDelta: "-100", bucketCoveredDelta: "0", bucket: { currency: "ARS" } },
+    { ...base, type: "contact_expense", occurredAt: lastNovember, createdAt: cutoff, bucketId: "super", bucketDelta: "-40" },
+    { ...base, type: "credit_payment", occurredAt: cutoff, accountFromId: "bank", accountToId: "visa", amountFrom: "90", amountTo: "90" },
+    { ...base, occurredAt: cutoff, accountFromId: "bank", amountFrom: "50", bucketId: "super", bucketDelta: "-50" },
+    { ...base, occurredAt: new Date(+asOf + 1), accountFromId: "bank", amountFrom: "888", bucketId: "super", bucketDelta: "-888" },
+  ];
+  const findMany = vi.fn().mockResolvedValue(movements);
+  const periods = vi.fn().mockResolvedValue([
+    { bucketId: "super", periodStart: new Date("2026-10-01"), sourceCurrency: "ARS", allocated: "50" },
+    { bucketId: "super", periodStart: new Date("2026-11-01"), sourceCurrency: "USD", allocated: "10" },
+  ]);
+  const tx = {
+    user: { findUniqueOrThrow: vi.fn().mockResolvedValue({ timezone: "America/Argentina/Buenos_Aires" }) },
+    movement: { count: vi.fn().mockResolvedValue(0), findMany },
+    bucketPeriod: { findMany: periods },
+    budgetCloseDraft: { findUnique: vi.fn().mockResolvedValue(null) },
+    account: { findMany: vi.fn().mockResolvedValue([
+      { id: "bank", name: "Bank", currency: "ARS", type: "bank", paymentBucketId: null },
+      { id: "visa", name: "Visa", currency: "ARS", type: "credit_card", paymentBucketId: "pay" },
+    ]) },
+    bucket: { findMany: vi.fn().mockResolvedValue([
+      { id: "super", name: "Super", currency: "ARS" }, { id: "pay", name: "Payment", currency: "ARS" },
+    ]) },
+  };
+  const db = { $transaction: vi.fn((fn) => fn(tx)) } as unknown as PrismaClient;
+  await expect(getBudgetCloseCutoff(db, "u", { month: "2026-11" }, asOf)).resolves.not.toHaveProperty("reconstruction");
+  expect(findMany).not.toHaveBeenCalled();
+  const result = await getBudgetCloseCutoff(db, "u", { month: "2026-11", reconstruct: true }, asOf);
+  expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+    where: { userId: "u", occurredAt: { lt: new Date("2027-01-01T03:00:00.000Z"), lte: asOf } },
+  }));
+  expect(periods).toHaveBeenCalledWith(expect.objectContaining({
+    where: { bucket: { userId: "u" }, periodStart: { lt: new Date("2026-12-01") } },
+  }));
+  expect(result).toMatchObject({
+    outcome: { historicalAmountsAvailable: false, canApply: false },
+    reconstruction: {
+      reconciled: false, canApply: false,
+      accounts: [
+        { id: "bank", openingLedger: "1000", closingLedger: "1000", followingMonthLedgerDelta: "-140" },
+        { id: "visa", openingLedger: "0", closingLedger: "160", followingMonthLedgerDelta: "-90" },
+      ],
+      envelopes: [
+        { id: "super", paymentEnvelope: false, openingLedger: { firm: "50", reserves: {} },
+          closingLedger: { firm: "-90", reserves: { USD: "10" } }, followingMonthMovementDelta: { firm: "-50", reserves: {} } },
+        { id: "pay", paymentEnvelope: true },
+      ],
+    },
+  });
+  findMany.mockResolvedValueOnce(Array(20_001).fill(movements[0]));
+  await expect(getBudgetCloseCutoff(db, "u", { month: "2026-11", reconstruct: true }, asOf))
+    .rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+});

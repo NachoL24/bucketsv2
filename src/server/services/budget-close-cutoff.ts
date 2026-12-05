@@ -2,10 +2,12 @@ import type { PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
+import { readBudgetCloseReconstruction } from "./budget-close-reconstruction";
 import { budgetCloseMonth } from "../features/budget-close-contracts";
 
 export const budgetCloseCutoffInput = z.object({
   month: budgetCloseMonth.refine((month) => month >= "2000-01", "El mes debe ser de 2000 en adelante."),
+  reconstruct: z.boolean().optional(),
 }).strict();
 
 function next(month: string) {
@@ -69,7 +71,7 @@ export function cutoffCalendar(timeZone: string) {
 }
 
 export async function getBudgetCloseCutoff(db: PrismaClient, userId: string, args: unknown, asOf = new Date()) {
-  const { month } = budgetCloseCutoffInput.parse(args);
+  const { month, reconstruct } = budgetCloseCutoffInput.parse(args);
   return db.$transaction(async (tx) => {
     const { timezone } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
     const { monthOf, firstLocalInstant } = cutoffCalendar(timezone);
@@ -81,7 +83,7 @@ export async function getBudgetCloseCutoff(db: PrismaClient, userId: string, arg
     const cut = firstLocalInstant(nextMonth);
     const nextEnd = firstLocalInstant(next(nextMonth));
     const inClosedMonth = { userId, occurredAt: { gte: start, lt: cut } };
-    const [closed, backfilled, edited, following, draft] = await Promise.all([
+    const [closed, backfilled, edited, following, draft, reconstruction] = await Promise.all([
       tx.movement.count({ where: inClosedMonth }),
       tx.movement.count({ where: { ...inClosedMonth, createdAt: { gte: cut, lte: asOf } } }),
       tx.movement.count({ where: { ...inClosedMonth, createdAt: { lt: cut }, updatedAt: { gte: cut, lte: asOf } } }),
@@ -90,6 +92,7 @@ export async function getBudgetCloseCutoff(db: PrismaClient, userId: string, arg
         where: { userId_month: { userId, month } },
         select: { updatedAt: true, revision: true },
       }),
+      reconstruct ? readBudgetCloseReconstruction(tx, userId, { start, cutoff: cut, followingEnd: nextEnd, asOf, month, nextMonth }) : undefined,
     ]);
     return {
       mode: "read_only" as const,
@@ -102,6 +105,7 @@ export async function getBudgetCloseCutoff(db: PrismaClient, userId: string, arg
         nextMonthKeptSeparate: following,
       },
       draft: draft ? { savedAt: draft.updatedAt.toISOString(), revision: draft.revision, isHistoricalSnapshot: false as const } : null,
+      ...(reconstruction ? { reconstruction } : {}),
       outcome: {
         historicalAmountsAvailable: false as const,
         canApply: false as const,
