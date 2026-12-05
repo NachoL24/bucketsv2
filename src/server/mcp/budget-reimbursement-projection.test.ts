@@ -32,6 +32,14 @@ describe("MCP reimbursement projection", () => {
     expect(result).toMatchObject({ today: { toAssignArs: "500000" }, projection: { toAssignArs: "505000" } });
   });
 
+  it("rejects offsets on the legacy tool before reading the budget", async () => {
+    const { db, $transaction } = fixture([]);
+    await expect(handleToolCall(db, "owner", "preview_budget_reimbursements", {
+      ...toolsArgs, agreedContactOffset: { contactId: id, currency: "ARS", payableMovementIds: [id], amount: "10" },
+    }, ["buckets:read"])).rejects.toThrow(/agreedContactOffset/);
+    expect($transaction).not.toHaveBeenCalled();
+  });
+
   it("rejects a missing owned recovery, excessive amount, or duplicate confirmation", async () => {
     const noRows = fixture([]);
     const small = fixture([{ id, amount: "1000", currency: "ARS" }]);

@@ -1,6 +1,9 @@
 import type { PrismaClient } from "@prisma/client";
 import { expect, it, vi } from "vitest";
 
+import { budgetClosePreviewInput } from "../features/budget-close-contracts";
+import { budgetClosePreviewToolDefinition } from "./budget-close-preview";
+import { spendableBudgetInput, spendableBudgetToolDefinition } from "./spendable-budget";
 import { getOverview } from "../services/overview";
 import { handleToolCall, toolDefinitions } from "./tools";
 
@@ -113,4 +116,74 @@ it.each([
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("previews only the three explicitly matched contact-paid purchases in both budget reads", async () => {
+  const contactId = "a0000000-0000-4000-8000-000000000001";
+  const payableMovementIds = [
+    "b0000000-0000-4000-8000-000000000001",
+    "b0000000-0000-4000-8000-000000000002",
+    "b0000000-0000-4000-8000-000000000003",
+  ];
+  const findEntries = vi.fn().mockResolvedValue([
+    { sequence: BigInt(0), kind: "adjustment", amount: "296068.91", sourceMovementId: null, sourceMovement: null, reversal: null },
+    { sequence: BigInt(1), kind: "expense_debt", amount: "-220655.55", sourceMovementId: "older", sourceMovement: null, reversal: null },
+    ...["-18000", "-3720", "-12000"].map((amount, i) => ({
+      sequence: BigInt(i + 2), kind: "expense_debt", amount, sourceMovementId: payableMovementIds[i], reversal: null,
+      sourceMovement: { source: "mcp", type: "contact_expense", recoveries: [] },
+    })),
+  ]);
+  const tx = {
+    user: { findUniqueOrThrow: vi.fn().mockResolvedValue({ defaultCurrency: "ARS", timezone: "America/Argentina/Buenos_Aires" }) },
+    installment: { findMany: vi.fn().mockResolvedValue([]) },
+    recovery: { findMany: vi.fn().mockResolvedValue([]) },
+    contactLedgerEntry: { findMany: findEntries },
+  };
+  const db = { $transaction: vi.fn(async (fn) => fn(tx)) } as unknown as PrismaClient;
+  vi.mocked(getOverview).mockResolvedValue({
+    accounts: [{ id: "cash", type: "bank", currency: "ARS", balance: "500000" },
+      { id: "card", type: "credit_card", currency: "ARS", balance: "10000" }],
+    buckets: [{ id: "cleo", name: "Cleo", currency: "ARS", available: "3058.63", firm: "3058.63", reserves: {} }],
+    fxRateUsdArs: "1745",
+    netWorth: { contactDebtByCurrency: [{ currency: "ARS", amount: "254375.55" }] },
+  } as unknown as Awaited<ReturnType<typeof getOverview>>);
+  const protection = { protectedAccountIds: [], protectedBuckets: [] };
+  await expect(handleToolCall(db, "owner", "get_spendable_budget", protection, ["buckets:read"]))
+    .resolves.toMatchObject({ toAssignArs: "232565.82", deductions: { contactPayablesArs: "254375.55" } });
+  expect(findEntries).not.toHaveBeenCalled();
+  const args = { ...protection, agreedContactOffset: { contactId, currency: "ARS", payableMovementIds, amount: "33720" } };
+  await expect(handleToolCall(db, "owner", "get_spendable_budget", args, ["buckets:read"]))
+    .resolves.toMatchObject({
+      toAssignArs: "266285.82",
+      buckets: [{ id: "cleo", nativeAvailable: "3058.63" }],
+      deductions: { postedCardDebtArs: "10000", contactPayablesArs: "220655.55", contactOffsetReleaseArs: "33720" },
+      contactOffset: { released: "33720", payableAfter: "220655.55", creditAfter: "262348.91" },
+    });
+  await expect(handleToolCall(db, "owner", "preview_budget_close", args, ["buckets:read"]))
+    .resolves.toMatchObject({
+      close: { toAssignBefore: "266285.82" },
+      carried: { postedCardDebt: "10000", contactPayables: "220655.55", contactOffsetRelease: "33720" },
+      contactOffset: { released: "33720", payableAfter: "220655.55", creditAfter: "262348.91" },
+    });
+  expect(findEntries).toHaveBeenCalledTimes(2);
+  expect(findEntries).toHaveBeenCalledWith(expect.objectContaining({
+    where: { userId: "owner", contactId, currency: "ARS", contact: { archivedAt: null } },
+  }));
+});
+
+it.each([
+  ["0", false], ["000.0000", false], ["0.0000", false],
+  ["0.0001", true], ["00.0100", true], ["0001", true],
+  ["99999999999999.9999", true], ["100000000000000", false],
+  ["0.00001", false], ["-1", false], ["1e2", false], [" 1", false],
+])("matches both advertised contact offset schemas for %s", (amount, valid) => {
+  const id = "a0000000-0000-4000-8000-000000000001";
+  const args = { protectedAccountIds: [], protectedBuckets: [],
+    agreedContactOffset: { contactId: id, currency: "ARS", payableMovementIds: [id], amount } };
+  for (const definition of [spendableBudgetToolDefinition, budgetClosePreviewToolDefinition]) {
+    const { pattern } = definition.inputSchema.properties.agreedContactOffset.properties.amount;
+    expect(new RegExp(pattern).test(amount)).toBe(valid);
+  }
+  expect(spendableBudgetInput.safeParse(args).success).toBe(valid);
+  expect(budgetClosePreviewInput.safeParse(args).success).toBe(valid);
 });

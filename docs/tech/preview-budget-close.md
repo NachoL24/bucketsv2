@@ -15,3 +15,17 @@ Desde la vista previa se puede guardar un borrador mensual o cargar el que ya se
 Por MCP, `get_budget_close_draft` devuelve el borrador del mes local activo. Si `draft.input` está presente, pasalo tal cual a `preview_budget_close`. Un borrador con cuentas/sobres ya no válidos o moneda distinta no se aplica. Para guardar explícitamente llamá a `save_budget_close_draft` (permiso de escritura), con `reusablePlan` como `plan`, las protecciones de esa vista, y `expectedRevision: null` para la primera versión o la revisión vista para reemplazarla. Si otra sesión lo cambió, volvé a leerlo antes de reintentar.
 
 No cambia el dashboard normal ni migra o aplica un cierre. Los borradores no son registros de cierres históricos. Las cuotas duplicadas por cargos manuales sin vincular, la protección sin clasificar y los cierres históricos requieren conciliación explícita.
+
+### Compensación acordada (simulación)
+
+En `get_spendable_budget` y `preview_budget_close`, podés pasar `agreedContactOffset` con
+`contactId`, `currency`, `payableMovementIds` (IDs de gastos pagados por ese contacto) y
+`amount` (el importe acordado). La respuesta indica cuánto de la reserva se liberaría.
+Sin este dato explícito, se sigue reservando el importe bruto. No se registra un pago, no
+se acredita caja, no se modifican saldos de tarjeta, no se toca el consumo del sobre y el
+acuerdo no se guarda con el plan. La interfaz de cierre sigue usando el cálculo base si
+no se le pasa una simulación.
+
+Solo se usa crédito del mismo contacto y la misma moneda. Un recupero abierto de tarjeta
+queda fuera. Si después de un gasto seleccionado hubo pagos sin asignación explícita, el
+cálculo los descuenta de lo seleccionable antes de simular para no liberar dos veces.

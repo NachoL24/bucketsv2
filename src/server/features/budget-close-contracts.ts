@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agreedContactOffsetInput } from "./contact-offset-contract";
 
 export const budgetCloseAmountPattern = "^-?[0-9]{1,18}(?:[.][0-9]{1,24})?$";
 export const budgetCloseMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
@@ -20,6 +21,7 @@ export const budgetClosePlanInput = z.object({
 export const budgetClosePreviewInput = budgetCloseProtectionInput.extend({
   scenarioRateArsPerUsd: z.string().regex(/^[0-9]{1,10}(?:[.][0-9]{1,8})?$/).optional(),
   plan: budgetClosePlanInput.optional(),
+  agreedContactOffset: agreedContactOffsetInput.optional(),
 }).strict();
 
 export const saveBudgetCloseDraftInput = budgetCloseProtectionInput.extend({

@@ -3,6 +3,7 @@ import type { Currency } from "@prisma/client";
 
 import { fxConvert, money, sum } from "@/lib/money";
 import type { getOverview } from "./overview";
+import type { ContactOffsetPreview } from "./budget-contact-offset";
 
 type Snapshot = Pick<Awaited<ReturnType<typeof getOverview>>, "accounts" | "buckets" | "netWorth" | "fxRateUsdArs">;
 export type Planned = { cardId: string; bucketId: string; currency: Currency; amount: string; alreadyConsumed: boolean };
@@ -19,6 +20,7 @@ export type CardCoverage = { cardId: string; amount: string };
 export function computeBudgetHolds(
   overview: Snapshot, planned: Planned[], protection: Protection,
   budgetCurrency: BudgetCurrency, confirmed: CardCoverage[], scenarioRateArsPerUsd?: string,
+  agreedOffset?: ContactOffsetPreview,
 ) {
   const accounts = new Map(overview.accounts.map((a) => [a.id, a]));
   const buckets = new Map(overview.buckets.map((b) => [b.id, b]));
@@ -107,13 +109,18 @@ export function computeBudgetHolds(
     externalCoverage = externalCoverage.plus(Decimal.min(debt, positive(eligible), positive(grossCommitment.minus(reserved))));
   }
   const futureInstallments = sum([...plannedByCard.values()]);
-  const contactPayables = sum(overview.netWorth.contactDebtByCurrency.map((row) => budgetValue(row.amount, row.currency)));
+  let offsetUsed = money("0");
+  const contactPayables = sum(overview.netWorth.contactDebtByCurrency.map((row) => {
+    const reduction = row.currency === agreedOffset?.currency ? Decimal.min(positive(money(row.amount)), agreedOffset.released) : money("0");
+    offsetUsed = offsetUsed.plus(budgetValue(reduction, row.currency));
+    return budgetValue(money(row.amount).minus(reduction), row.currency);
+  }));
   const afterHolds = cash.minus(protectedAmount).minus(postedCardDebt).minus(futureInstallments).minus(extraCardReserve).minus(contactPayables).plus(externalCoverage);
   const spendable = positive(afterHolds);
   return {
     rate, scenario, legacyValue, isValuationIncomplete: () => missingFx,
     protectedAmount, postedCardDebt, externalCoverage, futureInstallments,
-    contactPayables, extraCardReserve, afterHolds, spendable,
+    contactPayables, offsetUsed, extraCardReserve, afterHolds, spendable,
     ordinary: overview.buckets.filter((bucket) => !bucket.isPaymentBucket && !protectedBuckets.has(bucket.id)),
     plannedByCategory,
   };

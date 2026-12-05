@@ -3,6 +3,7 @@ import type { Currency } from "@prisma/client";
 
 import { money, sum } from "@/lib/money";
 import type { getOverview } from "./overview";
+import type { ContactOffsetPreview } from "./budget-contact-offset";
 
 import { computeBudgetHolds, type BudgetCurrency, type CardCoverage, type Planned, type Protection } from "./budget-holds";
 
@@ -31,6 +32,7 @@ export function previewBudgetClose(
   options: { currency: BudgetCurrency; timeZone: string; plan?: BudgetPlan; scenarioRateArsPerUsd?: string },
   asOf: Date,
   confirmed: CardCoverage[] = [],
+  agreedOffset?: ContactOffsetPreview,
 ) {
   const { currentMonth, nextMonth } = localBudgetMonths(asOf, options.timeZone);
   if (options.scenarioRateArsPerUsd !== undefined && !options.plan) {
@@ -38,7 +40,7 @@ export function previewBudgetClose(
   }
   const { rate, scenario, legacyValue, ordinary, plannedByCategory, spendable, afterHolds,
     protectedAmount, postedCardDebt, externalCoverage, futureInstallments, contactPayables, extraCardReserve,
-    isValuationIncomplete } = computeBudgetHolds(overview, planned, protection, options.currency, confirmed, options.scenarioRateArsPerUsd);
+    offsetUsed, isValuationIncomplete } = computeBudgetHolds(overview, planned, protection, options.currency, confirmed, options.scenarioRateArsPerUsd, agreedOffset);
   const draft = options.plan === undefined;
   if (options.plan && (options.plan.currency !== options.currency || options.plan.month !== currentMonth)) {
     throw new Error("The fixed plan must match the budget currency and current local month.");
@@ -101,7 +103,7 @@ export function previewBudgetClose(
     carried: {
       protected: value(protectedAmount), postedCardDebt: value(postedCardDebt),
       confirmedCardCoverage: value(externalCoverage), plannedInstallments: value(futureInstallments), contactPayables: value(contactPayables),
-      unreleasedLegacyCardReserve: value(extraCardReserve),
+      unreleasedLegacyCardReserve: value(extraCardReserve), contactOffsetRelease: value(offsetUsed),
     },
   };
 }
