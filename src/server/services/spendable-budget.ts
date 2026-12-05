@@ -11,7 +11,7 @@ export type { CardCoverage, Protection } from "./budget-holds";
 type Snapshot = Pick<Awaited<ReturnType<typeof getOverview>>, "accounts" | "buckets" | "netWorth" | "fxRateUsdArs">;
 const positive = (d: Decimal) => Decimal.max(d, 0);
 
-export function summarizeSpendableBudget(overview: Snapshot, planned: Planned[], protection: Protection, confirmed: CardCoverage[] = [], agreedOffset?: ContactOffsetPreview) {
+export function summarizeSpendableBudget(overview: Snapshot, planned: Planned[], protection: Protection, confirmed: CardCoverage[] = [], agreedOffset?: ContactOffsetPreview | ContactOffsetPreview[]) {
   const { rate, legacyValue, ordinary, plannedByCategory, spendable, afterHolds,
     protectedAmount, postedCardDebt, externalCoverage, futureInstallments, contactPayables, extraCardReserve,
     offsetUsed, isValuationIncomplete } = computeBudgetHolds(overview, planned, protection, "ARS", confirmed, undefined, agreedOffset);

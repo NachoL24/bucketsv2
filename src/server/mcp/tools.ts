@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { reimbursementConfirmationTools, handleReimbursementConfirmationTool } from "./reimbursement-confirmations";
 import { cardStatementTools, handleCardStatementTool } from "./card-statements";
+import { contactBudgetOffsetToolDefinitions, handleContactBudgetOffsetTool } from "./contact-budget-offsets";
 import { budgetCloseCutoffToolDefinition } from "./budget-close-cutoff";
 import { getBudgetCloseCutoff } from "../services/budget-close-cutoff";
 import { budgetCloseDraftToolDefinitions } from "./budget-close-draft";
@@ -44,6 +45,7 @@ export const toolDefinitions = [
   budgetReimbursementProjectionToolDefinition,
   budgetClosePreviewToolDefinition,
   ...budgetCloseDraftToolDefinitions,
+  ...contactBudgetOffsetToolDefinitions,
   budgetCloseCutoffToolDefinition,
   ...installmentToolDefinitions,
   spendableBudgetToolDefinition,
@@ -609,6 +611,10 @@ export async function handleToolCall(
     case "cancel_installment_series":
       return handleInstallmentToolCall(db, userId, toolName, args);
     case "preview_movement_rules": return previewRules(db, userId, createInput.parse(args.movement), "mcp");
+    case "preview_contact_budget_offset":
+    case "list_contact_budget_offsets":
+    case "confirm_contact_budget_offset":
+    case "cancel_contact_budget_offset": return handleContactBudgetOffsetTool(db, userId, toolName, args);
     case "get_spendable_budget": return getSpendableBudget(db, userId, args);
     case "get_overview": {
       return getOverview(db, userId);

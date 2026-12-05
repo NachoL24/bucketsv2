@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import Decimal from "decimal.js";
 import type { Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
@@ -69,14 +70,34 @@ export function previewAgreedContactOffset(input: AgreedContactOffset, rows: Led
 
 export type ContactOffsetPreview = ReturnType<typeof previewAgreedContactOffset>;
 
-export async function readAgreedContactOffset(tx: Prisma.TransactionClient, userId: string, input: AgreedContactOffset) {
-  const rows = await tx.contactLedgerEntry.findMany({
+function readContactOffsetRows(tx: Prisma.TransactionClient, userId: string, input: AgreedContactOffset) {
+  return tx.contactLedgerEntry.findMany({
     where: { userId, contactId: input.contactId, currency: input.currency, contact: { archivedAt: null } },
     select: {
-      sequence: true, amount: true, kind: true, sourceMovementId: true, reversesEntryId: true, reversal: { select: { id: true } },
+      id: true, sequence: true, amount: true, kind: true, sourceMovementId: true, reversesEntryId: true, reversal: { select: { id: true } },
       sourceMovement: { select: { source: true, type: true,
         recoveries: { where: { userId, currency: input.currency, status: "open" }, select: { id: true, amount: true } } } },
     },
   });
-  return previewAgreedContactOffset(input, rows);
+}
+
+export async function readAgreedContactOffset(tx: Prisma.TransactionClient, userId: string, input: AgreedContactOffset) {
+  return previewAgreedContactOffset(input, await readContactOffsetRows(tx, userId, input));
+}
+
+export async function readAgreedContactOffsetSnapshot(tx: Prisma.TransactionClient, userId: string, input: AgreedContactOffset) {
+  const rows = await readContactOffsetRows(tx, userId, input);
+  const preview = previewAgreedContactOffset(input, rows);
+  // Hash exactly the scoped ledger and open recoveries read by the calculation.
+  // Canonical order avoids invalidating a preview merely because a query reordered rows.
+  const history = [...rows].sort((a, b) => a.sequence < b.sequence ? -1 : a.sequence > b.sequence ? 1 : 0)
+    .map((row) => [
+      row.id, row.sequence.toString(), row.amount.toString(), row.kind, row.sourceMovementId,
+      row.reversesEntryId, row.reversal?.id ?? null,
+      row.sourceMovement ? [row.sourceMovement.source, row.sourceMovement.type,
+        [...row.sourceMovement.recoveries].sort((a, b) => a.id.localeCompare(b.id))
+          .map((recovery) => [recovery.id, recovery.amount.toString()])] : null,
+    ]);
+  const historyFingerprint = createHash("sha256").update(JSON.stringify(history)).digest("hex");
+  return { preview, historyFingerprint };
 }

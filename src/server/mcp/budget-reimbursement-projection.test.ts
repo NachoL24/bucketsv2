@@ -1,6 +1,8 @@
 import type { PrismaClient } from "@prisma/client";
 import { describe, expect, it, vi } from "vitest";
 
+import { getOverview } from "../services/overview";
+
 import { handleToolCall } from "./tools";
 
 vi.mock("../services/overview", () => ({
@@ -17,9 +19,12 @@ const toolsArgs = { protectedAccountIds: [], protectedBuckets: [], horizon: "202
 
 function fixture(rows: { id: string; amount: string; currency: "ARS" }[]) {
   const findMany = vi.fn().mockResolvedValue(rows);
-  const tx = { installment: { findMany: vi.fn().mockResolvedValue([]) }, recovery: { findMany } };
+  const contactOffsets = vi.fn().mockResolvedValue([]);
+  const ledger = vi.fn().mockResolvedValue([]);
+  const tx = { installment: { findMany: vi.fn().mockResolvedValue([]) }, recovery: { findMany },
+    contactBudgetOffset: { findMany: contactOffsets }, contactLedgerEntry: { findMany: ledger } };
   const $transaction = vi.fn(async (callback) => callback(tx));
-  return { db: { $transaction } as unknown as PrismaClient, findMany, $transaction };
+  return { db: { $transaction } as unknown as PrismaClient, findMany, $transaction, contactOffsets, ledger };
 }
 
 describe("MCP reimbursement projection", () => {
@@ -30,6 +35,26 @@ describe("MCP reimbursement projection", () => {
       where: { userId: "owner", id: { in: [id] }, status: "open", movement: { is: { userId: "owner" } } },
     }));
     expect(result).toMatchObject({ today: { toAssignArs: "500000" }, projection: { toAssignArs: "505000" } });
+  });
+
+  it("keeps saved contact agreements in the current budget without loading saved card confirmations", async () => {
+    const { db, findMany, contactOffsets, ledger } = fixture([{ id, amount: "8000", currency: "ARS" }]);
+    const purchase = "selected-contact-purchase";
+    vi.mocked(getOverview).mockResolvedValueOnce({
+      fxRateUsdArs: "1700", buckets: [],
+      accounts: [{ id: "cash", name: "Cash", balance: "500000", currency: "ARS", type: "bank", paymentBucketId: null }],
+      netWorth: { contactDebtByCurrency: [{ currency: "ARS", amount: "100000" }] },
+    } as unknown as Awaited<ReturnType<typeof getOverview>>);
+    contactOffsets.mockResolvedValueOnce([{ id: "agreement", contactId: "contact", currency: "ARS", amount: "33720", payableMovementIds: [purchase] }]);
+    ledger.mockResolvedValueOnce([
+      { sequence: BigInt(1), amount: "140000", kind: "adjustment", sourceMovementId: null, sourceMovement: null, reversal: null, reversesEntryId: null },
+      { sequence: BigInt(2), amount: "-100000", kind: "expense_debt", sourceMovementId: purchase,
+        sourceMovement: { source: "mcp", type: "contact_expense", recoveries: [] }, reversal: null, reversesEntryId: null },
+    ]);
+    const result = await handleToolCall(db, "owner", "preview_budget_reimbursements", toolsArgs, ["buckets:read"]);
+    expect(result).toMatchObject({ today: { toAssignArs: "433720" }, projection: { toAssignArs: "438720" } });
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(contactOffsets).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: "owner", cancelledAt: null } }));
   });
 
   it("rejects offsets on the legacy tool before reading the budget", async () => {

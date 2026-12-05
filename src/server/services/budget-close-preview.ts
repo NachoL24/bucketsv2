@@ -32,7 +32,7 @@ export function previewBudgetClose(
   options: { currency: BudgetCurrency; timeZone: string; plan?: BudgetPlan; scenarioRateArsPerUsd?: string },
   asOf: Date,
   confirmed: CardCoverage[] = [],
-  agreedOffset?: ContactOffsetPreview,
+  agreedOffset?: ContactOffsetPreview | ContactOffsetPreview[],
 ) {
   const { currentMonth, nextMonth } = localBudgetMonths(asOf, options.timeZone);
   if (options.scenarioRateArsPerUsd !== undefined && !options.plan) {
