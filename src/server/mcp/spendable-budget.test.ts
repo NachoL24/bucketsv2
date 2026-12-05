@@ -123,7 +123,8 @@ it("previews only the three explicitly matched contact-paid purchases in both bu
     "b0000000-0000-4000-8000-000000000003",
   ];
   const findEntries = vi.fn().mockResolvedValue([
-    { sequence: BigInt(1), kind: "adjustment", amount: "75413.36", sourceMovementId: null, sourceMovement: null, reversal: null },
+    { sequence: BigInt(0), kind: "adjustment", amount: "296068.91", sourceMovementId: null, sourceMovement: null, reversal: null },
+    { sequence: BigInt(1), kind: "expense_debt", amount: "-220655.55", sourceMovementId: "older", sourceMovement: null, reversal: null },
     ...["-18000", "-3720", "-12000"].map((amount, i) => ({
       sequence: BigInt(i + 2), kind: "expense_debt", amount, sourceMovementId: payableMovementIds[i], reversal: null,
       sourceMovement: { source: "mcp", type: "contact_expense", recoveries: [] },
@@ -153,13 +154,13 @@ it("previews only the three explicitly matched contact-paid purchases in both bu
       toAssignArs: "266285.82",
       buckets: [{ id: "cleo", nativeAvailable: "3058.63" }],
       deductions: { postedCardDebtArs: "10000", contactPayablesArs: "220655.55", contactOffsetReleaseArs: "33720" },
-      contactOffset: { released: "33720", payableAfter: "0", creditAfter: "41693.36" },
+      contactOffset: { released: "33720", payableAfter: "220655.55", creditAfter: "262348.91" },
     });
   await expect(handleToolCall(db, "owner", "preview_budget_close", args, ["buckets:read"]))
     .resolves.toMatchObject({
       close: { toAssignBefore: "266285.82" },
       carried: { postedCardDebt: "10000", contactPayables: "220655.55", contactOffsetRelease: "33720" },
-      contactOffset: { released: "33720", creditAfter: "41693.36" },
+      contactOffset: { released: "33720", payableAfter: "220655.55", creditAfter: "262348.91" },
     });
   expect(findEntries).toHaveBeenCalledTimes(2);
   expect(findEntries).toHaveBeenCalledWith(expect.objectContaining({

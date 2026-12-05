@@ -12,7 +12,7 @@ const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
 }, "Expected a valid calendar date");
 const amount = z.string().refine((value) => /^\d{1,14}(?:\.\d{1,4})?$/.test(value) && money(value).gt(0), "Amount must be positive");
 
-export const budgetReimbursementProjectionInput = spendableBudgetInput.omit({ confirmedCardReimbursements: true }).extend({
+export const budgetReimbursementProjectionInput = spendableBudgetInput.omit({ confirmedCardReimbursements: true, agreedContactOffset: true }).extend({
   horizon: calendarDate,
   confirmations: z.array(z.object({
     recoveryId: z.string().uuid(), amount, receivedBy: calendarDate,
