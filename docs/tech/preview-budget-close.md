@@ -29,3 +29,21 @@ no se le pasa una simulación.
 Solo se usa crédito del mismo contacto y la misma moneda. Un recupero abierto de tarjeta
 queda fuera. Si después de un gasto seleccionado hubo pagos sin asignación explícita, el
 cálculo los descuenta de lo seleccionable antes de simular para no liberar dos veces.
+
+### Diagnóstico de un cierre histórico
+
+En MCP, `get_budget_close_cutoff({ month: "2026-11", reconstruct: true })` agrega saldos de
+cuentas de apertura y de cierre, y efectos de los movimientos del mes siguiente por
+separado. Usa la hora local de ocurrencia para que una compra de noviembre registrada
+en diciembre pertenezca a noviembre. Los sobres muestran la parte firme y las reservas
+por moneda, sin revalorizar el pasado a la cotización actual. Los efectos de diciembre
+no incluyen su nuevo fondeo, y el total de tarjeta contabilizado no incluye cuotas
+futuras. Incluye cuentas y sobres archivados que sigan en el libro actual.
+
+Es un diagnóstico del libro **actual**, no un estado histórico congelado ni conciliado:
+el fondeo por período y los movimientos pueden haberse editado más tarde. El resultado
+no autoriza ni aplica un cierre. La apertura requiere un ancla conciliada independiente;
+el cierre aplicable debe fijar también las obligaciones, compromisos y protecciones
+exactos al corte, conservar la actividad posterior y verificar una revisión vigente con
+confirmación explícita. Cambiar o repetir una confirmación nunca debería borrar ni
+duplicar movimientos, saldos o reservas.

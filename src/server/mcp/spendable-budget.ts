@@ -44,16 +44,16 @@ export const spendableBudgetToolDefinition = {
   },
 };
 
-export async function readBudgetInputs(tx: Prisma.TransactionClient, userId: string, overrides: z.infer<typeof confirmation>[] = [], includeSaved = true, asOf = new Date(), agreedContactOffset?: AgreedContactOffset) {
+export async function readBudgetInputs(tx: Prisma.TransactionClient, userId: string, overrides: z.infer<typeof confirmation>[] = [], includeSavedCardConfirmations = true, asOf = new Date(), agreedContactOffset?: AgreedContactOffset) {
   const [overview, planned, saved, contactOffset, savedContactOffsets] = await Promise.all([
     getOverview(tx, userId),
     tx.installment.findMany({
       where: { userId, status: "planned", movementId: null },
       select: { amount: true, series: { select: { cardId: true, bucketId: true, currency: true, sourceMovementId: true } } },
     }),
-    includeSaved ? readSavedReimbursementConfirmations(tx, userId, true, asOf) : [],
+    includeSavedCardConfirmations ? readSavedReimbursementConfirmations(tx, userId, true, asOf) : [],
     agreedContactOffset ? readAgreedContactOffset(tx, userId, agreedContactOffset) : undefined,
-    includeSaved ? readSavedContactBudgetOffsets(tx, userId, agreedContactOffset) : [],
+    readSavedContactBudgetOffsets(tx, userId, agreedContactOffset),
   ]);
   const overrideIds = new Set(overrides.map((row) => row.recoveryId));
   const onlySaved = saved.filter((row) => !overrideIds.has(row.recoveryId));
@@ -76,9 +76,9 @@ export async function readBudgetInputs(tx: Prisma.TransactionClient, userId: str
   };
 }
 
-export async function readSpendableBudget(tx: Prisma.TransactionClient, userId: string, protection: z.infer<typeof spendableBudgetInput>, includeSaved = true) {
+export async function readSpendableBudget(tx: Prisma.TransactionClient, userId: string, protection: z.infer<typeof spendableBudgetInput>, includeSavedCardConfirmations = true) {
   const { overview, planned, confirmedCards, cardCoverageChecks, contactOffset, savedContactOffsets, contactOffsets } = await readBudgetInputs(
-    tx, userId, protection.confirmedCardReimbursements, includeSaved, undefined, protection.agreedContactOffset,
+    tx, userId, protection.confirmedCardReimbursements, includeSavedCardConfirmations, undefined, protection.agreedContactOffset,
   );
   return { ...summarizeSpendableBudget(overview, planned, protection, confirmedCards, contactOffsets), cardCoverageChecks, contactOffset, savedContactOffsets };
 }

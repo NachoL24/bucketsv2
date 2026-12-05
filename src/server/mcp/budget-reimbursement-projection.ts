@@ -45,6 +45,7 @@ export async function previewBudgetReimbursements(db: PrismaClient, userId: stri
   }
   return db.$transaction(async (tx) => {
     const [current, open] = await Promise.all([
+      // This scenario supplies its own card receipts, but keeps existing contact agreements.
       readSpendableBudget(tx, userId, protection, false),
       ids.length === 0 ? [] : tx.recovery.findMany({
         where: { userId, id: { in: ids }, status: "open", movement: { is: { userId } } },

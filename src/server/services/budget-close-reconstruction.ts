@@ -1,0 +1,92 @@
+import type { Prisma } from "@prisma/client";
+import { TRPCError } from "@trpc/server";
+import { accountBalance, bucketSliceEffects, combineSlices, LEG_SELECT, toLeg, type MovementLeg } from "./balances";
+
+type AccountRow = { id: string; name: string; currency: string; type: string; paymentBucketId: string | null };
+type EnvelopeRow = { id: string; name: string; currency: string };
+type DatedLeg = MovementLeg & { occurredAt: Date };
+type FundingRow = {
+  bucketId: string; sourceCurrency: string; periodStart: Date; allocated: { toString(): string };
+};
+
+const maxLegs = 20_000;
+const maxPeriods = 10_000;
+const maxEntities = 500;
+const nativeSlices = ({ firm, reserves }: ReturnType<typeof combineSlices>) => ({
+  firm: firm.toFixed(),
+  reserves: Object.fromEntries(Object.entries(reserves).filter(([, amount]) => !amount.isZero())
+    .sort(([left], [right]) => left.localeCompare(right)).map(([currency, amount]) => [currency, amount.toFixed()])),
+});
+
+export function reconstructCurrentLedgerAtClose(input: {
+  start: Date; cutoff: Date; followingEnd: Date; asOf: Date;
+  periodStart: Date; followingPeriodStart: Date;
+  legs: DatedLeg[]; periods: FundingRow[]; accounts: AccountRow[]; envelopes: EnvelopeRow[];
+}) {
+  const visible = input.legs.filter(({ occurredAt }) => occurredAt < input.followingEnd && occurredAt <= input.asOf);
+  const opening = visible.filter(({ occurredAt }) => occurredAt < input.start);
+  const closing = visible.filter(({ occurredAt }) => occurredAt < input.cutoff);
+  const following = visible.filter(({ occurredAt }) => occurredAt >= input.cutoff);
+  const paymentEnvelopeIds = new Set(input.accounts.flatMap((account) => account.paymentBucketId ? [account.paymentBucketId] : []));
+  return {
+    basis: "current_records_by_occurrence_not_a_frozen_snapshot" as const,
+    reconciled: false as const,
+    canApply: false as const,
+    accounts: input.accounts.map(({ id, name, currency, type }) => ({
+      id, name, currency, type,
+      openingLedger: accountBalance(opening, id).toFixed(),
+      closingLedger: accountBalance(closing, id).toFixed(),
+      followingMonthLedgerDelta: accountBalance(following, id).toFixed(),
+    })),
+    envelopes: input.envelopes.map(({ id, name, currency }) => {
+      const periods = input.periods.filter((row) => row.bucketId === id);
+      return {
+        id, name, currency, paymentEnvelope: paymentEnvelopeIds.has(id),
+        openingLedger: nativeSlices(combineSlices(currency, periods.filter((row) => row.periodStart < input.periodStart),
+          bucketSliceEffects(opening, id, currency))),
+        closingLedger: nativeSlices(combineSlices(currency, periods.filter((row) => row.periodStart < input.followingPeriodStart),
+          bucketSliceEffects(closing, id, currency))),
+        followingMonthMovementDelta: nativeSlices(bucketSliceEffects(following, id, currency)),
+      };
+    }),
+    limitations: [
+      "Balances are derived from current ledger records; no independently reconciled opening amounts are assumed.",
+      "Funding periods and movement corrections are mutable; this is not a record of what was known on the cutoff date.",
+      "No current FX is used to value historical balances. Foreign slices remain in their source currency.",
+      "Card balances include only posted ledger charges and payments. Future installments, protected cash and contact obligations have not been historically reconciled.",
+      "Following month deltas are diagnostic and exclude new-period allocations. No envelope reset or balance mutation is performed.",
+    ],
+  };
+}
+
+export async function readBudgetCloseReconstruction(
+  tx: Prisma.TransactionClient, userId: string, boundaries: {
+    start: Date; cutoff: Date; followingEnd: Date; asOf: Date; month: string; nextMonth: string;
+  },
+) {
+  // periodStart is a DATE label, unlike the UTC timestamps used for movement boundaries.
+  const periodStart = new Date(`${boundaries.month}-01T00:00:00.000Z`);
+  const followingPeriodStart = new Date(`${boundaries.nextMonth}-01T00:00:00.000Z`);
+  const [legs, periods, accounts, envelopes] = await Promise.all([
+    tx.movement.findMany({
+      where: { userId, occurredAt: { lt: boundaries.followingEnd, lte: boundaries.asOf } },
+      select: { ...LEG_SELECT, occurredAt: true }, take: maxLegs + 1,
+    }),
+    tx.bucketPeriod.findMany({
+      where: { bucket: { userId }, periodStart: { lt: followingPeriodStart } },
+      select: { bucketId: true, periodStart: true, sourceCurrency: true, allocated: true }, take: maxPeriods + 1,
+    }),
+    // Include currently archived entities so they don't erase historical balances.
+    tx.account.findMany({ where: { userId, createdAt: { lte: boundaries.asOf } },
+      select: { id: true, name: true, type: true, currency: true, paymentBucketId: true },
+      orderBy: { id: "asc" }, take: maxEntities + 1 }),
+    tx.bucket.findMany({ where: { userId, createdAt: { lte: boundaries.asOf } },
+      select: { id: true, name: true, currency: true }, orderBy: { id: "asc" }, take: maxEntities + 1 }),
+  ]);
+  if (legs.length > maxLegs || periods.length > maxPeriods || accounts.length > maxEntities || envelopes.length > maxEntities) {
+    throw new TRPCError({ code: "PRECONDITION_FAILED", message: "El historial supera el límite del diagnóstico; no se devolvieron saldos incompletos." });
+  }
+  return reconstructCurrentLedgerAtClose({ ...boundaries, periodStart, followingPeriodStart, periods, accounts, envelopes,
+    legs: legs.map((row) => ({ ...toLeg(row), occurredAt: row.occurredAt })),
+  });
+}

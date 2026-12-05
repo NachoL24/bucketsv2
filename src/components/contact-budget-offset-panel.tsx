@@ -35,7 +35,7 @@ export function ContactBudgetOffsetPanel({ id, entries }: { id: string; entries:
   const cancel = api.overview.cancelContactBudgetOffset.useMutation({ onSuccess: syncBudget });
   const candidates = entries.filter((entry) => entry.currency === currency && entry.canSelectForBudgetOffset && entry.sourceMovementId);
   const resetPreview = () => { setReview(undefined); confirm.reset(); };
-  const reviewed = review && preview.data && !preview.isFetching ? preview.data : null;
+  const reviewed = review && preview.data && !preview.isFetching && !preview.isError ? preview.data : null;
   const normalized = amount.trim().replace(",", ".");
   const validAmount = new RegExp(contactOffsetAmountPattern).test(normalized);
   return <Card><CardContent className="space-y-3 pt-5">
