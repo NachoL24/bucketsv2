@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { api } from "@/trpc/react";
 import { formatCurrency } from "@/lib/format";
+import { ContactBudgetOffsetSummary } from "./contact-budget-offset-summary";
 import { Button } from "@/components/ui/button";
 import { contactOffsetAmountPattern } from "@/server/features/contact-offset-contract";
 import { Card, CardContent } from "@/components/ui/card";
@@ -84,9 +85,7 @@ export function ContactBudgetOffsetPanel({ id, entries }: { id: string; entries:
     </form>
     {review && preview.error && <p role="alert">{preview.error.message}</p>}
     {reviewed && <div className="space-y-2 rounded-md border p-3">
-      <p>Tu parte pendiente después de compensar: {formatCurrency(reviewed.payableAfter, reviewed.currency)}.</p>
-      <p>Queda a cobrar: {formatCurrency(reviewed.creditAfter, reviewed.currency)}.</p>
-      <p>Se libera de la reserva: <strong>{formatCurrency(reviewed.released, reviewed.currency)}</strong></p>
+      <ContactBudgetOffsetSummary preview={reviewed} />
       {reviewed.activeAgreementId ? <p>Ya hay un acuerdo en esta moneda. Cancelalo si querés reemplazarlo.</p> :
         !reviewed.canConfirm ? <p>Con estas partidas no hay fondos para liberar.</p> :
         <Button type="button" disabled={confirm.isPending || confirm.isError} onClick={() => confirm.mutate({
