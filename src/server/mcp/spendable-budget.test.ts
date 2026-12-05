@@ -123,7 +123,7 @@ it("previews only the three explicitly matched contact-paid purchases in both bu
     "b0000000-0000-4000-8000-000000000003",
   ];
   const findEntries = vi.fn().mockResolvedValue([
-    { sequence: 1n, kind: "adjustment", amount: "75413.36", sourceMovementId: null, sourceMovement: null, reversal: null },
+    { sequence: BigInt(1), kind: "adjustment", amount: "75413.36", sourceMovementId: null, sourceMovement: null, reversal: null },
     ...["-18000", "-3720", "-12000"].map((amount, i) => ({
       sequence: BigInt(i + 2), kind: "expense_debt", amount, sourceMovementId: payableMovementIds[i], reversal: null,
       sourceMovement: { source: "mcp", type: "contact_expense", recoveries: [] },
