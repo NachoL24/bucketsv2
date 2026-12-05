@@ -114,3 +114,55 @@ it.each([
     vi.useRealTimers();
   }
 });
+
+it("previews only the three explicitly matched contact-paid purchases in both budget reads", async () => {
+  const contactId = "a0000000-0000-4000-8000-000000000001";
+  const payableMovementIds = [
+    "b0000000-0000-4000-8000-000000000001",
+    "b0000000-0000-4000-8000-000000000002",
+    "b0000000-0000-4000-8000-000000000003",
+  ];
+  const findEntries = vi.fn().mockResolvedValue([
+    { sequence: 1n, kind: "adjustment", amount: "75413.36", sourceMovementId: null, sourceMovement: null, reversal: null },
+    ...["-18000", "-3720", "-12000"].map((amount, i) => ({
+      sequence: BigInt(i + 2), kind: "expense_debt", amount, sourceMovementId: payableMovementIds[i], reversal: null,
+      sourceMovement: { source: "mcp", type: "contact_expense", recoveries: [] },
+    })),
+  ]);
+  const tx = {
+    user: { findUniqueOrThrow: vi.fn().mockResolvedValue({ defaultCurrency: "ARS", timezone: "America/Argentina/Buenos_Aires" }) },
+    installment: { findMany: vi.fn().mockResolvedValue([]) },
+    recovery: { findMany: vi.fn().mockResolvedValue([]) },
+    contactLedgerEntry: { findMany: findEntries },
+  };
+  const db = { $transaction: vi.fn(async (fn) => fn(tx)) } as unknown as PrismaClient;
+  vi.mocked(getOverview).mockResolvedValue({
+    accounts: [{ id: "cash", type: "bank", currency: "ARS", balance: "500000" },
+      { id: "card", type: "credit_card", currency: "ARS", balance: "10000" }],
+    buckets: [{ id: "cleo", name: "Cleo", currency: "ARS", available: "3058.63", firm: "3058.63", reserves: {} }],
+    fxRateUsdArs: "1745",
+    netWorth: { contactDebtByCurrency: [{ currency: "ARS", amount: "254375.55" }] },
+  } as unknown as Awaited<ReturnType<typeof getOverview>>);
+  const protection = { protectedAccountIds: [], protectedBuckets: [] };
+  await expect(handleToolCall(db, "owner", "get_spendable_budget", protection, ["buckets:read"]))
+    .resolves.toMatchObject({ toAssignArs: "232565.82", deductions: { contactPayablesArs: "254375.55" } });
+  expect(findEntries).not.toHaveBeenCalled();
+  const args = { ...protection, agreedContactOffset: { contactId, currency: "ARS", payableMovementIds, amount: "33720" } };
+  await expect(handleToolCall(db, "owner", "get_spendable_budget", args, ["buckets:read"]))
+    .resolves.toMatchObject({
+      toAssignArs: "266285.82",
+      buckets: [{ id: "cleo", nativeAvailable: "3058.63" }],
+      deductions: { postedCardDebtArs: "10000", contactPayablesArs: "220655.55", contactOffsetReleaseArs: "33720" },
+      contactOffset: { released: "33720", payableAfter: "0", creditAfter: "41693.36" },
+    });
+  await expect(handleToolCall(db, "owner", "preview_budget_close", args, ["buckets:read"]))
+    .resolves.toMatchObject({
+      close: { toAssignBefore: "266285.82" },
+      carried: { postedCardDebt: "10000", contactPayables: "220655.55", contactOffsetRelease: "33720" },
+      contactOffset: { released: "33720", creditAfter: "41693.36" },
+    });
+  expect(findEntries).toHaveBeenCalledTimes(2);
+  expect(findEntries).toHaveBeenCalledWith(expect.objectContaining({
+    where: { userId: "owner", contactId, currency: "ARS", contact: { archivedAt: null } },
+  }));
+});
