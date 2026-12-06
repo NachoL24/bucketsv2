@@ -27,6 +27,9 @@ export const overviewRouter = router({
   // POST keeps statement balances out of URL parameters; the service only reads.
   compareHistoricalAccountBalances: protectedProcedure.input(budgetCloseCutoffInput).mutation(({ ctx, input }) =>
     getBudgetCloseCutoff(ctx.db, ctx.session.user.id, input)),
+  previewHistoricalEnvelopeOpening: protectedProcedure.input(budgetCloseCutoffInput).mutation(({ ctx, input }) =>
+    getBudgetCloseCutoff(ctx.db, ctx.session.user.id, input),
+  ),
   getBudgetCloseCutoff: protectedProcedure.input(budgetCloseCutoffQueryInput).query(({ ctx, input }) =>
     getBudgetCloseCutoff(ctx.db, ctx.session.user.id, input),
   ),

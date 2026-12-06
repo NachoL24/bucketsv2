@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { HistoricalEnvelopeOpening } from "./historical-envelope-opening";
 import { HistoricalAccountCheck } from "./historical-account-check";
 import { formatNativeCurrency } from "@/lib/format-native-currency";
 import { api } from "@/trpc/react";
@@ -84,6 +85,8 @@ export default function BudgetClosePage() {
               </ul>
             </details>
             {history.data && <HistoricalAccountCheck key={history.data.month} month={history.data.month} accounts={historical.accounts} />}
+            {history.data && <HistoricalEnvelopeOpening key={history.data.month} month={history.data.month}
+              nextMonth={history.data.nextMonth} envelopes={historical.envelopes} />}
             <div className="space-y-2">
               <h3 className="font-medium">Tarjetas por resumen</h3>
               <p className="text-muted-foreground">
