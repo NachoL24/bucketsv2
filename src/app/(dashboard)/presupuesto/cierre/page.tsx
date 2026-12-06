@@ -11,6 +11,14 @@ type Protection = { protectedAccountIds: string[]; protectedBuckets: { bucketId:
 export default function BudgetClosePage() {
   const overview = api.overview.get.useQuery();
   const saved = api.overview.getBudgetCloseDraft.useQuery(undefined, { refetchOnWindowFocus: false });
+  const [historicalMonth, setHistoricalMonth] = useState("");
+  const [requestedMonth, setRequestedMonth] = useState<string>();
+  const history = api.overview.getBudgetCloseCutoff.useQuery({ month: requestedMonth ?? "", reconstruct: true }, {
+    enabled: requestedMonth !== undefined, refetchOnWindowFocus: false, retry: false,
+  });
+  const historical = requestedMonth && !history.isError && !history.isFetching ? history.data?.reconstruction : undefined;
+  const formatNative = (value: string, currency: string) =>
+    new Intl.NumberFormat("es-AR", { style: "currency", currency, currencyDisplay: "code" }).format(Number(value));
   const utils = api.useUtils();
   const saveDraft = api.overview.saveBudgetCloseDraft.useMutation({
     onSuccess: () => utils.overview.getBudgetCloseDraft.invalidate(),
@@ -44,6 +52,72 @@ export default function BudgetClosePage() {
           Simulá abrir el mes siguiente sin cambiar saldos, sobres ni movimientos.
         </p>
       </header>
+      <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-label="Vista previa histórica">
+        <h2 className="font-semibold">Revisar un mes anterior</h2>
+        <p className="text-sm text-muted-foreground">Reconstrucción según el libro actual. No está conciliada ni aplica cambios.</p>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
+          event.preventDefault();
+          if (requestedMonth === historicalMonth) void history.refetch();
+          else setRequestedMonth(historicalMonth);
+        }}>
+          <label className="grid gap-1 text-sm">Mes cerrado
+            <input type="month" required value={historicalMonth} onChange={(event) => {
+              setHistoricalMonth(event.currentTarget.value);
+              setRequestedMonth(undefined);
+            }} className="rounded border border-border bg-background px-2 py-1" />
+          </label>
+          <button type="submit" className="rounded border border-border px-3 py-1 text-sm">Revisar corte</button>
+        </form>
+        {requestedMonth && history.isFetching && <p role="status">Cargando corte…</p>}
+        {requestedMonth && history.isError && <p role="alert">{history.error.message}</p>}
+        {historical && (
+          <div className="space-y-4 text-sm">
+            <details>
+              <summary className="cursor-pointer font-medium">Cuentas al corte ({history.data?.month})</summary>
+              <ul className="mt-2 space-y-2">
+                {historical.accounts.map((account) => (
+                  <li key={account.id}>
+                    <strong>{account.name}</strong>: {formatNative(account.closingLedger, account.currency)}
+                    {" · variación del mes siguiente: "}{formatNative(account.followingMonthLedgerDelta, account.currency)}
+                  </li>
+                ))}
+              </ul>
+            </details>
+            <div className="space-y-2">
+              <h3 className="font-medium">Tarjetas por resumen</h3>
+              <p className="text-muted-foreground">
+                Solo actividad registrada en estos dos meses. Un pago vinculado no confirma que el resumen esté saldado.
+              </p>
+              {historical.cardActivity.map((card) => {
+                const line = (activity: { charges: string; payments: string }) =>
+                  `Cargos ${formatNative(activity.charges, card.currency)} · pagos ${formatNative(activity.payments, card.currency)}`;
+                return <details key={card.id} className="rounded border border-border px-3 py-2">
+                  <summary className="cursor-pointer font-medium">{card.name} ({card.currency})</summary>
+                  <ul className="mt-2 space-y-2">
+                    {card.statements.map((statement) => (
+                      <li key={statement.id}>
+                        <strong>Cierre {statement.closedOn} · vence {statement.dueOn}</strong>
+                        <div>{history.data?.month}: {line(statement.closingMonth)}</div>
+                        <div>{history.data?.nextMonth}: {line(statement.followingMonth)}</div>
+                      </li>
+                    ))}
+                    <li>
+                      <strong>Sin vincular a un resumen</strong>
+                      <div>{history.data?.month}: {line(card.unlinked.closingMonth)}</div>
+                      <div>{history.data?.nextMonth}: {line(card.unlinked.followingMonth)}</div>
+                    </li>
+                  </ul>
+                </details>;
+              })}
+              {historical.cardActivity.length === 0 && <p>No hay tarjetas registradas.</p>}
+            </div>
+            <p className="text-muted-foreground">
+              El objetivo de apertura es cero en los sobres comunes. Esta lectura no mueve dinero
+              ni recalcula un «Para asignar» histórico.
+            </p>
+          </div>
+        )}
+      </section>
       <aside className="space-y-2 rounded-xl border border-border bg-card p-4" aria-label="Borrador mensual">
         <h2 className="font-semibold">Borrador guardado</h2>
         <p className="text-sm text-muted-foreground">
