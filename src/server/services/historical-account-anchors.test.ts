@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetCloseCutoffInput } from "./budget-close-cutoff";
+import { budgetCloseCutoffInput, budgetCloseCutoffQueryInput } from "./budget-close-cutoff";
 import { compareHistoricalAccountAnchors } from "./historical-account-anchors";
 
 const ars = "00000000-0000-4000-8000-000000000001";
@@ -31,6 +31,14 @@ describe("historical account evidence", () => {
     ]);
     expect(rows[0]).toMatchObject({ currencyMismatch: true, closing: { status: "missing", difference: null } });
     expect(rows[1]).toMatchObject({ currencyMismatch: false, closing: { status: "missing", difference: null } });
+  });
+
+  it("keeps statement amounts out of the legacy URL query contract", () => {
+    const query = { month, reconstruct: true };
+    const evidence = { ...query, accountAnchors: [{ accountId: ars, currency: "ARS", closing: "1" }] };
+    expect(budgetCloseCutoffQueryInput.safeParse(query).success).toBe(true);
+    expect(budgetCloseCutoffQueryInput.safeParse(evidence).success).toBe(false);
+    expect(budgetCloseCutoffInput.safeParse(evidence).success).toBe(true);
   });
 
   it("rejects duplicated, empty or noncanonical evidence before reading data", () => {

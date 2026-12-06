@@ -6,9 +6,12 @@ import { compareHistoricalAccountAnchors, historicalAccountAnchorInput } from ".
 import { readBudgetCloseReconstruction } from "./budget-close-reconstruction";
 import { budgetCloseMonth } from "../features/budget-close-contracts";
 
-export const budgetCloseCutoffInput = z.object({
+export const budgetCloseCutoffQueryInput = z.object({
   month: budgetCloseMonth.refine((month) => month >= "2000-01", "El mes debe ser de 2000 en adelante."),
   reconstruct: z.boolean().optional(),
+}).strict();
+
+export const budgetCloseCutoffInput = budgetCloseCutoffQueryInput.extend({
   accountAnchors: z.array(historicalAccountAnchorInput).min(1).max(500).optional(),
 }).strict().refine(({ accountAnchors }) =>
   !accountAnchors || new Set(accountAnchors.map(({ accountId }) => accountId)).size === accountAnchors.length,
