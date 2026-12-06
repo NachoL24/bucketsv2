@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { formatNativeCurrency } from "@/lib/format-native-currency";
 import { api } from "@/trpc/react";
 import type { BudgetPlan } from "@/server/services/budget-close-preview";
 
@@ -17,8 +18,6 @@ export default function BudgetClosePage() {
     enabled: requestedMonth !== undefined, refetchOnWindowFocus: false, retry: false,
   });
   const historical = requestedMonth && !history.isError && !history.isFetching ? history.data?.reconstruction : undefined;
-  const formatNative = (value: string, currency: string) =>
-    new Intl.NumberFormat("es-AR", { style: "currency", currency, currencyDisplay: "code" }).format(Number(value));
   const utils = api.useUtils();
   const saveDraft = api.overview.saveBudgetCloseDraft.useMutation({
     onSuccess: () => utils.overview.getBudgetCloseDraft.invalidate(),
@@ -77,8 +76,8 @@ export default function BudgetClosePage() {
               <ul className="mt-2 space-y-2">
                 {historical.accounts.map((account) => (
                   <li key={account.id}>
-                    <strong>{account.name}</strong>: {formatNative(account.closingLedger, account.currency)}
-                    {" · variación del mes siguiente: "}{formatNative(account.followingMonthLedgerDelta, account.currency)}
+                    <strong>{account.name}</strong>: {formatNativeCurrency(account.closingLedger, account.currency)}
+                    {" · variación del mes siguiente: "}{formatNativeCurrency(account.followingMonthLedgerDelta, account.currency)}
                   </li>
                 ))}
               </ul>
@@ -90,7 +89,7 @@ export default function BudgetClosePage() {
               </p>
               {historical.cardActivity.map((card) => {
                 const line = (activity: { charges: string; payments: string }) =>
-                  `Cargos ${formatNative(activity.charges, card.currency)} · pagos ${formatNative(activity.payments, card.currency)}`;
+                  `Cargos ${formatNativeCurrency(activity.charges, card.currency)} · pagos ${formatNativeCurrency(activity.payments, card.currency)}`;
                 return <details key={card.id} className="rounded border border-border px-3 py-2">
                   <summary className="cursor-pointer font-medium">{card.name} ({card.currency})</summary>
                   <ul className="mt-2 space-y-2">
