@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { HistoricalAccountCheck } from "./historical-account-check";
 import { formatNativeCurrency } from "@/lib/format-native-currency";
 import { api } from "@/trpc/react";
 import type { BudgetPlan } from "@/server/services/budget-close-preview";
@@ -82,6 +83,7 @@ export default function BudgetClosePage() {
                 ))}
               </ul>
             </details>
+            {history.data && <HistoricalAccountCheck key={history.data.month} month={history.data.month} accounts={historical.accounts} />}
             <div className="space-y-2">
               <h3 className="font-medium">Tarjetas por resumen</h3>
               <p className="text-muted-foreground">

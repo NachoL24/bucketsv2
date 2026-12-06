@@ -2,13 +2,20 @@ import type { PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
+import { compareHistoricalAccountAnchors, historicalAccountAnchorInput } from "./historical-account-anchors";
 import { readBudgetCloseReconstruction } from "./budget-close-reconstruction";
 import { budgetCloseMonth } from "../features/budget-close-contracts";
 
-export const budgetCloseCutoffInput = z.object({
+export const budgetCloseCutoffQueryInput = z.object({
   month: budgetCloseMonth.refine((month) => month >= "2000-01", "El mes debe ser de 2000 en adelante."),
   reconstruct: z.boolean().optional(),
 }).strict();
+
+export const budgetCloseCutoffInput = budgetCloseCutoffQueryInput.extend({
+  accountAnchors: z.array(historicalAccountAnchorInput).min(1).max(500).optional(),
+}).strict().refine(({ accountAnchors }) =>
+  !accountAnchors || new Set(accountAnchors.map(({ accountId }) => accountId)).size === accountAnchors.length,
+  { path: ["accountAnchors"], message: "No repitas cuentas en los saldos de referencia." });
 
 function next(month: string) {
   const [year, number] = month.split("-").map(Number);
@@ -71,7 +78,7 @@ export function cutoffCalendar(timeZone: string) {
 }
 
 export async function getBudgetCloseCutoff(db: PrismaClient, userId: string, args: unknown, asOf = new Date()) {
-  const { month, reconstruct } = budgetCloseCutoffInput.parse(args);
+  const { month, reconstruct, accountAnchors } = budgetCloseCutoffInput.parse(args);
   return db.$transaction(async (tx) => {
     const { timezone } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
     const { monthOf, firstLocalInstant } = cutoffCalendar(timezone);
@@ -92,8 +99,12 @@ export async function getBudgetCloseCutoff(db: PrismaClient, userId: string, arg
         where: { userId_month: { userId, month } },
         select: { updatedAt: true, revision: true },
       }),
-      reconstruct ? readBudgetCloseReconstruction(tx, userId, { start, cutoff: cut, followingEnd: nextEnd, asOf, month, nextMonth }) : undefined,
+      (reconstruct || accountAnchors) ? readBudgetCloseReconstruction(tx, userId, { start, cutoff: cut, followingEnd: nextEnd, asOf, month, nextMonth }) : undefined,
     ]);
+    const confirmedAccountIds = new Set(reconstruction?.accounts.map(({ id }) => id));
+    if (accountAnchors?.some(({ accountId }) => !confirmedAccountIds.has(accountId))) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Hay una cuenta de referencia que no pertenece a este diagnóstico." });
+    }
     return {
       mode: "read_only" as const,
       month, nextMonth, timeZone: timezone,
@@ -106,6 +117,7 @@ export async function getBudgetCloseCutoff(db: PrismaClient, userId: string, arg
       },
       draft: draft ? { savedAt: draft.updatedAt.toISOString(), revision: draft.revision, isHistoricalSnapshot: false as const } : null,
       ...(reconstruction ? { reconstruction } : {}),
+      ...(reconstruction && accountAnchors ? { accountComparison: compareHistoricalAccountAnchors(reconstruction.accounts, accountAnchors) } : {}),
       outcome: {
         historicalAmountsAvailable: false as const,
         canApply: false as const,

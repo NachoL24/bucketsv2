@@ -1,4 +1,4 @@
-import { budgetCloseCutoffInput, getBudgetCloseCutoff } from "@/server/services/budget-close-cutoff";
+import { budgetCloseCutoffInput, budgetCloseCutoffQueryInput, getBudgetCloseCutoff } from "@/server/services/budget-close-cutoff";
 import { listReimbursementConfirmations, listReimbursementConfirmationsInput, saveReimbursementConfirmation, saveReimbursementConfirmationInput } from "@/server/services/reimbursement-confirmations";
 import { getBudgetClosePreview } from "@/server/mcp/budget-close-preview";
 import { budgetClosePreviewInput, saveBudgetCloseDraftInput } from "@/server/features/budget-close-contracts";
@@ -24,7 +24,10 @@ export const overviewRouter = router({
   cancelContactBudgetOffset: protectedProcedure.input(cancelContactBudgetOffsetInput).mutation(({ ctx, input }) =>
     cancelContactBudgetOffset(ctx.db, ctx.session.user.id, input.agreementId),
   ),
-  getBudgetCloseCutoff: protectedProcedure.input(budgetCloseCutoffInput).query(({ ctx, input }) =>
+  // POST keeps statement balances out of URL parameters; the service only reads.
+  compareHistoricalAccountBalances: protectedProcedure.input(budgetCloseCutoffInput).mutation(({ ctx, input }) =>
+    getBudgetCloseCutoff(ctx.db, ctx.session.user.id, input)),
+  getBudgetCloseCutoff: protectedProcedure.input(budgetCloseCutoffQueryInput).query(({ ctx, input }) =>
     getBudgetCloseCutoff(ctx.db, ctx.session.user.id, input),
   ),
   getBudgetCloseDraft: protectedProcedure.query(({ ctx }) =>
