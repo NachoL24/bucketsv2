@@ -24,6 +24,9 @@ export const overviewRouter = router({
   cancelContactBudgetOffset: protectedProcedure.input(cancelContactBudgetOffsetInput).mutation(({ ctx, input }) =>
     cancelContactBudgetOffset(ctx.db, ctx.session.user.id, input.agreementId),
   ),
+  // POST keeps statement balances out of URL parameters; the service only reads.
+  compareHistoricalAccountBalances: protectedProcedure.input(budgetCloseCutoffInput).mutation(({ ctx, input }) =>
+    getBudgetCloseCutoff(ctx.db, ctx.session.user.id, input)),
   getBudgetCloseCutoff: protectedProcedure.input(budgetCloseCutoffInput).query(({ ctx, input }) =>
     getBudgetCloseCutoff(ctx.db, ctx.session.user.id, input),
   ),

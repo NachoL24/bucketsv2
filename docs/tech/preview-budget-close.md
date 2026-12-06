@@ -53,3 +53,7 @@ duplicar movimientos, saldos o reservas.
 En la misma pantalla, **Revisar un mes anterior** consulta `get_budget_close_cutoff` con `{ "month": "YYYY-MM", "reconstruct": true }`. Usa este corte para revisar el historial, no el presupuesto estimado del mes en curso.
 
 `reconstruction.cardActivity` desglosa los cargos y pagos positivos de cada tarjeta, en su moneda. La fecha del movimiento decide en qué mes se muestra la actividad. El enlace existente decide a qué resumen corresponde; un pago de diciembre aplicado al resumen de noviembre queda en diciembre y bajo ese resumen. La parte no aplicada de un pago aparece una sola vez en «Sin vincular». No se deducen vínculos por fecha ni se infiere que un resumen esté saldado. El desglose no es un estado de cuenta completo: no calcula reversas netas, cuotas futuras ni cobertura de reintegros. No modifica los saldos reconstruidos ni agrega una segunda deducción al presupuesto.
+
+## Comparar saldos con un extracto
+
+Desde la vista histórica se puede comparar la apertura y/o el cierre de una cuenta con importes externos en moneda nativa. En MCP, `get_budget_close_cutoff` admite `accountAnchors`: una lista de objetos con `accountId`, `currency` y al menos `opening` o `closing` como texto decimal. El resultado distingue coincidencia, diferencia exacta (libro menos extracto), ausencia de referencia y moneda incompatible. Nunca cambia el libro, guarda la referencia ni habilita «Aplicar»; comparar una cuenta no concilia el mes.
