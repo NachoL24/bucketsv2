@@ -1,6 +1,6 @@
 import { z } from "zod";
 import Decimal from "decimal.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import type { Prisma, PrismaClient, Currency } from "@prisma/client";
 import {
@@ -304,10 +304,86 @@ async function openRecoveries(
       .gt(0),
   );
 }
+// First MCP version deliberately accepts real inbound receipts only.
+export const contactReceiptInput = z.object({
+  contactId: uuid,
+  accountId: uuid,
+  currency: currencyInput,
+  amount: amountInput.transform((value) => new Decimal(value).toFixed()),
+  reason: reasonInput,
+  clientMutationId: uuid,
+}).strict();
+
+type ContactReceipt = z.output<typeof contactReceiptInput>;
+
+async function inspectContactReceipt(db: Db, userId: string, input: ContactReceipt) {
+  const contact = await ownedContact(db, userId, input.contactId);
+  const account = await db.account.findFirst({
+    where: { id: input.accountId, userId, archivedAt: null, currency: input.currency, type: { not: "credit_card" } },
+    select: { id: true, name: true },
+  });
+  if (!account) return bad("Elegí una cuenta real propia en la misma moneda.");
+  const ledger = contact.ledgerEntries.filter((entry) => entry.currency === input.currency);
+  const totals = contactGross(ledger);
+  const amount = new Decimal(input.amount);
+  if (totals.credit.lt(0) || totals.debt.lt(0) || amount.gt(totals.net))
+    return bad("El cobro debe estar dentro del saldo neto pendiente.");
+  const offset = Decimal.min(totals.credit, totals.debt);
+  const open = await openRecoveries(db, userId, contact.id, input.currency);
+  let offsetLeft = offset;
+  let receiptLeft = amount;
+  let cardReceipt = new Decimal(0);
+  for (const recovery of open) {
+    const available = new Decimal(recovery.amount.toString());
+    const offsetPortion = Decimal.min(available, offsetLeft);
+    offsetLeft = offsetLeft.minus(offsetPortion);
+    const cashPortion = Decimal.min(receiptLeft, available.minus(offsetPortion));
+    receiptLeft = receiptLeft.minus(cashPortion);
+    if (recovery.movement.type === "credit_expense") cardReceipt = cardReceipt.plus(cashPortion);
+  }
+  const fingerprint = canonicalRequest({
+    operation: "contact-receipt-v1", userId, input, account, contact: { id: contact.id, name: contact.name },
+    ledger: ledger.map(({ id, amount, kind, sourceMovementId, sourceMovement }) => [id, amount.toString(), kind, sourceMovementId, sourceMovement]),
+    open: open.map(({ id, amount, movementId, movement }) => [id, amount.toString(), movementId, movement.type, movement.accountToId]),
+  });
+  return {
+    receipt: input,
+    contactName: contact.name,
+    accountName: account.name,
+    netBefore: totals.net.toFixed(),
+    reciprocalOffset: offset.toFixed(),
+    netAfter: totals.net.minus(amount).toFixed(),
+    linkedCardRecoveryAmount: cardReceipt.toFixed(),
+    maxAutomaticCardReserve: cardReceipt.toFixed(),
+    cashWithoutLinkedRecovery: receiptLeft.toFixed(),
+    previewToken: createHash("sha256").update(fingerprint).digest("hex"),
+  };
+}
+
+export async function previewContactReceipt(db: PrismaClient, userId: string, input: ContactReceipt) {
+  return db.$transaction((tx) => inspectContactReceipt(tx, userId, input), { isolationLevel: "RepeatableRead" });
+}
+
+export async function confirmContactReceipt(db: PrismaClient, userId: string, input: ContactReceipt, previewToken: string) {
+  const result = await settleContact(db, userId, { ...input, direction: "receive", netMutual: true },
+    { input, previewToken });
+  const settlement = await db.contactSettlement.findFirstOrThrow({
+    where: { id: result.id, userId, contactId: input.contactId },
+    select: { id: true, amount: true, currency: true, accountId: true, detail: true, reversedAt: true },
+  });
+  const detail = settlement.detail as { funding?: Funding[]; movementIds?: string[]; offset?: string };
+  return {
+    id: settlement.id, accountId: settlement.accountId, amount: settlement.amount.toFixed(), currency: settlement.currency,
+    movementIds: detail.movementIds ?? [], cardReserves: detail.funding ?? [],
+    reciprocalOffset: detail.offset ?? "0", reversed: settlement.reversedAt !== null,
+  };
+}
+
 export async function settleContact(
   db: PrismaClient,
   userId: string,
   raw: z.input<typeof contactSettlementInput>,
+  receiptGuard?: { input: ContactReceipt; previewToken: string },
 ) {
   const input = contactSettlementInput.parse(raw);
   const request = JSON.parse(JSON.stringify(input));
@@ -328,6 +404,11 @@ export async function settleContact(
           message: "La clave ya corresponde a otra liquidación.",
         });
       return { id: previous.id };
+    }
+    if (receiptGuard) {
+      const reviewed = await inspectContactReceipt(tx, userId, receiptGuard.input);
+      if (reviewed.previewToken !== receiptGuard.previewToken)
+        throw new TRPCError({ code: "CONFLICT", message: "El estado del cobro cambió. Volvé a previsualizarlo." });
     }
     const contact = await ownedContact(tx, userId, input.contactId);
     let totals = contactGross(
@@ -587,7 +668,7 @@ export async function settleContact(
       },
     });
     return { id: settlement.id };
-  });
+  }, receiptGuard ? { isolationLevel: "Serializable" } : undefined);
 }
 export async function reverseContactSettlement(
   db: PrismaClient,
