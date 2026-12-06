@@ -47,3 +47,9 @@ el cierre aplicable debe fijar también las obligaciones, compromisos y protecci
 exactos al corte, conservar la actividad posterior y verificar una revisión vigente con
 confirmación explícita. Cambiar o repetir una confirmación nunca debería borrar ni
 duplicar movimientos, saldos o reservas.
+
+## Resúmenes de tarjeta en el corte histórico
+
+En la misma pantalla, **Revisar un mes anterior** consulta `get_budget_close_cutoff` con `{ "month": "YYYY-MM", "reconstruct": true }`. Usa este corte para revisar el historial, no el presupuesto estimado del mes en curso.
+
+`reconstruction.cardActivity` desglosa los cargos y pagos positivos de cada tarjeta, en su moneda. La fecha del movimiento decide en qué mes se muestra la actividad. El enlace existente decide a qué resumen corresponde; un pago de diciembre aplicado al resumen de noviembre queda en diciembre y bajo ese resumen. La parte no aplicada de un pago aparece una sola vez en «Sin vincular». No se deducen vínculos por fecha ni se infiere que un resumen esté saldado. El desglose no es un estado de cuenta completo: no calcula reversas netas, cuotas futuras ni cobertura de reintegros. No modifica los saldos reconstruidos ni agrega una segunda deducción al presupuesto.

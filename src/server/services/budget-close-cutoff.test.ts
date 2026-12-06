@@ -89,7 +89,10 @@ it("reconstructs native balances across the local boundary without consuming nex
     { ...base, type: "credit_expense", occurredAt: lastNovember, accountToId: "visa", amountTo: "160", currencyTo: "ARS",
       bucketId: "super", bucketDelta: "-100", bucketCoveredDelta: "0", bucket: { currency: "ARS" } },
     { ...base, type: "contact_expense", occurredAt: lastNovember, createdAt: cutoff, bucketId: "super", bucketDelta: "-40" },
-    { ...base, type: "credit_payment", occurredAt: cutoff, accountFromId: "bank", accountToId: "visa", amountFrom: "90", amountTo: "90" },
+    { ...base, type: "credit_payment", occurredAt: cutoff, accountFromId: "bank", accountToId: "visa", amountFrom: "90", amountTo: "90",
+      currencyTo: "ARS", cardStatementEntry: { kind: "payment", amountApplied: "75", statement: {
+        id: "nov-statement", accountId: "visa", closedOn: new Date("2026-11-26"), dueOn: new Date("2026-12-03"),
+      } } },
     { ...base, occurredAt: cutoff, accountFromId: "bank", amountFrom: "50", bucketId: "super", bucketDelta: "-50" },
     { ...base, occurredAt: new Date(+asOf + 1), accountFromId: "bank", amountFrom: "888", bucketId: "super", bucketDelta: "-888" },
   ];
@@ -129,6 +132,12 @@ it("reconstructs native balances across the local boundary without consuming nex
         { id: "bank", openingLedger: "1000", closingLedger: "1000", followingMonthLedgerDelta: "-140" },
         { id: "visa", openingLedger: "0", closingLedger: "160", followingMonthLedgerDelta: "-90" },
       ],
+      cardActivity: [{
+        id: "visa", currency: "ARS",
+        statements: [{ id: "nov-statement", position: "closed_by_cutoff", closedOn: "2026-11-26", dueOn: "2026-12-03",
+          closingMonth: { charges: "0", payments: "0" }, followingMonth: { charges: "0", payments: "75" } }],
+        unlinked: { closingMonth: { charges: "160", payments: "0" }, followingMonth: { charges: "0", payments: "15" } },
+      }],
       envelopes: [
         { id: "super", paymentEnvelope: false, openingLedger: { firm: "50", reserves: {} },
           closingLedger: { firm: "-90", reserves: { USD: "10" } }, followingMonthMovementDelta: { firm: "-50", reserves: {} } },

@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
+import { summarizeBudgetCloseCardActivity } from "./budget-close-card-activity";
 import { accountBalance, bucketSliceEffects, combineSlices, LEG_SELECT, toLeg, type MovementLeg } from "./balances";
 
 type AccountRow = { id: string; name: string; currency: string; type: string; paymentBucketId: string | null };
@@ -70,7 +71,11 @@ export async function readBudgetCloseReconstruction(
   const [legs, periods, accounts, envelopes] = await Promise.all([
     tx.movement.findMany({
       where: { userId, occurredAt: { lt: boundaries.followingEnd, lte: boundaries.asOf } },
-      select: { ...LEG_SELECT, occurredAt: true }, take: maxLegs + 1,
+      select: { ...LEG_SELECT, occurredAt: true, cardStatementEntry: {
+        select: { kind: true, amountApplied: true, statement: {
+          select: { id: true, accountId: true, closedOn: true, dueOn: true },
+        } },
+      } }, take: maxLegs + 1,
     }),
     tx.bucketPeriod.findMany({
       where: { bucket: { userId }, periodStart: { lt: followingPeriodStart } },
@@ -86,7 +91,10 @@ export async function readBudgetCloseReconstruction(
   if (legs.length > maxLegs || periods.length > maxPeriods || accounts.length > maxEntities || envelopes.length > maxEntities) {
     throw new TRPCError({ code: "PRECONDITION_FAILED", message: "El historial supera el límite del diagnóstico; no se devolvieron saldos incompletos." });
   }
-  return reconstructCurrentLedgerAtClose({ ...boundaries, periodStart, followingPeriodStart, periods, accounts, envelopes,
-    legs: legs.map((row) => ({ ...toLeg(row), occurredAt: row.occurredAt })),
-  });
+  return {
+    ...reconstructCurrentLedgerAtClose({ ...boundaries, periodStart, followingPeriodStart, periods, accounts, envelopes,
+      legs: legs.map((row) => ({ ...toLeg(row), occurredAt: row.occurredAt })),
+    }),
+    cardActivity: summarizeBudgetCloseCardActivity({ ...boundaries, movements: legs, accounts }),
+  };
 }
