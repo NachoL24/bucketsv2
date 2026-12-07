@@ -5,20 +5,12 @@ const workflow = readFileSync(
   new URL("../.github/workflows/deploy-staging.yml", import.meta.url),
   "utf8",
 );
-const canaryWorkflow = readFileSync(
-  new URL("../.github/workflows/validate-registry-canary.yml", import.meta.url),
-  "utf8",
-);
+assert.ok(!existsSync(new URL("../.github/workflows/validate-registry-canary.yml", import.meta.url)));
 assert.ok(!existsSync(new URL("../.github/workflows/validate-feature-pr.yml", import.meta.url)));
 for (const file of ["build-capacitor-android.yml", "build-mobile-apk.yml"]) {
   const mobile = readFileSync(new URL("../.github/workflows/" + file, import.meta.url), "utf8");
   assert.match(mobile, /^  workflow_dispatch:/m);
   assert.doesNotMatch(mobile, /^  (?:pull_request|push):/m);
-}
-assert.match(canaryWorkflow, /pull_request:\n\s+branches: \[staging\]/);
-assert.match(canaryWorkflow, /^\s+paths:/m);
-for (const path of ["Dockerfile", ".dockerignore", "package-lock.json", "prisma/**", "scripts/*staging*", ".github/workflows/deploy-staging.yml"]) {
-  assert.ok(canaryWorkflow.includes("- '" + path + "'"), "canary must cover " + path);
 }
 const compose = readFileSync(
   new URL("../docker-compose.staging.yml", import.meta.url),
