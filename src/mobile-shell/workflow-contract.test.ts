@@ -51,35 +51,13 @@ describe("Mobile Shell CI/CD Workflow Contract", () => {
     expect(workflowContent).toMatch(/VITE_MOBILE_API_BASE_URL:\s*https:\/\/buckets-staging\.zaosx\.com/);
   });
 
-  it("triggers on push changes under src/mobile-shell/** in build-capacitor-android.yml", () => {
-    expect(
-      fs.existsSync(workflowPath),
-      `Workflow file must exist at ${workflowPath}`
-    ).toBe(true);
-
+  it("builds the APK only when manually dispatched", () => {
     const workflowContent = fs.readFileSync(workflowPath, "utf-8");
-    const pushSectionMatch = workflowContent.match(
-      /push:\s*\n(?:\s+.*\n)*?\s+paths:\s*\n((?:\s+-\s+.*\n)+)/
+    const triggerBlock = workflowContent.match(/^on:[ \t]*\r?\n((?:[ \t]+[^\r\n]*\r?\n)*)/m)?.[1];
+    const events = [...(triggerBlock ?? "").matchAll(/^ {2}([\w-]+):/gm)].map(
+      ([, event]) => event
     );
-    const pushPaths = pushSectionMatch
-      ? pushSectionMatch[1]
-          .split("\n")
-          .map((line) =>
-            line
-              .replace(/^\s*-\s*["']?/, "")
-              .replace(/["']?\s*$/, "")
-              .trim()
-          )
-          .filter(Boolean)
-      : [];
 
-    expect(
-      pushPaths,
-      "Workflow push.paths must include 'src/mobile-shell/**'"
-    ).toContain("src/mobile-shell/**");
-    expect(
-      pushPaths,
-      "Workflow push.paths must include 'src/lib/mobile/**' because it is bundled by the mobile shell"
-    ).toContain("src/lib/mobile/**");
+    expect(events).toEqual(["workflow_dispatch"]);
   });
 });
