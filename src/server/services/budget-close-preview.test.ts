@@ -75,6 +75,21 @@ describe("budget close preview", () => {
       { ...options, plan }, new Date("2026-12-01T02:59:59.999Z"))).toThrow("current local month");
   });
 
+  it("uses the current net contact positions in the close preview", () => {
+    const contactBudgetByPerson = [
+      { contactId: "a", name: "Person A", currency: "ARS" as const, grossPayable: "40", grossCredit: "70",
+        nettableCredit: "70", excludedCardCredit: "0", netPayable: "0" },
+      { contactId: "b", name: "Person B", currency: "ARS" as const, grossPayable: "90", grossCredit: "25",
+        nettableCredit: "25", excludedCardCredit: "0", netPayable: "65" },
+    ];
+    const snapshot = { ...base, accounts: [account("cash", "100")], buckets: [],
+      netWorth: { ...netWorth, contactBudgetByPerson } };
+    const close = previewBudgetClose(snapshot, [], none, options, date);
+    expect(close).toMatchObject({ close: { toAssignAfter: "35" },
+      carried: { contactPayables: "65", contactOffsetRelease: "0" }, contactBudgetPositions: contactBudgetByPerson });
+    expect(close.close.toAssignAfter).toBe(summarizeSpendableBudget(snapshot, [], none).toAssignArs);
+  });
+
   it("rejects envelope IDs absent from the authenticated snapshot", () => {
     expect(() => previewBudgetClose({ ...base, accounts: [], buckets: [] }, [], none,
       { ...options, plan }, date)).toThrow("unknown, protected or payment envelope");

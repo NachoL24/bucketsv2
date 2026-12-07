@@ -3,7 +3,7 @@ import Decimal from "decimal.js";
 import type { Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import type { AgreedContactOffset } from "../features/contact-offset-contract";
-import { contactGross } from "./contact-wealth";
+import { contactGross, excludedOpenCardCredit } from "./contact-wealth";
 
 type LedgerRow = {
   sequence: bigint;
@@ -39,20 +39,7 @@ export function previewAgreedContactOffset(input: AgreedContactOffset, rows: Led
     .reduce((total, row) => total.plus(positive(contactGross([row]).debt.negated())), new Decimal(0));
   // Keep open card recoveries out of the pool, including amounts that could
   // already back a card hold. Credit and cash collections remain separate.
-  const cardCredits = new Map<string, { credit: Decimal; open: Map<string, Decimal> }>();
-  for (const row of activeRows) {
-    const movement = row.sourceMovement;
-    if (!row.sourceMovementId || movement?.type !== "credit_expense" || !movement.recoveries.length) continue;
-    const linked = cardCredits.get(row.sourceMovementId) ?? { credit: new Decimal(0), open: new Map() };
-    linked.credit = linked.credit.plus(contactGross([row]).credit);
-    for (const recovery of movement.recoveries) linked.open.set(recovery.id, positive(new Decimal(recovery.amount.toString())));
-    cardCredits.set(row.sourceMovementId, linked);
-  }
-  let excludedCardCredit = new Decimal(0);
-  for (const { credit, open } of cardCredits.values()) {
-    const remaining = [...open.values()].reduce((total, amount) => total.plus(amount), new Decimal(0));
-    excludedCardCredit = excludedCardCredit.plus(Decimal.min(positive(credit), remaining));
-  }
+  const excludedCardCredit = excludedOpenCardCredit(activeRows, input.currency);
   const availableCredit = positive(gross.credit.minus(excludedCardCredit));
   const released = Decimal.min(input.amount, availableCredit, positive(gross.debt),
     positive(selectedPayables.minus(laterReductions)));

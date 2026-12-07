@@ -40,7 +40,7 @@ export function previewBudgetClose(
   }
   const { rate, scenario, legacyValue, ordinary, plannedByCategory, spendable, afterHolds,
     protectedAmount, postedCardDebt, externalCoverage, futureInstallments, contactPayables, extraCardReserve,
-    offsetUsed, isValuationIncomplete } = computeBudgetHolds(overview, planned, protection, options.currency, confirmed, options.scenarioRateArsPerUsd, agreedOffset);
+    contactBudgetPositions, offsetUsed, isValuationIncomplete } = computeBudgetHolds(overview, planned, protection, options.currency, confirmed, options.scenarioRateArsPerUsd, agreedOffset);
   const draft = options.plan === undefined;
   if (options.plan && (options.plan.currency !== options.currency || options.plan.month !== currentMonth)) {
     throw new Error("The fixed plan must match the budget currency and current local month.");
@@ -76,11 +76,15 @@ export function previewBudgetClose(
       : { currency: options.currency, month: currentMonth,
         envelopes: rows.map(({ bucketId, remaining }) => ({ bucketId, remaining: remaining.toFixed() })) },
     valuationIncomplete: missingFx,
+    contactBudgetPositions, // Native amounts, no conversion between contacts or currencies.
     assumptions: [
       "Preview uses today's ledger and simulates no further activity. It is not an actual month-end balance.",
       "Supply the same fixed plan on a later preview to preserve denominations; the legacy proposal is cumulative and not frozen.",
       "Eligible saved reimbursements reduce the amount you need to reserve today; they do not add cash or reduce posted card debt.",
       "Exclude protected accounts and their matching envelopes explicitly. Open receivables are not cash.",
+      contactBudgetPositions === null
+        ? "Person-level balances are unavailable for this snapshot; aggregate payables are held conservatively."
+        : "Contact payables are netted only within each person and currency. Credit used to offset a payable cannot also fund a card hold.",
       "Unlinked manual card charges may overlap with planned installments; reconcile them before applying any close.",
       "Legacy card reserve above linked commitments remains withheld until reconciled; no reserve is released or moved.",
     ],

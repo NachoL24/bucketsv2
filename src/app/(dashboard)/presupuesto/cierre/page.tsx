@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { HistoricalEnvelopeOpening } from "./historical-envelope-opening";
 import { HistoricalAccountCheck } from "./historical-account-check";
 import { formatNativeCurrency } from "@/lib/format-native-currency";
 import { api } from "@/trpc/react";
@@ -84,6 +85,8 @@ export default function BudgetClosePage() {
               </ul>
             </details>
             {history.data && <HistoricalAccountCheck key={history.data.month} month={history.data.month} accounts={historical.accounts} />}
+            {history.data && <HistoricalEnvelopeOpening key={history.data.month} month={history.data.month}
+              nextMonth={history.data.nextMonth} envelopes={historical.envelopes} />}
             <div className="space-y-2">
               <h3 className="font-medium">Tarjetas por resumen</h3>
               <p className="text-muted-foreground">
@@ -279,10 +282,20 @@ export default function BudgetClosePage() {
                 ["Deuda de tarjeta registrada", result.carried.postedCardDebt],
                 ["Reintegros confirmados que cubren tarjeta", result.carried.confirmedCardCoverage],
                 ["Cuotas futuras", result.carried.plannedInstallments],
-                ["Deudas con otras personas", result.carried.contactPayables],
+                ["Reserva neta por deudas con personas", result.carried.contactPayables],
                 ["Reservas de tarjeta pendientes de conciliar", result.carried.unreleasedLegacyCardReserve],
               ] as const).map(([label, amount]) => <div className="flex justify-between gap-4 py-2" key={label}><dt>{label}</dt><dd className="text-right tabular-nums">{format(amount)}</dd></div>)}
             </dl>
+            {!!result.contactBudgetPositions?.length && <details className="text-sm">
+              <summary className="cursor-pointer">Ver reserva por persona y moneda</summary>
+              <ul className="mt-2 space-y-1">
+                {result.contactBudgetPositions.map((row) => <li className="flex justify-between gap-4" key={row.contactId + ":" + row.currency}>
+                  <span>{row.name} · {row.currency}</span>
+                  <span className="tabular-nums">{row.netPayable === "0" ? "Sin reserva" : formatNativeCurrency(row.netPayable, row.currency)}</span>
+                </li>)}
+              </ul>
+              <p className="mt-2 text-xs text-muted-foreground">Lo que te deben no se suma a tu efectivo. Si un reintegro compensa una deuda con esa persona, la misma plata no cubre también la tarjeta.</p>
+            </details>}
             <p className="text-xs text-muted-foreground">Las cuotas futuras no son vencimientos confirmados. Un cargo manual sin vincular puede superponerse con una cuota prevista.</p>
           </div>
           <div className="overflow-auto rounded-xl border border-border bg-card p-4 sm:p-6">

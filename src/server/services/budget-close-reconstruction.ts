@@ -1,7 +1,9 @@
 import type { Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { summarizeBudgetCloseCardActivity } from "./budget-close-card-activity";
-import { accountBalance, bucketSliceEffects, combineSlices, LEG_SELECT, toLeg, type MovementLeg } from "./balances";
+import { money } from "@/lib/money";
+import { possiblePriorDeficitFunding } from "./historical-envelope-opening";
+import { accountBalance, bucketSliceEffects, combineSlices, hasCategorySliceBreakdown, isCreditBudgetEffect, LEG_SELECT, toLeg, type MovementLeg } from "./balances";
 
 type AccountRow = { id: string; name: string; currency: string; type: string; paymentBucketId: string | null };
 type EnvelopeRow = { id: string; name: string; currency: string };
@@ -29,6 +31,13 @@ export function reconstructCurrentLedgerAtClose(input: {
   const closing = visible.filter(({ occurredAt }) => occurredAt < input.cutoff);
   const following = visible.filter(({ occurredAt }) => occurredAt >= input.cutoff);
   const paymentEnvelopeIds = new Set(input.accounts.flatMap((account) => account.paymentBucketId ? [account.paymentBucketId] : []));
+  const coverageBySource = new Map<string, DatedLeg[]>();
+  for (const leg of following) {
+    if (!leg.bucketId || !leg.bucketToId || !paymentEnvelopeIds.has(leg.bucketToId) || !isCreditBudgetEffect(leg)) continue;
+    const source = coverageBySource.get(leg.bucketId);
+    if (source) source.push(leg);
+    else coverageBySource.set(leg.bucketId, [leg]);
+  }
   return {
     basis: "current_records_by_occurrence_not_a_frozen_snapshot" as const,
     reconciled: false as const,
@@ -41,13 +50,34 @@ export function reconstructCurrentLedgerAtClose(input: {
     })),
     envelopes: input.envelopes.map(({ id, name, currency }) => {
       const periods = input.periods.filter((row) => row.bucketId === id);
+      const closingSlices = combineSlices(currency, periods.filter((row) => row.periodStart < input.followingPeriodStart),
+        bucketSliceEffects(closing, id, currency));
+      const followingPeriods = periods.filter((row) => row.periodStart.getTime() === input.followingPeriodStart.getTime());
+      const closingLedger = nativeSlices(closingSlices);
+      const followingMonthAllocations = nativeSlices(combineSlices(currency, followingPeriods, bucketSliceEffects([], id, currency)));
+      const ambiguousFunding = possiblePriorDeficitFunding(closingLedger, followingMonthAllocations) !== null;
+      // Monthly allocations do not establish the balance at each charge.
+      // Check original coverage legs rather than the net after credits or allocations.
+      const carryRiskPaymentEnvelopeIds = [...new Set((coverageBySource.get(id) ?? []).flatMap((leg) => {
+        const marked = hasCategorySliceBreakdown(leg);
+        const firmCovered = marked ? (leg.bucketCoveredDelta ?? leg.bucketDelta) : leg.amountTo;
+        const hasCoverage = (value: MovementLeg["amountFrom"]) => value != null && !money(String(value)).isZero();
+        const firmAtRisk = closingSlices.firm.gt(0) && hasCoverage(firmCovered);
+        const reserveAtRisk = marked && leg.reserveCurrency && closingSlices.reserves[leg.reserveCurrency]?.gt(0)
+          && hasCoverage(leg.reserveDelta);
+        // Even a previously uncovered charge can change coverage if this was new money.
+        return (ambiguousFunding || firmAtRisk || reserveAtRisk) && leg.bucketToId ? [leg.bucketToId] : [];
+      }))].sort();
+      const followingEffects = bucketSliceEffects(following, id, currency);
       return {
         id, name, currency, paymentEnvelope: paymentEnvelopeIds.has(id),
         openingLedger: nativeSlices(combineSlices(currency, periods.filter((row) => row.periodStart < input.periodStart),
           bucketSliceEffects(opening, id, currency))),
-        closingLedger: nativeSlices(combineSlices(currency, periods.filter((row) => row.periodStart < input.followingPeriodStart),
-          bucketSliceEffects(closing, id, currency))),
-        followingMonthMovementDelta: nativeSlices(bucketSliceEffects(following, id, currency)),
+        closingLedger,
+        carryRiskPaymentEnvelopeIds,
+        followingMonthMovementDelta: nativeSlices(followingEffects),
+        followingMonthAllocations,
+        followingMonthWithAllocations: nativeSlices(combineSlices(currency, followingPeriods, followingEffects)),
       };
     }),
     limitations: [
@@ -55,7 +85,7 @@ export function reconstructCurrentLedgerAtClose(input: {
       "Funding periods and movement corrections are mutable; this is not a record of what was known on the cutoff date.",
       "No current FX is used to value historical balances. Foreign slices remain in their source currency.",
       "Card balances include only posted ledger charges and payments. Future installments, protected cash and contact obligations have not been historically reconciled.",
-      "Following month deltas are diagnostic and exclude new-period allocations. No envelope reset or balance mutation is performed.",
+      "Following-month allocations are shown separately from movement deltas; monthly rows do not identify why funds were assigned. No envelope reset or balance mutation is performed.",
     ],
   };
 }
@@ -78,7 +108,7 @@ export async function readBudgetCloseReconstruction(
       } }, take: maxLegs + 1,
     }),
     tx.bucketPeriod.findMany({
-      where: { bucket: { userId }, periodStart: { lt: followingPeriodStart } },
+      where: { bucket: { userId }, periodStart: { lte: followingPeriodStart } },
       select: { bucketId: true, periodStart: true, sourceCurrency: true, allocated: true }, take: maxPeriods + 1,
     }),
     // Include currently archived entities so they don't erase historical balances.

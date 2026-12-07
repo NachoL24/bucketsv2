@@ -97,6 +97,33 @@ describe("spendable budget read model", () => {
   });
 });
 
+it("reserves only each person's residual native-currency payable and never adds unused credit to cash", () => {
+  const position = (contactId: string, currency: "ARS" | "USD", grossPayable: string, grossCredit: string, netPayable: string) =>
+    ({ contactId, name: contactId, currency, grossPayable, grossCredit, netPayable, nettableCredit: grossCredit, excludedCardCredit: "0" });
+  const contactBudgetByPerson = [
+    position("same", "ARS", "80", "100", "0"),
+    position("same", "USD", "5", "0", "5"),
+    position("other", "ARS", "50", "20", "30"),
+  ];
+  const saved = { contactId: "other", currency: "ARS" as const, requested: "20", selectedPayables: "50",
+    payableBefore: "50", released: "20", payableAfter: "30", creditAfter: "0" };
+  const result = summarizeSpendableBudget({
+    ...base, accounts: [account("cash", "400000")], buckets: [],
+    netWorth: { ...netWorth, contactBudgetByPerson, contactDebtByCurrency: [{ currency: "ARS", amount: "130" }],
+      legacyRecoveryByCurrency: [{ currency: "ARS", amount: "100000" }] },
+  }, [], none, [], saved);
+  expect(result).toMatchObject({ totalSpendableArs: "391470", toAssignArs: "391470",
+    deductions: { contactPayablesArs: "8530", contactOffsetReleaseArs: "0" }, contactBudgetPositions: contactBudgetByPerson });
+});
+
+it("treats an explicitly empty person breakdown as complete, not as an aggregate fallback", () => {
+  const result = summarizeSpendableBudget({
+    ...base, accounts: [account("cash", "100")], buckets: [],
+    netWorth: { ...netWorth, contactBudgetByPerson: [], contactDebtByCurrency: [{ currency: "ARS", amount: "30" }] },
+  }, [], none);
+  expect(result).toMatchObject({ toAssignArs: "100", deductions: { contactPayablesArs: "0" }, contactBudgetPositions: [] });
+});
+
 describe("single Para asignar with matched card coverage", () => {
   const covered = [{ cardId: "visa", amount: "100000" }];
   const calculate = (cash: string, posted: string, alreadyReserved = "0", confirmation = covered) =>
@@ -118,5 +145,50 @@ describe("single Para asignar with matched card coverage", () => {
       toAssignArs: "440000", deductions: { postedCardDebtArs: "100000", confirmedCardCoverageArs: "40000" },
     });
     expect(calculate("500000", "100000", "0", [{ cardId: "other", amount: "100000" }]).toAssignArs).toBe("400000");
+  });
+});
+
+describe("same-person card coverage and contact reserve cannot reuse a claim", () => {
+  const position = (contactId: string, currency: "ARS" | "USD", grossPayable: string, grossCredit: string, netPayable: string) =>
+    ({ contactId, name: contactId, currency, grossPayable, grossCredit, netPayable,
+      nettableCredit: grossCredit, excludedCardCredit: "0" });
+  const coverage = (cardId: string, contactId: string, amount: string) =>
+    ({ cardId, amount, contactCredit: { contactId, amount } });
+
+  it("only uses the credit left after netting to cover an otherwise unpaid card", () => {
+    const snapshot = { ...base, accounts: [
+      account("cash", "500"), account("visa", "100", "ARS", "pay"),
+    ], buckets: [], netWorth: { ...netWorth, contactBudgetByPerson: [
+      position("roommate", "ARS", "60", "100", "0"), position("other", "ARS", "10", "0", "10"),
+    ] } };
+    expect(summarizeSpendableBudget(snapshot, [], none, [coverage("visa", "roommate", "100")])).toMatchObject({
+      toAssignArs: "430", deductions: { contactPayablesArs: "10", postedCardDebtArs: "100", confirmedCardCoverageArs: "40" },
+    });
+    expect(summarizeSpendableBudget(snapshot, [], none)).toMatchObject({
+      toAssignArs: "390", deductions: { contactPayablesArs: "10", confirmedCardCoverageArs: "0" },
+    });
+  });
+
+  it("leaves a reimbursed phone separate from another person's debt and currency", () => {
+    const snapshot = { ...base, accounts: [
+      account("cash", "500"), account("visa", "100", "ARS", "pay"),
+    ], buckets: [], netWorth: { ...netWorth, contactBudgetByPerson: [
+      position("roommate", "ARS", "60", "100", "0"), position("father", "ARS", "0", "100", "0"),
+      position("father", "USD", "200", "200", "0"),
+    ] } };
+    expect(summarizeSpendableBudget(snapshot, [], none, [coverage("visa", "father", "100")])).toMatchObject({
+      toAssignArs: "500", deductions: { contactPayablesArs: "0", confirmedCardCoverageArs: "100" },
+    });
+  });
+
+  it("moves eligible linked funding between cards rather than wasting debt capacity", () => {
+    const snapshot = { ...base, accounts: [
+      account("cash", "500"), account("a", "50", "ARS", "pay-a"), account("b", "50", "ARS", "pay-b"),
+    ], buckets: [], netWorth: { ...netWorth, contactBudgetByPerson: [
+      position("shared", "ARS", "50", "100", "0"), position("only-a", "ARS", "10", "60", "0"),
+    ] } };
+    expect(summarizeSpendableBudget(snapshot, [], none, [
+      coverage("a", "shared", "50"), coverage("b", "shared", "50"), coverage("a", "only-a", "50"),
+    ])).toMatchObject({ toAssignArs: "500", deductions: { confirmedCardCoverageArs: "100" } });
   });
 });
