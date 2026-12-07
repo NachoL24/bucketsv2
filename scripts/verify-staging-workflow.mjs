@@ -132,6 +132,9 @@ assert.ok(
 
 const suite = readFileSync(new URL("./validate-staging-on-host.sh", import.meta.url), "utf8");
 assert.ok(suite.includes("--network none"));
+const dependencies = suite.match(/docker run --name "\$install_job"[\s\S]*?prisma generate/)?.[0] ?? "";
+assert.ok(dependencies.includes('DATABASE_URL=$test_db_url'));
+assert.ok(dependencies.includes('DATABASE_DIRECT_URL=$test_db_url'));
 assert.ok(suite.includes('--network "container:$db"'));
 for (const unsafe of ["staging.env", "docker.sock", "--privileged", "--network host"]) {
   assert.ok(!suite.includes(unsafe));

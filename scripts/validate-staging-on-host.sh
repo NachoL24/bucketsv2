@@ -26,8 +26,12 @@ common=(--user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileg
   --mount "type=bind,source=$scratch/home,target=/test-home" --workdir /project
   -e HOME=/test-home -e PLAYWRIGHT_BROWSERS_PATH=/ms-playwright -e CI=true
   -e NODE_OPTIONS=--max-old-space-size=1600 -e NEXT_TELEMETRY_DISABLED=1)
+# Prisma parses the config during generate even though it never connects.
+# Use the same synthetic loopback URLs throughout; no real database credentials.
+test_db_url='postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public'
 install_job="buckets-ci-deps-$run_id"
-docker run --name "$install_job" "${common[@]}" "$image" bash -ec 'npm ci --no-audit --no-fund; npx --no-install prisma generate'
+docker run --name "$install_job" "${common[@]}" \
+  -e "DATABASE_URL=$test_db_url" -e "DATABASE_DIRECT_URL=$test_db_url" "$image" bash -ec 'npm ci --no-audit --no-fund; npx --no-install prisma generate'
 docker rm -v "$install_job" >/dev/null
 install_job=
 # Start an isolated PostgreSQL with no host port or external network. The tests
@@ -44,8 +48,7 @@ done
 if [[ "$ready" != true ]]; then echo 'Disposable PostgreSQL did not become ready.' >&2; exit 1; fi
 test_job="buckets-ci-suite-$run_id"
 docker run --name "$test_job" "${common[@]}" --network "container:$db" \
-  -e DATABASE_URL='postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public' \
-  -e DATABASE_DIRECT_URL='postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public' \
+  -e "DATABASE_URL=$test_db_url" -e "DATABASE_DIRECT_URL=$test_db_url" \
   -e "BUCKETS_VALIDATE_IMAGE_BUILD=${BUCKETS_VALIDATE_IMAGE_BUILD:-0}" \
   -e AUTH_SECRET=isolated-test-only-auth-secret-not-for-deployment -e NEXTAUTH_URL=http://localhost:3000 \
   "$image" bash -euo pipefail -c '
