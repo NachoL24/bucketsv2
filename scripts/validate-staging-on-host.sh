@@ -61,7 +61,6 @@ if [[ "$ready" != true ]]; then echo 'Disposable PostgreSQL did not become ready
 test_job="buckets-ci-suite-$run_id"
 docker run --name "$test_job" "${common[@]}" --network "container:$db" \
   -e "DATABASE_URL=$test_db_url" -e "DATABASE_DIRECT_URL=$test_db_url" \
-  -e "BUCKETS_VALIDATE_IMAGE_BUILD=${BUCKETS_VALIDATE_IMAGE_BUILD:-0}" \
   -e AUTH_SECRET=isolated-test-only-auth-secret-not-for-deployment -e NEXTAUTH_URL=http://localhost:3000 \
   "$image" bash -euo pipefail -c '
     command -v jq >/dev/null
@@ -71,9 +70,18 @@ docker run --name "$test_job" "${common[@]}" --network "container:$db" \
     npm run typecheck
     npm run lint
     npm run test:run
-    if [[ "$BUCKETS_VALIDATE_IMAGE_BUILD" != 1 ]]; then npm run build; fi
     OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx
     npm run test:e2e -- e2e/login.spec.ts --workers=1
     node scripts/verify-staging-workflow.mjs
     npm run test:deploy-metrics
   '
+
+# PR validation builds and tests a candidate in the next workflow step.
+# Otherwise check the production build in a separate build sandbox with network
+# access for fonts. Do not pass the test database, developer files, or secrets.
+if [[ "${BUCKETS_VALIDATE_IMAGE_BUILD:-0}" != 1 ]]; then
+  mkdir "$scratch/build-source"
+  git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$scratch/build-source"
+  docker buildx build --platform linux/amd64 --target builder \
+    --output=type=cacheonly "$scratch/build-source"
+fi

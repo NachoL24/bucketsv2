@@ -149,11 +149,21 @@ for (const gate of [
   "npm run lint",
   "npm run test:run",
   "npm run test:deploy-metrics",
-  "npm run build",
   "OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx",
   "npm run test:e2e -- e2e/login.spec.ts",
 ]) {
   assert.ok(suite.includes(gate), `staging validation must run: ${gate}`);
 }
+
+const suiteStart = suite.indexOf('docker run --name "$test_job"');
+const suiteEnd = suite.indexOf("\n  '", suiteStart);
+assert.ok(suiteStart >= 0 && suiteEnd > suiteStart, "the isolated suite container must exist");
+assert.doesNotMatch(suite.slice(suiteStart, suiteEnd), /npm run build|docker buildx build/,
+  "the offline database namespace must not run the production build");
+const fallbackBuild = suite.slice(suiteEnd);
+assert.ok(fallbackBuild.includes('if [[ "${BUCKETS_VALIDATE_IMAGE_BUILD:-0}" != 1 ]]; then'),
+  "do not duplicate the production build when the PR candidate will build it");
+assert.match(fallbackBuild, /git archive[^\n]*\n\s*docker buildx build --platform linux\/amd64 --target builder/);
+assert.match(fallbackBuild, /--output=type=cacheonly "\$scratch\/build-source"/);
 
 console.log("staging workflow quality gates are enforced before deploy");
