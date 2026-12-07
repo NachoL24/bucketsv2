@@ -62,16 +62,6 @@ assert.match(
   /^\s{2}validate:\s*$/m,
   "staging workflow must define a validation job",
 );
-assert.match(
-  workflow,
-  /^\s{2}deploy:\n(?:.|\n)*?^\s{4}if: github\.event_name != 'pull_request' && !inputs\.registry_canary && !inputs\.registry_deploy\s*$/m,
-  "staging deploy must not run for pull-request validation",
-);
-assert.match(
-  workflow,
-  /^\s{2}deploy:\n(?:.|\n)*?^\s{4}needs:\s*validate\s*$/m,
-  "staging deploy must depend on successful validation",
-);
 
 function extractJob(name) {
   const lines = workflow.split("\n");
@@ -86,14 +76,27 @@ function extractJob(name) {
 const canaryGuard = "if: github.event_name == 'workflow_dispatch' && inputs.registry_canary && github.ref == 'refs/heads/staging' && github.repository_id == '1262412117' && github.event.repository.private";
 const publishJob = extractJob("publish-canary");
 const pullJob = extractJob("pull-canary");
-const publishGuard = canaryGuard.replace("&& inputs.registry_canary", "&& (inputs.registry_canary || inputs.registry_deploy)");
-assert.ok(publishJob.includes(publishGuard) && pullJob.includes(canaryGuard),
-  "registry canary is allowed only on a manual run from the original private staging branch");
+assert.ok(pullJob.includes(canaryGuard));
+assert.match(publishJob, /github.event_name == 'workflow_dispatch'/);
+assert.match(publishJob, /inputs.registry_canary \|\| inputs.registry_deploy/);
+assert.match(publishJob, /github.ref == 'refs\/heads\/staging'\s+&& github.repository_id == '1262412117' && github.event.repository.private/);
 assert.match(publishJob, /runs-on: ubuntu-24\.04[\s\S]*packages: write/);
 assert.match(pullJob, /needs: publish-canary[\s\S]*runs-on: \[self-hosted, staging\][\s\S]*packages: read/);
 assert.doesNotMatch(pullJob, /staging\.env|athlium_default|docker compose|packages: write/);
 assert.match(workflow, /registry_canary:[\s\S]*?type: boolean\n\s+default: false/);
 const deployJob = extractJob("deploy");
+assert.match(deployJob, /github.event_name != 'pull_request' && github.ref == 'refs\/heads\/staging'/);
+assert.match(deployJob, /!inputs.registry_canary && !inputs.registry_deploy/);
+for (const job of [deployJob, publishJob]) {
+  assert.ok(job.includes("needs: [pr-proof, validate]"));
+  assert.ok(job.includes("(needs.validate.result == 'success' ||"));
+  assert.ok(job.includes("(needs.validate.result == 'skipped' && needs.pr-proof.result == 'success' && needs.pr-proof.outputs.reusable == 'true')"));
+}
+const validationJob = extractJob("validate");
+assert.ok(validationJob.includes("github.event_name == 'pull_request' || needs.pr-proof.outputs.reusable != 'true'"));
+assert.ok(validationJob.indexOf("id: tested-tree") > validationJob.indexOf("Test PR validation reuse"));
+assert.ok(validationJob.includes('staging-tested-${{ github.run_attempt }}-${{ steps.tested-tree.outputs.tree }}'));
+
 const imageDeployJob = extractJob("deploy-registry");
 const imageDeployGuard = canaryGuard.replace("&& inputs.registry_canary", "&& inputs.registry_deploy && !inputs.registry_canary");
 assert.ok(imageDeployJob.includes(imageDeployGuard), "only a private manual staging run may replace staging from GHCR");

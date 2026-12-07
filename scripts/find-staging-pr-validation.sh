@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Only reuse a successful check of the exact tree produced by a same-repo PR.
+# Any unproven case (direct push, outdated base, API failure) runs the suite.
+set -euo pipefail
+tree=$(git rev-parse "$GITHUB_SHA^{tree}")
+[[ "$tree" =~ ^[0-9a-f]{40}$ ]]
+repo="repos/$GITHUB_REPOSITORY"
+prs=$(gh api "$repo/commits/$GITHUB_SHA/pulls") || exit 0
+heads=$(jq -r --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" '
+  .[] | select(.merged_at != null and .merge_commit_sha == $sha and
+    .base.ref == "staging" and .base.repo.full_name == $repo and .head.repo.full_name == $repo)
+  | .head.sha | select(test("^[0-9a-f]{40}$"))
+' <<< "$prs") || exit 0
+while IFS= read -r head; do
+  [[ -n "$head" ]] || continue
+  runs=$(gh api "$repo/actions/workflows/deploy-staging.yml/runs?event=pull_request&head_sha=$head&status=success&per_page=25") || continue
+  candidates=$(jq -r --arg head "$head" '
+    .workflow_runs[] | select(.event == "pull_request" and .head_sha == $head and
+      .status == "completed" and .conclusion == "success")
+    | [.id, .run_attempt] | @tsv
+  ' <<< "$runs") || continue
+  while IFS=$'\t' read -r run attempt; do
+    [[ "$run" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]] || continue
+    name="staging-tested-$attempt-$tree"
+    artifacts=$(gh api "$repo/actions/runs/$run/artifacts?name=$name") || continue
+    if jq -e --arg name "$name" 'any(.artifacts[]; .name == $name and .expired == false)' <<< "$artifacts" >/dev/null; then
+      printf 'reusable=true\n' >> "$GITHUB_OUTPUT"
+      printf 'Exact staging tree validated in PR workflow run %s (attempt %s).\n' "$run" "$attempt"
+      exit 0
+    fi
+  done <<< "$candidates"
+done <<< "$heads"
+echo "No proof for this staging tree; running full validation."

@@ -22,8 +22,30 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
+  pr-proof:
+    name: Find successful PR validation for this tree
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && !(inputs.registry_canary && inputs.registry_deploy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      reusable: ${{ steps.proof.outputs.reusable }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/find-staging-pr-validation.sh
+
   validate:
     name: Validate Staging Build
+    needs: pr-proof
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.pr-proof.outputs.reusable != 'true') }}
     # Keep the browser gate on an OS supported by the pinned Playwright release.
     runs-on: ubuntu-24.04
 
@@ -102,11 +124,33 @@ jobs:
       - name: Test private staging replacement and rollback
         run: bash scripts/test-deploy-staging-registry.sh
 
+      - name: Test PR validation reuse
+        run: bash scripts/test-staging-pr-validation.sh
+
+      - id: tested-tree
+        if: github.event_name == 'pull_request'
+        run: |
+          tree=$(git rev-parse "$GITHUB_SHA^{tree}")
+          printf 'tree=%s\n' "$tree" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$tree" > "$RUNNER_TEMP/staging-validated-tree.txt"
+      - name: Record the validated tree
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-tested-${{ github.run_attempt }}-${{ steps.tested-tree.outputs.tree }}
+          path: ${{ runner.temp }}/staging-validated-tree.txt
+          if-no-files-found: error
+          retention-days: 7
+
   deploy:
     name: Build & Deploy to Staging (Self-Hosted)
     runs-on: [self-hosted, staging]
-    needs: validate
-    if: github.event_name != 'pull_request' && !inputs.registry_canary && !inputs.registry_deploy
+    needs: [pr-proof, validate]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/staging'
+      && !inputs.registry_canary && !inputs.registry_deploy
+      && (needs.validate.result == 'success' ||
+      (needs.validate.result == 'skipped' && needs.pr-proof.result == 'success' && needs.pr-proof.outputs.reusable == 'true'))
     concurrency:
       group: buckets-staging-host
       cancel-in-progress: false
@@ -145,8 +189,13 @@ jobs:
 
   publish-canary:
     name: Build and publish private staging image
-    if: github.event_name == 'workflow_dispatch' && (inputs.registry_canary || inputs.registry_deploy) && github.ref == 'refs/heads/staging' && github.repository_id == '1262412117' && github.event.repository.private
-    needs: validate
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.registry_canary || inputs.registry_deploy)
+      && !(inputs.registry_canary && inputs.registry_deploy) && github.ref == 'refs/heads/staging'
+      && github.repository_id == '1262412117' && github.event.repository.private
+      && (needs.validate.result == 'success' ||
+      (needs.validate.result == 'skipped' && needs.pr-proof.result == 'success' && needs.pr-proof.outputs.reusable == 'true'))
+    needs: [pr-proof, validate]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
