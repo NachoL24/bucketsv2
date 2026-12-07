@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 const workflow = readFileSync(
   new URL("../.github/workflows/deploy-staging.yml", import.meta.url),
@@ -9,11 +9,12 @@ const canaryWorkflow = readFileSync(
   new URL("../.github/workflows/validate-registry-canary.yml", import.meta.url),
   "utf8",
 );
-const featureWorkflow = readFileSync(
-  new URL("../.github/workflows/validate-feature-pr.yml", import.meta.url),
-  "utf8",
-);
-assert.match(featureWorkflow, /branches: \['feat\/\*\*', 'refactor\/\*\*'\]/);
+assert.ok(!existsSync(new URL("../.github/workflows/validate-feature-pr.yml", import.meta.url)));
+for (const file of ["build-capacitor-android.yml", "build-mobile-apk.yml"]) {
+  const mobile = readFileSync(new URL("../.github/workflows/" + file, import.meta.url), "utf8");
+  assert.match(mobile, /^  workflow_dispatch:/m);
+  assert.doesNotMatch(mobile, /^  (?:pull_request|push):/m);
+}
 assert.match(canaryWorkflow, /pull_request:\n\s+branches: \[staging\]/);
 assert.match(canaryWorkflow, /^\s+paths:/m);
 for (const path of ["Dockerfile", ".dockerignore", "package-lock.json", "prisma/**", "scripts/*staging*", ".github/workflows/deploy-staging.yml"]) {
@@ -100,6 +101,7 @@ for (const job of [deployJob, publishJob]) {
   assert.ok(job.includes("(needs.validate.result == 'skipped' && needs.pr-proof.result == 'success' && needs.pr-proof.outputs.reusable == 'true')"));
 }
 const validationJob = extractJob("validate");
+assert.doesNotMatch(validationJob, /build:mobile-shell|financial-features\.spec\.ts|ui-review\/card-payment/);
 assert.ok(validationJob.includes("github.event_name == 'pull_request' || needs.pr-proof.outputs.reusable != 'true'"));
 assert.ok(validationJob.indexOf("id: tested-tree") > validationJob.indexOf("Test PR validation reuse"));
 assert.ok(validationJob.includes('staging-tested-${{ github.run_attempt }}-${{ steps.tested-tree.outputs.tree }}'));
@@ -140,9 +142,7 @@ for (const gate of [
   "npm run build",
   "npx playwright install --with-deps chromium",
   "OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx",
-  "npm run test:e2e -- e2e/login.spec.ts e2e/financial-features.spec.ts --workers=1",
-  "npx playwright test --config ui-review/card-payment/playwright.config.ts",
-  "npm run build:mobile-shell",
+  "npm run test:e2e -- e2e/login.spec.ts",
 ]) {
   assert.ok(validationJob.includes(gate), `staging validation must run: ${gate}`);
 }

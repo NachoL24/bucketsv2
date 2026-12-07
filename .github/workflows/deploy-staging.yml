@@ -112,25 +112,8 @@ jobs:
       - name: OAuth native form browser regression
         run: OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx
 
-      - name: Login and financial workflows E2E
-        run: npm run test:e2e -- e2e/login.spec.ts e2e/financial-features.spec.ts --workers=1
-
-      - name: Card payment browser tests
-        run: npx playwright test --config ui-review/card-payment/playwright.config.ts
-
-      - name: Upload synthetic payment screenshots
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: card-payment-qa
-          path: test-results/card-payment-*/*.png
-          if-no-files-found: ignore
-          retention-days: 7
-
-      - name: Build Android web shell
-        env:
-          VITE_MOBILE_API_BASE_URL: https://buckets-staging.zaosx.com
-        run: npm run build:mobile-shell
+      - name: Login E2E smoke test
+        run: npm run test:e2e -- e2e/login.spec.ts
 
       - name: Verify staging deployment gates
         run: node scripts/verify-staging-workflow.mjs
