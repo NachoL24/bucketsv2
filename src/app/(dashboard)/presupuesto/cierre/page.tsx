@@ -294,7 +294,7 @@ export default function BudgetClosePage() {
                   <span className="tabular-nums">{row.netPayable === "0" ? "Sin reserva" : formatNativeCurrency(row.netPayable, row.currency)}</span>
                 </li>)}
               </ul>
-              <p className="mt-2 text-xs text-muted-foreground">Lo que te deben no se suma a tu efectivo. Los reintegros abiertos de compras con tarjeta no compensan otras deudas.</p>
+              <p className="mt-2 text-xs text-muted-foreground">Lo que te deben no se suma a tu efectivo. Si un reintegro compensa una deuda con esa persona, la misma plata no cubre también la tarjeta.</p>
             </details>}
             <p className="text-xs text-muted-foreground">Las cuotas futuras no son vencimientos confirmados. Un cargo manual sin vincular puede superponerse con una cuota prevista.</p>
           </div>

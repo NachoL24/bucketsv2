@@ -73,9 +73,9 @@ describe("MCP reimbursement projection", () => {
     }));
   });
 
-  it("does not create a second payable while collecting part of an excluded open card recovery", async () => {
+  it("accounts for the newly uncovered payable when collecting a netted card recovery", async () => {
     const { db, ledger } = fixture([{ id, amount: "100", currency: "ARS", movementId: seededMovement }]);
-    currentSnapshot("200", [position("person", "60", "100", "60", "100")], "100");
+    currentSnapshot("200", [position("person", "60", "100", "0")], "100");
     ledger.mockResolvedValueOnce([
       entry("person", "-60", "expense_debt"),
       { ...entry("person", "100", "expense_credit", seededMovement), sourceMovement: {
@@ -83,10 +83,10 @@ describe("MCP reimbursement projection", () => {
       } },
     ]);
     const result = await handleToolCall(db, "owner", "preview_budget_reimbursements", {
-      ...projectedReceiptArgs, confirmations: [{ ...projectedReceiptArgs.confirmations[0]!, amount: "40" }],
+      ...projectedReceiptArgs, confirmations: [{ ...projectedReceiptArgs.confirmations[0]!, amount: "50" }],
     }, ["buckets:read"]);
-    expect(result).toMatchObject({ today: { toAssignArs: "40" },
-      projection: { confirmedReceiptsArs: "40", additionalContactReserveArs: "0", toAssignArs: "80" } });
+    expect(result).toMatchObject({ today: { toAssignArs: "100" },
+      projection: { confirmedReceiptsArs: "50", additionalContactReserveArs: "10", toAssignArs: "140" } });
   });
 
   it("does not change contact holds for a truly unattributed legacy receipt", async () => {

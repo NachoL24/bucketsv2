@@ -54,3 +54,19 @@ it("uses the stored charge deadline and prior statement allocation without re-en
   expect((await read([purchase], [prior], [{ ...input, statementDueOn: "2027-01-10" }])).cards).toEqual([]);
   expect((await read([open], [prior], [input])).cards).toEqual([]);
 });
+
+it("keeps exact ledger lineage for the amount actually eligible on a charge", async () => {
+  const ledgerCredit = { contactId: "cami", amount: "40000", currency: "ARS", kind: "expense_credit" };
+  const purchase = { ...open, movement: { ...movement, source: "mcp", contactLedgerEntries: [
+    ledgerCredit, { ...ledgerCredit, contactId: "different-currency", currency: "USD" },
+  ] } };
+  expect((await read([purchase], [{ ...payment, amountTo: "50000" }])).cards).toEqual([{
+    cardId: "card", amount: "50000", contactCredit: { contactId: "cami", amount: "40000" },
+  }]);
+  const ambiguous = { ...purchase, movement: { ...purchase.movement, contactLedgerEntries: [
+    ledgerCredit, { ...ledgerCredit, contactId: "other" },
+  ] } };
+  expect(await read([ambiguous], [])).toEqual({
+    cards: [], decisions: [{ recoveryId: "recovery", status: "ambiguous_contact_credit_for_card_coverage" }],
+  });
+});

@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { money } from "@/lib/money";
 import { calendarDay, localCardDay, statementDate } from "../services/card-statements";
+import { contactGross } from "../services/contact-wealth";
 import type { CardCoverage } from "../services/spendable-budget";
 
 const dateInput = statementDate;
@@ -40,14 +41,20 @@ export async function readConfirmedCardCoverage(
   const open = await tx.recovery.findMany({
     where: { userId, id: { in: [...ids] }, status: "open", movement: { is: { userId } } },
     select: { id: true, amount: true, currency: true, movement: { select: {
-      id: true, type: true, occurredAt: true, amountTo: true, currencyTo: true,
+      id: true, source: true, type: true, occurredAt: true, amountTo: true, currencyTo: true,
+      contactLedgerEntries: { where: { userId, reversal: null, reversesEntryId: null },
+        select: { contactId: true, currency: true, amount: true, kind: true } },
       accountTo: { select: { id: true, userId: true, type: true, currency: true, archivedAt: true } },
       cardStatementEntry: { select: { kind: true, statement: { select: { accountId: true, closedOn: true, dueOn: true } } } },
     } } },
   });
   const byId = new Map(open.map((row) => [row.id, row]));
   const today = day(now);
-  const byCharge = new Map<string, { card: CardCoverage; charge: Decimal; occurredAt: Date; prior: NonNullable<Confirmation["priorStatementPayments"]> }>();
+  const byCharge = new Map<string, {
+    card: CardCoverage; charge: Decimal; occurredAt: Date;
+    contact?: { id: string; linkedCredit: Decimal };
+    prior: NonNullable<Confirmation["priorStatementPayments"]>;
+  }>();
   for (const row of confirmations) {
     const r = byId.get(row.recoveryId);
     if (!r || money(row.amount).gt(r.amount.toString())) {
@@ -78,10 +85,22 @@ export async function readConfirmedCardCoverage(
       decisions.push({ recoveryId: row.recoveryId, status: "not_confirmed_before_due_or_overdue" });
       continue;
     }
+    // Recovery identifies a purchase, not a contact. Attribute credit only
+    // through active, owned ledger entries for that exact purchase and currency.
+    const ledger = (m.contactLedgerEntries ?? []).filter((e) => e.currency === a.currency);
+    const owners = [...new Set(ledger.map((e) => e.contactId))].map((id) => ({
+      id, linkedCredit: contactGross(ledger.filter((e) => e.contactId === id)
+        .map((entry) => ({ ...entry, sourceMovement: m }))).credit,
+    })).filter((owner) => owner.linkedCredit.gt(0));
+    if (owners.length > 1) {
+      decisions.push({ recoveryId: row.recoveryId, status: "ambiguous_contact_credit_for_card_coverage" });
+      continue;
+    }
     const existing = byCharge.get(m.id);
     const amount = money(existing?.card.amount ?? "0").plus(row.amount);
     byCharge.set(m.id, {
       charge: money(m.amountTo.toString()), occurredAt: m.occurredAt, card: { cardId: a.id, amount: amount.toString() },
+      contact: owners[0],
       // When several recoveries refer to the same charge, require identical
       // evidence on all of them before excluding prior-statement payments.
       prior: existing && JSON.stringify(existing.prior) !== JSON.stringify(row.priorStatementPayments ?? [])
@@ -110,7 +129,7 @@ export async function readConfirmedCardCoverage(
       } },
     },
   });
-  for (const { card, charge, occurredAt, prior } of byCharge.values()) {
+  for (const { card, charge, occurredAt, prior, contact } of byCharge.values()) {
     const evidence = new Map(prior.map((p) => [p.paymentMovementId, p]));
     if (evidence.size !== prior.length) evidence.clear();
     const reductions = movements.filter((m) => m.occurredAt >= occurredAt).map((m) => {
@@ -129,7 +148,11 @@ export async function readConfirmedCardCoverage(
       return Decimal.max(0, debit.plus(credit).minus(priorAmount));
     });
     const amount = Decimal.min(money(card.amount), outstandingFloor(charge, reductions));
-    if (amount.gt(0)) cards.push({ cardId: card.cardId, amount: amount.toString() });
+    if (amount.gt(0)) cards.push({ cardId: card.cardId, amount: amount.toString(),
+      ...(contact ? { contactCredit: {
+        contactId: contact.id, amount: Decimal.min(amount, contact.linkedCredit).toString(),
+      } } : {}),
+    });
   }
   return { cards, decisions };
 }
