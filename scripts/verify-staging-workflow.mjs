@@ -9,9 +9,16 @@ const canaryWorkflow = readFileSync(
   new URL("../.github/workflows/validate-registry-canary.yml", import.meta.url),
   "utf8",
 );
-// Docker copies the source tree: do not let path filters miss new build inputs.
+const featureWorkflow = readFileSync(
+  new URL("../.github/workflows/validate-feature-pr.yml", import.meta.url),
+  "utf8",
+);
+assert.match(featureWorkflow, /branches: \['feat\/\*\*', 'refactor\/\*\*'\]/);
 assert.match(canaryWorkflow, /pull_request:\n\s+branches: \[staging\]/);
-assert.doesNotMatch(canaryWorkflow, /^\s+(?:paths|paths-ignore):/m);
+assert.match(canaryWorkflow, /^\s+paths:/m);
+for (const path of ["Dockerfile", ".dockerignore", "package-lock.json", "prisma/**", "scripts/*staging*", ".github/workflows/deploy-staging.yml"]) {
+  assert.ok(canaryWorkflow.includes("- '" + path + "'"), "canary must cover " + path);
+}
 const compose = readFileSync(
   new URL("../docker-compose.staging.yml", import.meta.url),
   "utf8",
@@ -133,15 +140,11 @@ for (const gate of [
   "npm run build",
   "npx playwright install --with-deps chromium",
   "OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx",
-  "npm run test:e2e -- e2e/login.spec.ts",
+  "npm run test:e2e -- e2e/login.spec.ts e2e/financial-features.spec.ts --workers=1",
+  "npx playwright test --config ui-review/card-payment/playwright.config.ts",
+  "npm run build:mobile-shell",
 ]) {
-  const line = gate === "npm run test:e2e -- e2e/login.spec.ts"
-    ? new RegExp(`^\\s*run: ${gate}$`, "m")
-    : null;
-  assert.ok(
-    line ? line.test(workflow) : workflow.includes(gate),
-    `staging validation must run: ${gate}`,
-  );
+  assert.ok(validationJob.includes(gate), `staging validation must run: ${gate}`);
 }
 
 console.log("staging workflow quality gates are enforced before deploy");

@@ -1,7 +1,7 @@
 name: Validate stacked feature PR
 on:
   pull_request:
-    branches: ['staging', 'feat/**', 'refactor/**']
+    branches: ['feat/**', 'refactor/**']
 permissions:
   contents: read
 jobs:

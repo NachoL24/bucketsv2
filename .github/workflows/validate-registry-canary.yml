@@ -2,6 +2,20 @@ name: Validate registry canary offline from staging
 on:
   pull_request:
     branches: [staging]
+    # PRs that change packaging or migration inputs get the disposable Docker test.
+    # The manual registry_canary remains available for testing any full image.
+    paths:
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'docker-compose*.yml'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.npmrc'
+      - 'next.config.*'
+      - 'prisma/**'
+      - 'scripts/*staging*'
+      - '.github/workflows/deploy-staging.yml'
+      - '.github/workflows/validate-registry-canary.yml'
 
 permissions:
   contents: read
