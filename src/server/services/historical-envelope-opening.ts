@@ -4,6 +4,7 @@ type Slices = { firm: string; reserves: Record<string, string> };
 type Envelope = {
   id: string; name: string; currency: string; paymentEnvelope: boolean;
   closingLedger: Slices; followingMonthWithAllocations: Slices;
+  carryRiskPaymentEnvelopeIds: string[];
 };
 const zero = (): Slices => ({ firm: "0", reserves: {} });
 const onlySign = ({ firm, reserves }: Slices, positive: boolean): Slices => {
@@ -13,6 +14,12 @@ const onlySign = ({ firm, reserves }: Slices, positive: boolean): Slices => {
 /** A per-slice simulation, not a reconciled snapshot or a valuation of total available money. */
 export function projectHistoricalEnvelopeOpening(envelopes: Envelope[], protectedBucketIds: string[]) {
   const protectedIds = new Set(protectedBucketIds);
+  const affected = new Set<string>();
+  for (const row of envelopes) {
+    if (row.paymentEnvelope || protectedIds.has(row.id) || row.carryRiskPaymentEnvelopeIds.length === 0) continue;
+    affected.add(row.id);
+    for (const paymentId of row.carryRiskPaymentEnvelopeIds) affected.add(paymentId);
+  }
   return {
     canApply: false as const,
     basis: "conditional_existing_ledger_projection" as const,
@@ -20,11 +27,12 @@ export function projectHistoricalEnvelopeOpening(envelopes: Envelope[], protecte
       const { id, name, currency, closingLedger, followingMonthWithAllocations } = envelope;
       const policy = envelope.paymentEnvelope ? "payment_reserve" as const
         : protectedIds.has(id) ? "protected" as const : "ordinary" as const;
-      if (policy !== "ordinary") return { id, name, currency, policy, closingLedger, followingMonthWithAllocations,
+      const needsCoverageRecalculation = affected.has(id);
+      if (policy !== "ordinary") return { id, name, currency, policy, closingLedger, needsCoverageRecalculation,
         opening: null, positiveReleased: null, negativeStayed: null, afterFollowingActivity: null };
-      return { id, name, currency, policy, closingLedger, followingMonthWithAllocations,
+      return { id, name, currency, policy, closingLedger, needsCoverageRecalculation,
         opening: zero(), positiveReleased: onlySign(closingLedger, true), negativeStayed: onlySign(closingLedger, false),
-        afterFollowingActivity: followingMonthWithAllocations };
+        afterFollowingActivity: needsCoverageRecalculation ? null : followingMonthWithAllocations };
     }),
   };
 }

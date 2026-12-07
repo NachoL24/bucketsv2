@@ -1,7 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { summarizeBudgetCloseCardActivity } from "./budget-close-card-activity";
-import { accountBalance, bucketSliceEffects, combineSlices, LEG_SELECT, toLeg, type MovementLeg } from "./balances";
+import { money } from "@/lib/money";
+import { accountBalance, bucketSliceEffects, combineSlices, hasCategorySliceBreakdown, isCreditBudgetEffect, LEG_SELECT, toLeg, type MovementLeg } from "./balances";
 
 type AccountRow = { id: string; name: string; currency: string; type: string; paymentBucketId: string | null };
 type EnvelopeRow = { id: string; name: string; currency: string };
@@ -29,6 +30,13 @@ export function reconstructCurrentLedgerAtClose(input: {
   const closing = visible.filter(({ occurredAt }) => occurredAt < input.cutoff);
   const following = visible.filter(({ occurredAt }) => occurredAt >= input.cutoff);
   const paymentEnvelopeIds = new Set(input.accounts.flatMap((account) => account.paymentBucketId ? [account.paymentBucketId] : []));
+  const coverageBySource = new Map<string, DatedLeg[]>();
+  for (const leg of following) {
+    if (!leg.bucketId || !leg.bucketToId || !paymentEnvelopeIds.has(leg.bucketToId) || !isCreditBudgetEffect(leg)) continue;
+    const source = coverageBySource.get(leg.bucketId);
+    if (source) source.push(leg);
+    else coverageBySource.set(leg.bucketId, [leg]);
+  }
   return {
     basis: "current_records_by_occurrence_not_a_frozen_snapshot" as const,
     reconciled: false as const,
@@ -41,12 +49,25 @@ export function reconstructCurrentLedgerAtClose(input: {
     })),
     envelopes: input.envelopes.map(({ id, name, currency }) => {
       const periods = input.periods.filter((row) => row.bucketId === id);
+      const closingSlices = combineSlices(currency, periods.filter((row) => row.periodStart < input.followingPeriodStart),
+        bucketSliceEffects(closing, id, currency));
+      // Monthly allocations do not establish the balance at each charge.
+      // Check original coverage legs rather than the net after credits or allocations.
+      const carryRiskPaymentEnvelopeIds = [...new Set((coverageBySource.get(id) ?? []).flatMap((leg) => {
+        const marked = hasCategorySliceBreakdown(leg);
+        const firmCovered = marked ? (leg.bucketCoveredDelta ?? leg.bucketDelta) : leg.amountTo;
+        const hasCoverage = (value: MovementLeg["amountFrom"]) => value != null && !money(String(value)).isZero();
+        const firmAtRisk = closingSlices.firm.gt(0) && hasCoverage(firmCovered);
+        const reserveAtRisk = marked && leg.reserveCurrency && closingSlices.reserves[leg.reserveCurrency]?.gt(0)
+          && hasCoverage(leg.reserveDelta);
+        return (firmAtRisk || reserveAtRisk) && leg.bucketToId ? [leg.bucketToId] : [];
+      }))].sort();
       return {
         id, name, currency, paymentEnvelope: paymentEnvelopeIds.has(id),
         openingLedger: nativeSlices(combineSlices(currency, periods.filter((row) => row.periodStart < input.periodStart),
           bucketSliceEffects(opening, id, currency))),
-        closingLedger: nativeSlices(combineSlices(currency, periods.filter((row) => row.periodStart < input.followingPeriodStart),
-          bucketSliceEffects(closing, id, currency))),
+        closingLedger: nativeSlices(closingSlices),
+        carryRiskPaymentEnvelopeIds,
         followingMonthMovementDelta: nativeSlices(bucketSliceEffects(following, id, currency)),
         followingMonthWithAllocations: nativeSlices(combineSlices(currency,
           periods.filter((row) => row.periodStart.getTime() === input.followingPeriodStart.getTime()),

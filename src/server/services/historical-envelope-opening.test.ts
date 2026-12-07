@@ -6,6 +6,7 @@ describe("historical envelope opening projection", () => {
   it("separates old surplus and deficit slices from next-month activity without FX", () => {
     const { envelopes: [row] } = projectHistoricalEnvelopeOpening([{
       id: "food", name: "Comida", currency: "ARS", paymentEnvelope: false,
+      carryRiskPaymentEnvelopeIds: [],
       closingLedger: { firm: "100000", reserves: { USD: "-2.03" } },
       followingMonthWithAllocations: { firm: "-5300.10", reserves: { USD: "4.2" } },
     }], []);
@@ -17,7 +18,7 @@ describe("historical envelope opening projection", () => {
     });
   });
   it("preserves protected envelopes and payment reserves, regardless of sign", () => {
-    const common = { name: "Reserva", currency: "ARS",
+    const common = { name: "Reserva", currency: "ARS", carryRiskPaymentEnvelopeIds: ["payment"],
       closingLedger: { firm: "-50", reserves: {} }, followingMonthWithAllocations: { firm: "200", reserves: {} } };
     const result = projectHistoricalEnvelopeOpening([
       { ...common, id: "protected", paymentEnvelope: false },
@@ -26,6 +27,43 @@ describe("historical envelope opening projection", () => {
     expect(result.canApply).toBe(false);
     expect(result.envelopes.map(({ policy, opening, positiveReleased }) => [policy, opening, positiveReleased]))
       .toEqual([["protected", null, null], ["payment_reserve", null, null]]);
+  });
+  it.each(["ARS", "USD"] as const)("flags uncertain %s card coverage even when the next-month net is zero", (currency) => {
+    const november = new Date("2026-11-01");
+    const december = new Date("2026-12-01");
+    const isFirm = currency === "ARS";
+    const gross = isFirm ? "5" : "1000";
+    const base = {
+      accountFromId: null, accountToId: null, amountFrom: null, amountTo: null,
+      currencyTo: null, bucketId: "food", bucketFromId: null, bucketToId: null,
+      bucketCurrency: "ARS", bucketDelta: null, reserveDelta: null, reserveCurrency: null, fxRate: null,
+    };
+    const reconstruction = reconstructCurrentLedgerAtClose({
+      start: november, cutoff: december, followingEnd: new Date("2027-01-01"),
+      asOf: new Date("2026-12-06"), periodStart: november, followingPeriodStart: december,
+      accounts: [{ id: "visa", name: "Visa", type: "credit_card", currency: "ARS", paymentBucketId: "payment" }],
+      envelopes: ["food", "payment", "other"].map(id => ({ id, name: id, currency: "ARS" })),
+      periods: [
+        { bucketId: "food", sourceCurrency: currency, periodStart: november, allocated: "10" },
+        { bucketId: "food", sourceCurrency: currency, periodStart: december, allocated: "2" },
+      ],
+      legs: [
+        { ...base, type: "credit_expense", occurredAt: new Date("2026-12-02"), accountToId: "visa",
+          amountTo: gross, currencyTo: "ARS", bucketToId: "payment",
+          bucketDelta: isFirm ? "-5" : "0", bucketCoveredDelta: isFirm ? "-5" : "0",
+          reserveDelta: isFirm ? null : "-5", reserveCurrency: isFirm ? null : "USD" },
+        { ...base, type: "adjustment", occurredAt: new Date("2026-12-04"),
+          bucketDelta: isFirm ? "3" : null, reserveDelta: isFirm ? null : "3", reserveCurrency: isFirm ? null : "USD" },
+      ],
+    });
+    expect(reconstruction.accounts[0]).toMatchObject({ followingMonthLedgerDelta: gross });
+    expect(reconstruction.envelopes[0]).toMatchObject({ followingMonthWithAllocations: { firm: "0", reserves: {} } });
+    const unprotected = projectHistoricalEnvelopeOpening(reconstruction.envelopes, []).envelopes;
+    expect(unprotected[0]).toMatchObject({ needsCoverageRecalculation: true, afterFollowingActivity: null });
+    expect(unprotected[1]).toMatchObject({ needsCoverageRecalculation: true, afterFollowingActivity: null });
+    expect(unprotected[2]).toMatchObject({ needsCoverageRecalculation: false, afterFollowingActivity: { firm: "0", reserves: {} } });
+    const protectedRows = projectHistoricalEnvelopeOpening(reconstruction.envelopes, ["food"]).envelopes;
+    expect(protectedRows.every(row => !row.needsCoverageRecalculation)).toBe(true);
   });
   it("keeps funding in its own month and keeps its native currency", () => {
     const november = new Date("2026-11-01");

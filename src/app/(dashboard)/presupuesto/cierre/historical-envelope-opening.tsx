@@ -39,7 +39,9 @@ export function HistoricalEnvelopeOpening({ month, nextMonth, envelopes }: { mon
       {check.isError && <p role="alert">{check.error.message}</p>}
       {check.isSuccess && <ul className="space-y-2">
         {check.data.envelopeOpening?.envelopes.map((row) => <li key={row.id}>
-          <strong>{row.name}</strong>: {row.policy === "payment_reserve" ? "Reserva de tarjeta, sin resetear"
+          <strong>{row.name}</strong>: {row.needsCoverageRecalculation
+            ? "Pendiente de recalcular. Un gasto con tarjeta pudo usar fondos del mes anterior; el monto adeudado a la tarjeta no cambia."
+            : row.policy === "payment_reserve" ? "Reserva de tarjeta, sin resetear"
             : row.policy === "protected" ? "Protegido, sin resetear"
             : row.opening && row.afterFollowingActivity && row.positiveReleased && row.negativeStayed ? <>
               Apertura {nextMonth}: {display(row.currency, row.opening)}
