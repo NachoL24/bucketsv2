@@ -18,7 +18,7 @@ export function HistoricalEnvelopeOpening({ month, nextMonth, envelopes }: { mon
       <p className="text-muted-foreground">
         Marcá los sobres de ahorro que querés preservar. Los sobres de tarjetas quedan fuera por defecto.
         Esta simulación no reasigna dinero ni calcula el total para asignar.
-        Si un fondeo coincide exactamente con un negativo anterior en la misma moneda, se muestra como posible compensación, no como saldo confirmado.
+        Un fondeo puede cubrir parte o todo un negativo anterior. Si no sabemos cuánto, mostramos escenarios, no un saldo confirmado.
       </p>
       <form onSubmit={(event) => {
         event.preventDefault();
@@ -41,7 +41,7 @@ export function HistoricalEnvelopeOpening({ month, nextMonth, envelopes }: { mon
       {check.isSuccess && <ul className="space-y-2">
         {check.data.envelopeOpening?.envelopes.map((row) => <li key={row.id}>
           <strong>{row.name}</strong>: {row.needsCoverageRecalculation
-            ? "Pendiente de recalcular. Un gasto con tarjeta pudo usar fondos del mes anterior; el monto adeudado a la tarjeta no cambia."
+            ? "Pendiente de recalcular. La cobertura de compras con tarjeta puede cambiar al simular la apertura. La deuda de la tarjeta no cambia."
             : row.policy === "payment_reserve" ? "Reserva de tarjeta, sin resetear"
             : row.policy === "protected" ? "Protegido, sin resetear"
             : row.opening && row.afterFollowingActivity && row.positiveReleased && row.negativeStayed ? <>
@@ -51,10 +51,10 @@ export function HistoricalEnvelopeOpening({ month, nextMonth, envelopes }: { mon
               {" · negativo que queda en el mes anterior: "}{display(row.currency, row.negativeStayed)}
             </> : null}
           {row.priorDeficitFunding && <div>
-            Posible compensación del mes anterior: {display(row.currency, row.priorDeficitFunding.candidate)}. Falta confirmar el destino.
+            Posible compensación del mes anterior, hasta {display(row.currency, row.priorDeficitFunding.candidate)}. Falta confirmar el destino.
             {row.priorDeficitFunding.ifNewFunding && row.priorDeficitFunding.ifPriorDeficitCompensation && <>
-              {" · Si fue un fondeo nuevo: "}{display(row.currency, row.priorDeficitFunding.ifNewFunding)}
-              {" · Si cubría el negativo anterior: "}{display(row.currency, row.priorDeficitFunding.ifPriorDeficitCompensation)}
+              {" · Si todo fue fondeo nuevo: "}{display(row.currency, row.priorDeficitFunding.ifNewFunding)}
+              {" · Si se usó el máximo para cubrir el negativo anterior: "}{display(row.currency, row.priorDeficitFunding.ifPriorDeficitCompensation)}
             </>}
           </div>}
         </li>)}

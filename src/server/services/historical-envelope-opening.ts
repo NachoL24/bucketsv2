@@ -11,13 +11,19 @@ const onlySign = ({ firm, reserves }: Slices, positive: boolean): Slices => {
   const keep = (value: string) => positive ? money(value).gt(0) : money(value).lt(0);
   return { firm: keep(firm) ? firm : "0", reserves: Object.fromEntries(Object.entries(reserves).filter(([, value]) => keep(value))) };
 };
-// Exact native-currency matches are candidates, not proof of intent.
-const matchDeficit = (closing: string, allocated: string) =>
-  money(allocated).gt(0) && money(closing).plus(money(allocated)).isZero();
-function possiblePriorDeficitFunding(closing: Slices, allocated: Slices) {
-  const firm = matchDeficit(closing.firm, allocated.firm) ? allocated.firm : "0";
-  const reserves = Object.fromEntries(Object.entries(allocated.reserves)
-    .filter(([currency, amount]) => matchDeficit(closing.reserves[currency] ?? "0", amount)));
+// Monthly totals do not prove intent. Treat the smaller native amount as the upper bound.
+function potentialCompensation(closing: string, allocated: string): string {
+  const deficit = money(closing).negated();
+  const funding = money(allocated);
+  if (!deficit.gt(0) || !funding.gt(0)) return "0";
+  return (funding.lt(deficit) ? funding : deficit).toFixed();
+}
+export function possiblePriorDeficitFunding(closing: Slices, allocated: Slices) {
+  const firm = potentialCompensation(closing.firm, allocated.firm);
+  const reserves = Object.fromEntries(Object.entries(allocated.reserves).flatMap(([currency, amount]) => {
+    const candidate = potentialCompensation(closing.reserves[currency] ?? "0", amount);
+    return candidate === "0" ? [] : [[currency, candidate]];
+  }));
   return firm === "0" && Object.keys(reserves).length === 0 ? null : { firm, reserves };
 }
 function subtractFunding(value: Slices, funding: Slices): Slices {
@@ -49,7 +55,7 @@ export function projectHistoricalEnvelopeOpening(envelopes: Envelope[], protecte
         opening: null, positiveReleased: null, negativeStayed: null, afterFollowingActivity: null, priorDeficitFunding: null };
       const candidate = possiblePriorDeficitFunding(closingLedger, followingMonthAllocations);
       const priorDeficitFunding = candidate ? {
-        basis: "exact_native_amount_match_needs_confirmation" as const,
+        basis: "native_compensation_bound_needs_confirmation" as const,
         candidate,
         ifNewFunding: needsCoverageRecalculation ? null : followingMonthWithAllocations,
         ifPriorDeficitCompensation: needsCoverageRecalculation ? null : subtractFunding(followingMonthWithAllocations, candidate),
