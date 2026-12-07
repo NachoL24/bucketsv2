@@ -14,7 +14,7 @@ on:
         type: boolean
         default: false
       registry_deploy:
-        description: 'Ensayo real en staging desde GHCR, solo si no hay migraciones pendientes'
+        description: 'Reutilizar la imagen exacta de una PR aprobada, sin recompilar ni migrar'
         type: boolean
         default: false
 
@@ -33,6 +33,7 @@ jobs:
       actions: read
     outputs:
       reusable: ${{ steps.proof.outputs.reusable }}
+      image: ${{ steps.proof.outputs.image }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -40,6 +41,7 @@ jobs:
       - id: proof
         env:
           GH_TOKEN: ${{ github.token }}
+          REQUIRE_STAGING_IMAGE: ${{ inputs.registry_deploy }}
         run: bash scripts/find-staging-pr-validation.sh
 
   validate:
@@ -145,7 +147,7 @@ jobs:
   publish-canary:
     name: Build and publish private staging image
     if: >-
-      !cancelled() && github.event_name == 'workflow_dispatch' && (inputs.registry_canary || inputs.registry_deploy)
+      !cancelled() && github.event_name == 'workflow_dispatch' && inputs.registry_canary
       && !(inputs.registry_canary && inputs.registry_deploy) && github.ref == 'refs/heads/staging'
       && github.repository_id == '1262412117' && github.event.repository.private
       && (needs.validate.result == 'success' ||
@@ -214,7 +216,7 @@ jobs:
   deploy-registry:
     name: Replace staging with the private image (pilot)
     if: github.event_name == 'workflow_dispatch' && inputs.registry_deploy && !inputs.registry_canary && github.ref == 'refs/heads/staging' && github.repository_id == '1262412117' && github.event.repository.private
-    needs: publish-canary
+    needs: pr-proof
     runs-on: [self-hosted, staging]
     concurrency:
       group: buckets-staging-host
@@ -231,6 +233,11 @@ jobs:
         shell: bash
         env:
           REGISTRY_TOKEN: ${{ github.token }}
-          STAGING_IMAGE: ${{ needs.publish-canary.outputs.image }}
+          STAGING_IMAGE: ${{ needs.pr-proof.outputs.image }}
         run: |
-          bash scripts/deploy-staging-registry.sh "$STAGING_IMAGE" "$GITHUB_SHA"
+          if [[ -z "$STAGING_IMAGE" ]]; then
+            echo "::error::No validated image matches this staging tree; no image was built or deployed."
+            exit 1
+          fi
+          tree=$(git rev-parse "$GITHUB_SHA^{tree}")
+          bash scripts/deploy-staging-registry.sh "$STAGING_IMAGE" "$GITHUB_SHA" "$tree"

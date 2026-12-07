@@ -3,6 +3,7 @@
 set -Eeuo pipefail
 image=$1
 revision=$2
+expected_tree=${3:-}
 [[ "$image" =~ ^ghcr\.io/nachol24/bucketsv2-staging-canary-1262412117@sha256:[0-9a-f]{64}$ ]]
 [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
 [[ "$GITHUB_REPOSITORY" == NachoL24/bucketsv2 && "$GITHUB_REF" == refs/heads/staging ]]
@@ -82,7 +83,12 @@ printf '%s' "$REGISTRY_TOKEN" | DOCKER_CONFIG="$work/docker" docker login ghcr.i
 start=$SECONDS
 DOCKER_CONFIG="$work/docker" docker pull "$image"
 metric 'Private image pull' "$(( SECONDS - start ))"
-[[ $(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image") == "$revision" ]]
+if [[ -n "$expected_tree" ]]; then
+  [[ "$expected_tree" =~ ^[0-9a-f]{40}$ && $(git rev-parse "$revision^{tree}") == "$expected_tree" ]]
+  [[ $(docker image inspect --format '{{ index .Config.Labels "io.buckets.git.tree" }}' "$image") == "$expected_tree" ]]
+else
+  [[ $(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image") == "$revision" ]]
+fi
 [[ $(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image") == linux/amd64 ]]
 new_id=$(docker image inspect --format '{{.Id}}' "$image")
 [[ "$new_id" =~ ^sha256:[0-9a-f]{64}$ ]]

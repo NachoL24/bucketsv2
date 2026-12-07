@@ -33,6 +33,18 @@ while IFS= read -r head; do
     name="staging-tested-$attempt-$tree"
     artifacts=$(api "$repo/actions/runs/$run/artifacts?name=$name") || continue
     if jq -e --arg name "$name" 'any(.artifacts[]; .name == $name and .expired == false)' <<< "$artifacts" >/dev/null; then
+      prefix="staging-image-$attempt-$tree-"
+      image_proofs=$(api "$repo/actions/runs/$run/artifacts?per_page=100") || image_proofs='{"artifacts":[]}'
+      digest=$(jq -er --arg prefix "$prefix" '
+        [.artifacts[] | select(.expired == false and (.name | startswith($prefix)))
+          | .name | ltrimstr($prefix) | select(test("^[0-9a-f]{64}$"))]
+        | select(length == 1) | .[0]
+      ' <<< "$image_proofs") || digest=
+      if [[ -n "$digest" ]]; then
+        printf 'image=ghcr.io/nachol24/bucketsv2-staging-canary-1262412117@sha256:%s\n' "$digest" >> "$GITHUB_OUTPUT"
+      elif [[ "${REQUIRE_STAGING_IMAGE:-false}" == true ]]; then
+        continue
+      fi
       printf 'reusable=true\n' >> "$GITHUB_OUTPUT"
       printf 'Exact staging tree validated in PR workflow run %s (attempt %s).\n' "$run" "$attempt"
       exit 0

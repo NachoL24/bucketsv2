@@ -8,6 +8,7 @@ export GITHUB_REPOSITORY=owner/project
 export GITHUB_OUTPUT="$tmp/output"
 export PATH="$tmp:$PATH"
 export TREE=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+export DIGEST=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
 export HEAD_SHA=cccccccccccccccccccccccccccccccccccccccc
 cat >"$tmp/git" <<'MOCK'
 #!/usr/bin/env bash
@@ -38,6 +39,10 @@ case "$2" in
     [[ "$CASE" != different-tree ]] || tree=$GITHUB_SHA
     [[ "$CASE" != old-attempt ]] || attempt=1
     [[ "$CASE" != expired ]] || expired=true
+    if [[ "$2" == *'per_page=100' && "$CASE" = image ]]; then
+      jq -n --arg name "staging-image-$attempt-$tree-$DIGEST" '{artifacts:[{name:$name,expired:false}]}'
+      exit 0
+    fi
     jq -n --arg name "staging-tested-$attempt-$tree" --argjson expired "$expired" \
       '{artifacts:[{name:$name,expired:$expired}]}'
     ;;
@@ -46,10 +51,15 @@ esac
 MOCK
 chmod +x "$tmp/git" "$tmp/gh"
 export CASE
-for CASE in match no-pr api-failure foreign-merge fork failed-suite different-tree old-attempt expired; do
+for CASE in match image no-image no-pr api-failure foreign-merge fork failed-suite different-tree old-attempt expired; do
   : >"$GITHUB_OUTPUT"
+  export REQUIRE_STAGING_IMAGE=false
+  if [[ "$CASE" = image || "$CASE" = no-image ]]; then REQUIRE_STAGING_IMAGE=true; fi
   bash "$script"
-  if [[ "$CASE" = match ]]; then
+  if [[ "$CASE" = image ]]; then
+    grep -qx "image=ghcr.io/nachol24/bucketsv2-staging-canary-1262412117@sha256:$DIGEST" "$GITHUB_OUTPUT"
+    grep -qx reusable=true "$GITHUB_OUTPUT"
+  elif [[ "$CASE" = match ]]; then
     grep -qx reusable=true "$GITHUB_OUTPUT"
   else
     [[ ! -s "$GITHUB_OUTPUT" ]] || { echo "Unexpected reuse for $CASE" >&2; exit 1; }
