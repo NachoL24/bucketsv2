@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { summarizeBudgetCloseCardActivity } from "./budget-close-card-activity";
 import { money } from "@/lib/money";
+import { possiblePriorDeficitFunding } from "./historical-envelope-opening";
 import { accountBalance, bucketSliceEffects, combineSlices, hasCategorySliceBreakdown, isCreditBudgetEffect, LEG_SELECT, toLeg, type MovementLeg } from "./balances";
 
 type AccountRow = { id: string; name: string; currency: string; type: string; paymentBucketId: string | null };
@@ -51,6 +52,10 @@ export function reconstructCurrentLedgerAtClose(input: {
       const periods = input.periods.filter((row) => row.bucketId === id);
       const closingSlices = combineSlices(currency, periods.filter((row) => row.periodStart < input.followingPeriodStart),
         bucketSliceEffects(closing, id, currency));
+      const followingPeriods = periods.filter((row) => row.periodStart.getTime() === input.followingPeriodStart.getTime());
+      const closingLedger = nativeSlices(closingSlices);
+      const followingMonthAllocations = nativeSlices(combineSlices(currency, followingPeriods, bucketSliceEffects([], id, currency)));
+      const ambiguousFunding = possiblePriorDeficitFunding(closingLedger, followingMonthAllocations) !== null;
       // Monthly allocations do not establish the balance at each charge.
       // Check original coverage legs rather than the net after credits or allocations.
       const carryRiskPaymentEnvelopeIds = [...new Set((coverageBySource.get(id) ?? []).flatMap((leg) => {
@@ -60,18 +65,19 @@ export function reconstructCurrentLedgerAtClose(input: {
         const firmAtRisk = closingSlices.firm.gt(0) && hasCoverage(firmCovered);
         const reserveAtRisk = marked && leg.reserveCurrency && closingSlices.reserves[leg.reserveCurrency]?.gt(0)
           && hasCoverage(leg.reserveDelta);
-        return (firmAtRisk || reserveAtRisk) && leg.bucketToId ? [leg.bucketToId] : [];
+        // Even a previously uncovered charge can change coverage if this was new money.
+        return (ambiguousFunding || firmAtRisk || reserveAtRisk) && leg.bucketToId ? [leg.bucketToId] : [];
       }))].sort();
+      const followingEffects = bucketSliceEffects(following, id, currency);
       return {
         id, name, currency, paymentEnvelope: paymentEnvelopeIds.has(id),
         openingLedger: nativeSlices(combineSlices(currency, periods.filter((row) => row.periodStart < input.periodStart),
           bucketSliceEffects(opening, id, currency))),
-        closingLedger: nativeSlices(closingSlices),
+        closingLedger,
         carryRiskPaymentEnvelopeIds,
-        followingMonthMovementDelta: nativeSlices(bucketSliceEffects(following, id, currency)),
-        followingMonthWithAllocations: nativeSlices(combineSlices(currency,
-          periods.filter((row) => row.periodStart.getTime() === input.followingPeriodStart.getTime()),
-          bucketSliceEffects(following, id, currency))),
+        followingMonthMovementDelta: nativeSlices(followingEffects),
+        followingMonthAllocations,
+        followingMonthWithAllocations: nativeSlices(combineSlices(currency, followingPeriods, followingEffects)),
       };
     }),
     limitations: [
@@ -79,7 +85,7 @@ export function reconstructCurrentLedgerAtClose(input: {
       "Funding periods and movement corrections are mutable; this is not a record of what was known on the cutoff date.",
       "No current FX is used to value historical balances. Foreign slices remain in their source currency.",
       "Card balances include only posted ledger charges and payments. Future installments, protected cash and contact obligations have not been historically reconciled.",
-      "Only followingMonthWithAllocations includes next-month allocations. No envelope reset or balance mutation is performed.",
+      "Following-month allocations are shown separately from movement deltas; monthly rows do not identify why funds were assigned. No envelope reset or balance mutation is performed.",
     ],
   };
 }
