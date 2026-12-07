@@ -1,7 +1,7 @@
 name: Deploy to Staging
 
-# Push a `staging` -> El runner self-hosted en homeserver migra PostgreSQL local,
-# compila la imagen localmente y reinicia el servicio con 0 costo de minutos GitHub.
+# Por defecto el homeserver migra, compila y reinicia staging.
+# Los ensayos manuales privados no cambian el comportamiento de pushes.
 on:
   push:
     branches: [staging]
@@ -13,89 +13,105 @@ on:
         description: 'Probar imagen privada con PostgreSQL aislado, sin desplegar staging'
         type: boolean
         default: false
+      registry_deploy:
+        description: 'Reutilizar la imagen exacta de una PR aprobada, sin recompilar ni migrar'
+        type: boolean
+        default: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
 jobs:
+  pr-proof:
+    name: Find successful PR validation for this tree
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && !(inputs.registry_canary && inputs.registry_deploy)
+    runs-on: [self-hosted, staging]
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      reusable: ${{ steps.proof.outputs.reusable }}
+      image: ${{ steps.proof.outputs.image }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUIRE_STAGING_IMAGE: ${{ inputs.registry_deploy }}
+        run: bash scripts/find-staging-pr-validation.sh
+
   validate:
     name: Validate Staging Build
-    # Keep the browser gate on an OS supported by the pinned Playwright release.
-    runs-on: ubuntu-24.04
-
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: buckets
-          POSTGRES_PASSWORD: buckets
-          POSTGRES_DB: buckets_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U buckets -d buckets_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
-    env:
-      DATABASE_URL: postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public
-      DATABASE_DIRECT_URL: postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public
-      # Valor efímero por corrida; nunca es una credencial de staging/producción.
-      AUTH_SECRET: ci-validation-${{ github.run_id }}-${{ github.run_attempt }}
-      NEXTAUTH_URL: http://localhost:3000
-
+    needs: pr-proof
+    if: >-
+      !cancelled() && github.repository_id == '1262412117' && github.event.repository.private
+      && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)
+      || (github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && !inputs.registry_deploy
+      && needs.pr-proof.outputs.reusable != 'true'))
+    runs-on: [self-hosted, staging]
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
-
-      - name: Set up Node
-        uses: actions/setup-node@v5
+      - name: Require a single registry mode
+        if: inputs.registry_canary && inputs.registry_deploy
+        run: exit 1
+      - uses: actions/checkout@v5
         with:
-          node-version: "20"
-          cache: npm
+          persist-credentials: false
+      - name: Run the suite with disposable PostgreSQL
+        run: bash scripts/validate-staging-on-host.sh
+        env:
+          # On PRs the candidate step below runs the Docker production build instead.
+          BUCKETS_VALIDATE_IMAGE_BUILD: ${{ github.event_name == 'pull_request' && '1' || '0' }}
 
-      - name: Install dependencies
-        run: npm ci
+      - id: candidate
+        name: Build, smoke-test and publish the private PR image
+        if: github.event_name == 'pull_request'
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-validated-staging-image.sh
+      - name: Record the validated image
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-image-${{ github.run_attempt }}-${{ steps.candidate.outputs.tree }}-${{ steps.candidate.outputs.digest }}
+          path: ${{ runner.temp }}/staging-tested-image.txt
+          if-no-files-found: error
+          retention-days: 7
 
-      - name: Prisma generate
-        run: npx prisma generate
-
-      - name: Migrate test DB
-        run: npx prisma migrate deploy
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Unit tests
-        run: npm run test:run
-
-      - name: Build
-        run: npm run build
-
-      - name: Install Chromium for critical E2E
-        run: npx playwright install --with-deps chromium
-
-      - name: OAuth native form browser regression
-        run: OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx
-
-      - name: Login E2E smoke test
-        run: npm run test:e2e -- e2e/login.spec.ts
-
-      - name: Verify staging deployment gates
-        run: node scripts/verify-staging-workflow.mjs
-
-      - name: Test staging deployment metrics
-        run: npm run test:deploy-metrics
+      - id: tested-tree
+        if: github.event_name == 'pull_request'
+        run: |
+          tree=$(git rev-parse "$GITHUB_SHA^{tree}")
+          printf 'tree=%s\n' "$tree" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$tree" > "$RUNNER_TEMP/staging-validated-tree.txt"
+      - name: Record the validated tree
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-tested-${{ github.run_attempt }}-${{ steps.tested-tree.outputs.tree }}
+          path: ${{ runner.temp }}/staging-validated-tree.txt
+          if-no-files-found: error
+          retention-days: 7
 
   deploy:
     name: Build & Deploy to Staging (Self-Hosted)
     runs-on: [self-hosted, staging]
-    needs: validate
-    if: github.event_name != 'pull_request' && !inputs.registry_canary
+    needs: [pr-proof, validate]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/staging'
+      && !inputs.registry_canary && !inputs.registry_deploy
+      && (needs.validate.result == 'success' ||
+      (needs.validate.result == 'skipped' && needs.pr-proof.result == 'success' && needs.pr-proof.outputs.reusable == 'true'))
+    concurrency:
+      group: buckets-staging-host
+      cancel-in-progress: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -130,10 +146,15 @@ jobs:
           echo "health check failed" && exit 1
 
   publish-canary:
-    name: Build and publish private canary image
-    if: github.event_name == 'workflow_dispatch' && inputs.registry_canary && github.ref == 'refs/heads/staging' && github.repository_id == '1262412117' && github.event.repository.private
-    needs: validate
-    runs-on: ubuntu-24.04
+    name: Build and publish private staging image
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' && inputs.registry_canary
+      && !(inputs.registry_canary && inputs.registry_deploy) && github.ref == 'refs/heads/staging'
+      && github.repository_id == '1262412117' && github.event.repository.private
+      && (needs.validate.result == 'success' ||
+      (needs.validate.result == 'skipped' && needs.pr-proof.result == 'success' && needs.pr-proof.outputs.reusable == 'true'))
+    needs: [pr-proof, validate]
+    runs-on: [self-hosted, staging]
     timeout-minutes: 15
     permissions:
       contents: read
@@ -192,3 +213,32 @@ jobs:
           docker pull "$CANARY_IMAGE"
           printf 'Private image pull: %s seconds\n' "$(( SECONDS - start ))" >> "$GITHUB_STEP_SUMMARY"
           bash scripts/smoke-staging-image.sh "$CANARY_IMAGE" "$GITHUB_SHA"
+
+  deploy-registry:
+    name: Replace staging with the private image (pilot)
+    if: github.event_name == 'workflow_dispatch' && inputs.registry_deploy && !inputs.registry_canary && github.ref == 'refs/heads/staging' && github.repository_id == '1262412117' && github.event.repository.private
+    needs: pr-proof
+    runs-on: [self-hosted, staging]
+    concurrency:
+      group: buckets-staging-host
+      cancel-in-progress: false
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Pull and replace staging, retaining the previous image
+        shell: bash
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+          STAGING_IMAGE: ${{ needs.pr-proof.outputs.image }}
+        run: |
+          if [[ -z "$STAGING_IMAGE" ]]; then
+            echo "::error::No validated image matches this staging tree; no image was built or deployed."
+            exit 1
+          fi
+          tree=$(git rev-parse "$GITHUB_SHA^{tree}")
+          bash scripts/deploy-staging-registry.sh "$STAGING_IMAGE" "$GITHUB_SHA" "$tree"
