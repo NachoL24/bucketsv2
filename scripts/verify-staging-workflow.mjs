@@ -97,6 +97,9 @@ assert.doesNotMatch(validationJob, /build:mobile-shell|financial-features\.spec\
 assert.ok(validationJob.includes("github.event.pull_request.head.repo.id == github.event.repository.id"));
 assert.ok(validationJob.includes("needs.pr-proof.outputs.reusable != 'true'"));
 assert.ok(validationJob.includes("runs-on: [self-hosted, staging]"));
+assert.ok(validationJob.includes("bash scripts/publish-validated-staging-image.sh"));
+assert.ok(validationJob.indexOf("id: candidate") < validationJob.indexOf("id: tested-tree"));
+assert.ok(validationJob.includes('staging-image-${{ github.run_attempt }}-${{ steps.candidate.outputs.tree }}-${{ steps.candidate.outputs.digest }}'));
 assert.ok(validationJob.includes("bash scripts/validate-staging-on-host.sh"));
 assert.doesNotMatch(workflow, /runs-on: ubuntu/);
 assert.ok(validationJob.indexOf("id: tested-tree") > validationJob.indexOf("Run the suite with disposable PostgreSQL"));

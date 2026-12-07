@@ -46,13 +46,14 @@ test_job="buckets-ci-suite-$run_id"
 docker run --name "$test_job" "${common[@]}" --network "container:$db" \
   -e DATABASE_URL='postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public' \
   -e DATABASE_DIRECT_URL='postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public' \
+  -e "BUCKETS_VALIDATE_IMAGE_BUILD=${BUCKETS_VALIDATE_IMAGE_BUILD:-0}" \
   -e AUTH_SECRET=isolated-test-only-auth-secret-not-for-deployment -e NEXTAUTH_URL=http://localhost:3000 \
   "$image" bash -euo pipefail -c '
     npx --no-install prisma migrate deploy
     npm run typecheck
     npm run lint
     npm run test:run
-    npm run build
+    if [[ "$BUCKETS_VALIDATE_IMAGE_BUILD" != 1 ]]; then npm run build; fi
     OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx
     npm run test:e2e -- e2e/login.spec.ts --workers=1
     node scripts/verify-staging-workflow.mjs
