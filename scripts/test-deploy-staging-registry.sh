@@ -11,6 +11,7 @@ set -euo pipefail
 printf '%s\n' "$*" >> "$MOCK_DIR/commands"
 case "$1 $2" in
   'compose -f')
+    [[ "$DOCKER_CONFIG" == "$MOCK_DIR/normal-config" ]]
     if [[ "$4 $5" == 'ps -q' ]]; then
       printf '%s\n' "$OLD_CONTAINER"
     elif [[ "$4" == -f && "$6 $7 $8 $9 ${10}" == 'up -d --no-build --pull never' && "${11} ${12}" == '--no-deps app' ]]; then
@@ -25,8 +26,14 @@ case "$1 $2" in
       new) echo "$NEW_ID" ;;
       old) echo "$OLD_ID" ;;
     esac ;;
-  'login ghcr.io') cat >/dev/null ;;
-  "pull $MOCK_IMAGE") ;;
+  'info --format')
+    if [[ "$MOCK_MODE" == daemon_mismatch && "$DOCKER_CONFIG" != "$MOCK_DIR/normal-config" ]]; then
+      echo other-engine
+    else
+      echo staging-engine
+    fi ;;
+  'login ghcr.io') [[ "$DOCKER_CONFIG" == */docker && "$DOCKER_CONFIG" != "$MOCK_DIR/normal-config" ]]; cat >/dev/null ;;
+  "pull $MOCK_IMAGE") [[ "$DOCKER_CONFIG" == */docker && "$DOCKER_CONFIG" != "$MOCK_DIR/normal-config" ]] ;;
   'image inspect')
     case "$4" in
       *revision*) echo "$MOCK_REVISION" ;;
@@ -68,7 +75,7 @@ export OLD_ID=sha256:ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
 export NEW_ID=sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
 export GITHUB_REPOSITORY=NachoL24/bucketsv2 GITHUB_REF=refs/heads/staging GITHUB_API_URL=https://api.github.com
 export GITHUB_ACTOR=synthetic REGISTRY_TOKEN=synthetic
-export GITHUB_STEP_SUMMARY="$work/summary"
+export GITHUB_STEP_SUMMARY="$work/summary" DOCKER_CONFIG="$work/normal-config"
 
 attempt() {
   export MOCK_MODE=$1
@@ -88,4 +95,7 @@ if attempt pending; then echo 'Pending migration was accepted'; exit 1; fi
 ! grep -q 'up -d' "$work/commands"
 if attempt stale; then echo 'Stale revision was accepted'; exit 1; fi
 [[ ! -s "$work/commands" ]]
-echo 'Registry staging pilot: healthy replacement, rollback, pending schema and stale revision pass.'
+if attempt daemon_mismatch; then echo 'Different Docker daemon was accepted'; exit 1; fi
+[[ $(cat "$work/state") == old ]]
+! grep -q 'up -d\|pull ghcr.io' "$work/commands"
+echo 'Registry staging pilot: replacement, rollback, schema, stale revision, auth isolation and daemon guard pass.'

@@ -9,8 +9,7 @@ revision=$2
 [[ "$GITHUB_API_URL" == https://api.github.com ]]
 umask 077
 work=$(mktemp -d)
-export DOCKER_CONFIG="$work/docker"
-mkdir "$DOCKER_CONFIG"
+mkdir "$work/docker"
 compose=(docker compose -f docker-compose.staging.yml)
 rollback=buckets-staging:registry-rollback-latest
 replace_started=0
@@ -74,9 +73,14 @@ old_id=$(docker inspect --format '{{.Image}}' "$old_container")
 [[ "$old_id" =~ ^sha256:[0-9a-f]{64}$ ]]
 curl --max-time 4 -fsS http://localhost:3000/api/health >/dev/null
 
-printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+# Only registry commands use ephemeral auth. Keep the normal config and CLI
+# plugin discovery for Compose, and fail closed if config selects another daemon.
+daemon=$(docker info --format '{{.ID}}')
+pull_daemon=$(DOCKER_CONFIG="$work/docker" docker info --format '{{.ID}}')
+[[ -n "$daemon" && "$daemon" == "$pull_daemon" ]] || { echo "::error::Ephemeral registry config selected a different Docker daemon."; exit 1; }
+printf '%s' "$REGISTRY_TOKEN" | DOCKER_CONFIG="$work/docker" docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 start=$SECONDS
-docker pull "$image"
+DOCKER_CONFIG="$work/docker" docker pull "$image"
 metric 'Private image pull' "$(( SECONDS - start ))"
 [[ $(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image") == "$revision" ]]
 [[ $(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image") == linux/amd64 ]]
