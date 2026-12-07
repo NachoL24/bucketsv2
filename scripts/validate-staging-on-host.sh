@@ -17,6 +17,14 @@ trap 'exit 143' TERM
 mkdir -p "$scratch/project" "$scratch/home"
 # Export only tracked files; do not pass runner files, tokens, .git, or staging configuration.
 git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$scratch/project"
+# Give only the dependency installer access to a repo-local npm download cache.
+# Test containers stay offline and never mount the persistent cache.
+npm_cache=()
+if [[ "${GITHUB_REPOSITORY:-}" == NachoL24/bucketsv2 && -n "${RUNNER_TOOL_CACHE:-}" ]]; then
+  cache_dir="$RUNNER_TOOL_CACHE/buckets-ci-npm-v1"
+  mkdir -p "$cache_dir"
+  npm_cache=(--mount "type=bind,source=$cache_dir,target=/npm-cache" -e npm_config_cache=/npm-cache)
+fi
 version=$(jq -er '.packages["node_modules/@playwright/test"].version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$scratch/project/package-lock.json")
 playwright_image="mcr.microsoft.com/playwright:v$version-noble"
 image="buckets-ci-playwright:v$version-noble-jq1"
@@ -42,8 +50,8 @@ common=(--user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileg
 # Use the same synthetic loopback URLs throughout; no real database credentials.
 test_db_url='postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public'
 install_job="buckets-ci-deps-$run_id"
-docker run --name "$install_job" "${common[@]}" \
-  -e "DATABASE_URL=$test_db_url" -e "DATABASE_DIRECT_URL=$test_db_url" "$image" bash -ec 'npm ci --no-audit --no-fund; npx --no-install prisma generate'
+docker run --name "$install_job" "${common[@]}" "${npm_cache[@]}" \
+  -e "DATABASE_URL=$test_db_url" -e "DATABASE_DIRECT_URL=$test_db_url" "$image" bash -ec 'npm ci --prefer-offline --no-audit --no-fund; npx --no-install prisma generate'
 docker rm -v "$install_job" >/dev/null
 install_job=
 # Start an isolated PostgreSQL with no host port or external network. The tests
@@ -72,6 +80,7 @@ docker run --name "$test_job" "${common[@]}" --network "container:$db" \
     npm run test:run
     OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx
     npm run test:e2e -- e2e/login.spec.ts --workers=1
+    node scripts/verify-staging-migration-deps.mjs
     node scripts/verify-staging-workflow.mjs
     npm run test:deploy-metrics
   '
