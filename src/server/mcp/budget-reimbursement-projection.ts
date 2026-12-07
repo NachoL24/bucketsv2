@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { money } from "@/lib/money";
+import { projectContactBudgetPositions, readContactBudgetLedger } from "../services/contact-wealth";
 import { projectBudgetReimbursements } from "../services/budget-reimbursement-projection";
 import { readSpendableBudget, spendableBudgetInput, spendableBudgetToolDefinition } from "./spendable-budget";
 
@@ -21,7 +22,7 @@ export const budgetReimbursementProjectionInput = spendableBudgetInput.omit({ co
 
 export const budgetReimbursementProjectionToolDefinition = {
   name: "preview_budget_reimbursements",
-  description: "Legacy what-if comparison; for one current Para asignar with confirmed card coverage use get_spendable_budget instead. Read-only ARS comparison of what can be assigned today versus after explicitly confirmed pending reimbursements by the supplied date. Never infer a promised date or amount, never post a receipt. Use list_recoveries for owned open IDs, confirmations are hypothetical inputs and are not saved. Dates are local calendar dates; an upper bound the user confirmed is allowed. The scenario holds other obligations and allocations fixed.",
+  description: "Legacy what-if comparison; for one current Para asignar with confirmed card coverage use get_spendable_budget instead. Read-only ARS comparison of what can be assigned today versus after explicitly confirmed pending reimbursements by the supplied date. Never infer a promised date or amount, never post a receipt. Use list_recoveries for owned open IDs, confirmations are hypothetical inputs and are not saved. Dates are local calendar dates; an upper bound the user confirmed is allowed. The scenario recalculates per-person contact holds after simulated receipts and keeps other obligations and allocations fixed.",
   inputSchema: {
     type: "object", additionalProperties: false,
     required: ["protectedAccountIds", "protectedBuckets", "horizon", "confirmations"],
@@ -49,7 +50,7 @@ export async function previewBudgetReimbursements(db: PrismaClient, userId: stri
       readSpendableBudget(tx, userId, protection, false),
       ids.length === 0 ? [] : tx.recovery.findMany({
         where: { userId, id: { in: ids }, status: "open", movement: { is: { userId } } },
-        select: { id: true, amount: true, currency: true },
+        select: { id: true, amount: true, currency: true, movementId: true },
       }),
     ]);
     const byId = new Map(open.map((row) => [row.id, row]));
@@ -60,6 +61,12 @@ export async function previewBudgetReimbursements(db: PrismaClient, userId: stri
       }
       return { ...row, currency: record.currency };
     });
-    return projectBudgetReimbursements(current, receipts, horizon);
+    const included = receipts.filter((row) => row.receivedBy <= horizon);
+    const projectedContactPositions = current.contactBudgetPositions === null || included.length === 0
+      ? undefined
+      : projectContactBudgetPositions(await readContactBudgetLedger(tx, userId), included.map((receipt) => ({
+        ...receipt, movementId: byId.get(receipt.recoveryId)!.movementId,
+      })));
+    return projectBudgetReimbursements(current, receipts, horizon, projectedContactPositions);
   }, { isolationLevel: "RepeatableRead" });
 }
