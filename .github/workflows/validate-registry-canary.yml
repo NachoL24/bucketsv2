@@ -1,0 +1,28 @@
+name: Validate registry canary offline from staging
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - '.github/workflows/deploy-staging.yml'
+      - '.github/workflows/validate-registry-canary.yml'
+      - 'scripts/smoke-staging-image.sh'
+      - 'Dockerfile'
+      - '.dockerignore'
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check shell and build the canary image
+        run: |
+          bash -n scripts/smoke-staging-image.sh
+          docker build --platform linux/amd64 --label "org.opencontainers.image.revision=$GITHUB_SHA" --tag buckets-registry-test:ci .
+      - name: Run the canary migrations and health probe
+        run: bash scripts/smoke-staging-image.sh buckets-registry-test:ci "$GITHUB_SHA"
