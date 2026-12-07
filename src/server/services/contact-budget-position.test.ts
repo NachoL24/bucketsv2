@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contactBudgetPositions, excludedOpenCardCredit } from "./contact-wealth";
+import { contactBudgetPositions, contactGross, excludedOpenCardCredit } from "./contact-wealth";
 
 const row = (contactId: string, currency: "ARS" | "USD", kind: string, amount: string) =>
   ({ contactId, contact: { name: contactId }, currency, kind, amount,
@@ -32,15 +32,30 @@ describe("contact budget positions", () => {
     expect(result[3]).toMatchObject({ grossPayable: "-70" });
   });
 
-  it("does not use the open balance of a card claim to cancel a payable to the same person", () => {
+  it("nets an open card claim against a real same-person payable before any card coverage is applied", () => {
     expect(contactBudgetPositions([
       row("a", "ARS", "expense_debt", "-60"), cardCredit("a", "100", "80"),
       row("a", "ARS", "receipt", "-20"), row("a", "ARS", "expense_credit", "25"),
     ])).toEqual([{
       contactId: "a", name: "a", currency: "ARS", grossPayable: "60", grossCredit: "105",
-      excludedCardCredit: "80", nettableCredit: "25", netPayable: "35",
+      excludedCardCredit: "0", nettableCredit: "105", netPayable: "0",
     }]);
   });
+
+  it.each([["0", "304000", "44000"], ["36000", "268000", "8000"]])(
+    "reserves zero in a card-linked shared-expense case with a receipt of $%s",
+    (received, grossCredit, netCredit) => {
+      const result = contactBudgetPositions([
+        row("roommate", "ARS", "expense_debt", "-260000"),
+        row("roommate", "ARS", "expense_credit", "151000"),
+        cardCredit("roommate", "153000", "153000"),
+        row("roommate", "ARS", "receipt", `-${received}`),
+      ])[0]!;
+      expect(result).toMatchObject({ grossCredit, netPayable: "0", excludedCardCredit: "0" });
+      expect(contactGross([{ amount: grossCredit, kind: "expense_credit" },
+        { amount: "-260000", kind: "expense_debt" }]).net.toString()).toBe(netCredit);
+    },
+  );
 
   it("caps exclusion by source credit, deduplicates nested claims and ignores reversals", () => {
     const reversed = cardCredit("a", "500", "500", "reversed");
@@ -52,6 +67,6 @@ describe("contact budget positions", () => {
     expect(excludedOpenCardCredit(rows.slice(0, 2).map((entry) => ({
       ...entry, sourceMovement: { ...entry.sourceMovement, recoveries: [{ id: "partial", amount: "30", currency: "ARS" }] },
     })), "ARS").toString()).toBe("30");
-    expect(contactBudgetPositions(rows)[0]).toMatchObject({ grossCredit: "50", nettableCredit: "0" });
+    expect(contactBudgetPositions(rows)[0]).toMatchObject({ grossCredit: "50", nettableCredit: "50" });
   });
 });

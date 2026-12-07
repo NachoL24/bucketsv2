@@ -99,11 +99,13 @@ export function contactBudgetPositions(rows: ContactBudgetLedgerRow[]): ContactB
   return [...grouped.values()].map((entries): ContactBudgetPosition => {
     const { contactId, contact, currency } = entries[0]!;
     const { debt, credit } = contactGross(entries);
-    const excludedCardCredit = Decimal.min(positive(credit), excludedOpenCardCredit(entries, currency));
-    const nettableCredit = positive(credit.minus(excludedCardCredit));
+    // A pending claim can offset a real payable to the same person; it is
+    // never cash. The budget engine separately avoids reusing the same credit
+    // as confirmed funding for a card.
+    const nettableCredit = positive(credit);
     const netPayable = positive(positive(debt).minus(nettableCredit));
     return { contactId, name: contact.name, currency, grossPayable: debt.toString(), grossCredit: credit.toString(),
-      excludedCardCredit: excludedCardCredit.toString(), nettableCredit: nettableCredit.toString(),
+      excludedCardCredit: "0", nettableCredit: nettableCredit.toString(),
       netPayable: netPayable.toString() };
   }).sort((a, b) => a.contactId.localeCompare(b.contactId) || a.currency.localeCompare(b.currency));
 }

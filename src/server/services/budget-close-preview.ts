@@ -84,7 +84,7 @@ export function previewBudgetClose(
       "Exclude protected accounts and their matching envelopes explicitly. Open receivables are not cash.",
       contactBudgetPositions === null
         ? "Person-level balances are unavailable for this snapshot; aggregate payables are held conservatively."
-        : "Contact payables are netted only within each person and currency; open card recoveries are excluded from nettable credit.",
+        : "Contact payables are netted only within each person and currency. Credit used to offset a payable cannot also fund a card hold.",
       "Unlinked manual card charges may overlap with planned installments; reconcile them before applying any close.",
       "Legacy card reserve above linked commitments remains withheld until reconciled; no reserve is released or moved.",
     ],

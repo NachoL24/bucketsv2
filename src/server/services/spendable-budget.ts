@@ -48,7 +48,7 @@ export function summarizeSpendableBudget(overview: Snapshot, planned: Planned[],
       "Open receivables are not cash. Eligible confirmed coverage lowers only the matched own-funds card hold.",
       contactBudgetPositions === null
         ? "Person-level balances are unavailable for this snapshot; aggregate payables are held conservatively."
-        : "Contact payables are netted only within each person and currency; open card recoveries are excluded from nettable credit.",
+        : "Contact payables are netted only within each person and currency. Credit used to offset a payable cannot also fund a card hold.",
       "Existing cumulative bucket balances are used; this query does not close or reset a month.",
       "An unlinked manual charge can be counted separately from a matching planned installment. Link them explicitly; matches are not inferred.",
       ...(missingFx ? ["Set a valid ARS-per-USD reference to calculate these estimates."] : []),
