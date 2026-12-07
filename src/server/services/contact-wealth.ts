@@ -34,16 +34,96 @@ export function contactGross(
   return { credit, debt, net: credit.minus(debt) };
 }
 
+type OpenCardCreditRow = Parameters<typeof contactGross>[0][number] & {
+  sourceMovementId: string | null;
+  reversesEntryId: string | null;
+  reversal: { id: string } | null;
+  sourceMovement: {
+    source: string;
+    type: string;
+    recoveries: { id: string; amount: { toString(): string }; currency?: string }[];
+  } | null;
+};
+
+export type ContactBudgetPosition = {
+  contactId: string;
+  name: string;
+  currency: "ARS" | "USD";
+  grossPayable: string;
+  grossCredit: string;
+  excludedCardCredit: string;
+  nettableCredit: string;
+  netPayable: string;
+};
+
+const positive = (amount: Decimal) => Decimal.max(amount, 0);
+
+/** Reserve still-open credit claims on card purchases for their own card, not unrelated payables. */
+export function excludedOpenCardCredit(rows: OpenCardCreditRow[], currency: string): Decimal {
+  const grouped = new Map<string, { credit: Decimal; open: Map<string, Decimal> }>();
+  for (const row of rows) {
+    const movement = row.sourceMovement;
+    if (row.reversal || row.reversesEntryId || !row.sourceMovementId || movement?.type !== "credit_expense") continue;
+    const linked = grouped.get(row.sourceMovementId) ?? { credit: new Decimal(0), open: new Map() };
+    linked.credit = linked.credit.plus(contactGross([row]).credit);
+    for (const recovery of movement.recoveries) {
+      // Older callers already constrain the nested recovery query to this currency.
+      if (recovery.currency === undefined || recovery.currency === currency) {
+        linked.open.set(recovery.id, positive(new Decimal(recovery.amount.toString())));
+      }
+    }
+    grouped.set(row.sourceMovementId, linked);
+  }
+  let excluded = new Decimal(0);
+  for (const { credit, open } of grouped.values()) {
+    const outstanding = [...open.values()].reduce((total, amount) => total.plus(amount), new Decimal(0));
+    excluded = excluded.plus(Decimal.min(positive(credit), outstanding));
+  }
+  return excluded;
+}
+
+export function contactBudgetPositions(rows: (OpenCardCreditRow & {
+  contactId: string;
+  contact: { name: string };
+  currency: ContactBudgetPosition["currency"];
+})[]): ContactBudgetPosition[] {
+  const grouped = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const key = `${row.contactId}:${row.currency}`;
+    const entries = grouped.get(key) ?? [];
+    entries.push(row);
+    grouped.set(key, entries);
+  }
+  return [...grouped.values()].map((entries): ContactBudgetPosition => {
+    const { contactId, contact, currency } = entries[0]!;
+    const { debt, credit } = contactGross(entries);
+    const excludedCardCredit = Decimal.min(positive(credit), excludedOpenCardCredit(entries, currency));
+    const nettableCredit = positive(credit.minus(excludedCardCredit));
+    const netPayable = positive(positive(debt).minus(nettableCredit));
+    return { contactId, name: contact.name, currency, grossPayable: debt.toString(), grossCredit: credit.toString(),
+      excludedCardCredit: excludedCardCredit.toString(), nettableCredit: nettableCredit.toString(),
+      netPayable: netPayable.toString() };
+  }).sort((a, b) => a.contactId.localeCompare(b.contactId) || a.currency.localeCompare(b.currency));
+}
+
 /** Wealth positions reuse contact-workspace classification and legacy lineage rules. */
 export async function getContactWealthPositions(db: PrismaClient | Prisma.TransactionClient, userId: string) {
   const [ledgerEntries, legacyMovements] = await Promise.all([
     db.contactLedgerEntry.findMany({
       where: { userId },
       select: {
+        contactId: true,
+        contact: { select: { name: true } },
         currency: true,
         amount: true,
         kind: true,
-        sourceMovement: { select: { source: true, type: true } },
+        sourceMovementId: true,
+        reversesEntryId: true,
+        reversal: { select: { id: true } },
+        sourceMovement: { select: {
+          source: true, type: true,
+          recoveries: { where: { userId, status: "open" }, select: { id: true, amount: true, currency: true } },
+        } },
       },
     }),
     db.movement.findMany({
@@ -81,5 +161,6 @@ export async function getContactWealthPositions(db: PrismaClient | Prisma.Transa
     contactCreditByCurrency: rows(credit),
     contactDebtByCurrency: rows(debt),
     legacyRecoveryByCurrency: rows(legacy),
+    contactBudgetByPerson: contactBudgetPositions(ledgerEntries),
   };
 }
