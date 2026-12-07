@@ -21,15 +21,23 @@ anonymous_status=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' \
 
 mkdir "$work/source" "$work/docker"
 git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$work/source"
+start=$SECONDS
 docker buildx build --load --platform linux/amd64 --target registry-canary \
+  --build-arg BUCKETS_PR_LINT_ALREADY_PASSED=1 \
   --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
   --label "org.opencontainers.image.revision=$GITHUB_SHA" \
   --label "io.buckets.git.tree=$tree" --tag "$tag" "$work/source"
 image_id=$(docker image inspect --format '{{.Id}}' "$tag")
 [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]]
+image_bytes=$(docker image inspect --format '{{.Size}}' "$image_id")
+[[ "$image_bytes" =~ ^[0-9]+$ ]]
+printf 'Candidate build and load: %s seconds; uncompressed image: %s bytes\n' "$(( SECONDS - start ))" "$image_bytes" >> "$GITHUB_STEP_SUMMARY"
+start=$SECONDS
 env -u REGISTRY_TOKEN bash scripts/smoke-staging-image.sh "$image_id" "$GITHUB_SHA"
 [[ "$(docker image inspect --format '{{.Id}}' "$tag")" == "$image_id" ]]
 
+printf 'Candidate smoke test: %s seconds\n' "$(( SECONDS - start ))" >> "$GITHUB_STEP_SUMMARY"
+start=$SECONDS
 daemon=$(docker info --format '{{.ID}}')
 auth_daemon=$(DOCKER_CONFIG="$work/docker" docker info --format '{{.ID}}')
 [[ -n "$daemon" && "$daemon" == "$auth_daemon" ]]
@@ -41,4 +49,5 @@ digest=$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}) size:.*/\1/p' "$work/push.lo
 docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image_id" | grep -Fx "$image@$digest" >/dev/null
 printf 'tree=%s\ndigest=%s\n' "$tree" "${digest#sha256:}" >> "$GITHUB_OUTPUT"
 printf '%s@%s\n' "$image" "$digest" > "$RUNNER_TEMP/staging-tested-image.txt"
+printf 'Candidate registry push: %s seconds\n' "$(( SECONDS - start ))" >> "$GITHUB_STEP_SUMMARY"
 printf 'Validated image: %s@%s\n' "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"

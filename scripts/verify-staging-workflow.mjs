@@ -166,4 +166,14 @@ assert.ok(fallbackBuild.includes('if [[ "${BUCKETS_VALIDATE_IMAGE_BUILD:-0}" != 
 assert.match(fallbackBuild, /git archive[^\n]*\n\s*docker buildx build --platform linux\/amd64 --target builder/);
 assert.match(fallbackBuild, /--output=type=cacheonly "\$scratch\/build-source"/);
 
+const candidateScript = readFileSync(new URL("./publish-validated-staging-image.sh", import.meta.url), "utf8");
+assert.match(dockerfile, /FROM base AS migration-deps/);
+assert.ok(dockerfile.includes("COPY --link --from=migration-deps /migration/node_modules /opt/buckets-migrate/node_modules"));
+assert.ok(dockerfile.includes("ARG BUCKETS_PR_LINT_ALREADY_PASSED=0"));
+assert.ok(candidateScript.includes("--build-arg BUCKETS_PR_LINT_ALREADY_PASSED=1"));
+assert.ok(validationJob.indexOf("Run the suite with disposable PostgreSQL") < validationJob.indexOf("id: candidate"));
+assert.ok(suite.includes("node scripts/verify-staging-migration-deps.mjs"));
+assert.ok(suite.indexOf('"${npm_cache[@]}"') < suite.indexOf('docker run --name "$test_job"'));
+assert.ok(!suite.slice(suiteStart, suiteEnd).includes("npm_cache"));
+
 console.log("staging workflow quality gates are enforced before deploy");

@@ -9,11 +9,13 @@ FROM node:20-slim AS base
 FROM base AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,id=buckets-docker-npm,target=/root/.npm,sharing=locked npm ci
 
-# Lockfile-managed Prisma CLI and transitive runtime dependencies for the canary.
-FROM deps AS migration-deps
-RUN npm prune --omit=dev --ignore-scripts
+# Only the Prisma CLI and its lockfile-managed runtime dependencies.
+FROM base AS migration-deps
+WORKDIR /migration
+COPY scripts/staging-migration-deps/package.json scripts/staging-migration-deps/package-lock.json ./
+RUN --mount=type=cache,id=buckets-migration-npm,target=/root/.npm,sharing=locked npm ci --omit=dev --no-audit --no-fund
 
 # --- builder ---
 FROM base AS builder
@@ -25,7 +27,11 @@ COPY . .
 ENV AUTH_SECRET="build-time-placeholder-not-used-at-runtime"
 ENV DATABASE_URL="postgresql://build:build@localhost:5432/build?schema=public"
 RUN npx prisma generate
-RUN --mount=type=cache,id=buckets-next-build-cache,target=/app/.next/cache,sharing=locked npm run build
+# The PR workflow has already linted this exact tree. All other builds retain lint.
+# Keep Next's type check even on PRs: it also checks generated route types.
+ARG BUCKETS_PR_LINT_ALREADY_PASSED=0
+RUN --mount=type=cache,id=buckets-next-build-cache,target=/app/.next/cache,sharing=locked \
+    if [ "$BUCKETS_PR_LINT_ALREADY_PASSED" = 1 ]; then npm run build -- --no-lint; else npm run build; fi
 
 # --- runner ---
 FROM base AS runner-base
@@ -52,7 +58,7 @@ CMD ["node", "server.js"]
 
 # Only the opt-in canary includes a complete migration CLI. Keep app resolution separate.
 FROM runner-base AS registry-canary
-COPY --from=migration-deps /app/node_modules /opt/buckets-migrate/node_modules
+COPY --link --from=migration-deps /migration/node_modules /opt/buckets-migrate/node_modules
 
 # Keep the normal runtime as the default build target.
 FROM runner-base AS runner
