@@ -156,7 +156,7 @@ jobs:
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           unset REGISTRY_TOKEN
           metadata="$DOCKER_CONFIG/image.json"
-          docker buildx build --platform linux/amd64 \
+          docker buildx build --target registry-canary --platform linux/amd64 \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --tag "$image:sha-$GITHUB_SHA" --push --metadata-file "$metadata" .

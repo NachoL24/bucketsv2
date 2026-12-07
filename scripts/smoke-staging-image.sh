@@ -37,7 +37,7 @@ connection=postgresql://canary:canary@db:5432/canary
 start=$SECONDS
 docker run --rm --pull never --name "$migrate" --network "$network" \
   --env "DATABASE_URL=$connection" --env "DATABASE_DIRECT_URL=$connection" \
-  "$image" node node_modules/prisma/build/index.js migrate deploy --schema=prisma/schema.prisma
+  "$image" node /opt/buckets-migrate/node_modules/prisma/build/index.js migrate deploy --schema=/app/prisma/schema.prisma
 docker exec --env PGPASSWORD=canary "$db" psql -XAtq -v ON_ERROR_STOP=1 -h 127.0.0.1 -U canary -d canary \
   -c 'SELECT count(*) > 0 FROM "_prisma_migrations" WHERE finished_at IS NOT NULL;' | grep -qx t
 printf 'Canary migrations: %s seconds\n' "$(( SECONDS - start ))" >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
