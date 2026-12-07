@@ -62,16 +62,17 @@ export function reconstructCurrentLedgerAtClose(input: {
           && hasCoverage(leg.reserveDelta);
         return (firmAtRisk || reserveAtRisk) && leg.bucketToId ? [leg.bucketToId] : [];
       }))].sort();
+      const followingPeriods = periods.filter((row) => row.periodStart.getTime() === input.followingPeriodStart.getTime());
+      const followingEffects = bucketSliceEffects(following, id, currency);
       return {
         id, name, currency, paymentEnvelope: paymentEnvelopeIds.has(id),
         openingLedger: nativeSlices(combineSlices(currency, periods.filter((row) => row.periodStart < input.periodStart),
           bucketSliceEffects(opening, id, currency))),
         closingLedger: nativeSlices(closingSlices),
         carryRiskPaymentEnvelopeIds,
-        followingMonthMovementDelta: nativeSlices(bucketSliceEffects(following, id, currency)),
-        followingMonthWithAllocations: nativeSlices(combineSlices(currency,
-          periods.filter((row) => row.periodStart.getTime() === input.followingPeriodStart.getTime()),
-          bucketSliceEffects(following, id, currency))),
+        followingMonthMovementDelta: nativeSlices(followingEffects),
+        followingMonthAllocations: nativeSlices(combineSlices(currency, followingPeriods, bucketSliceEffects([], id, currency))),
+        followingMonthWithAllocations: nativeSlices(combineSlices(currency, followingPeriods, followingEffects)),
       };
     }),
     limitations: [
@@ -79,7 +80,7 @@ export function reconstructCurrentLedgerAtClose(input: {
       "Funding periods and movement corrections are mutable; this is not a record of what was known on the cutoff date.",
       "No current FX is used to value historical balances. Foreign slices remain in their source currency.",
       "Card balances include only posted ledger charges and payments. Future installments, protected cash and contact obligations have not been historically reconciled.",
-      "Only followingMonthWithAllocations includes next-month allocations. No envelope reset or balance mutation is performed.",
+      "Following-month allocations are shown separately from movement deltas; monthly rows do not identify why funds were assigned. No envelope reset or balance mutation is performed.",
     ],
   };
 }

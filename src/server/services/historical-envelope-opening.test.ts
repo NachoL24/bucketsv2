@@ -7,6 +7,7 @@ describe("historical envelope opening projection", () => {
     const { envelopes: [row] } = projectHistoricalEnvelopeOpening([{
       id: "food", name: "Comida", currency: "ARS", paymentEnvelope: false,
       carryRiskPaymentEnvelopeIds: [],
+      followingMonthAllocations: { firm: "0", reserves: {} },
       closingLedger: { firm: "100000", reserves: { USD: "-2.03" } },
       followingMonthWithAllocations: { firm: "-5300.10", reserves: { USD: "4.2" } },
     }], []);
@@ -19,14 +20,42 @@ describe("historical envelope opening projection", () => {
   });
   it("preserves protected envelopes and payment reserves, regardless of sign", () => {
     const common = { name: "Reserva", currency: "ARS", carryRiskPaymentEnvelopeIds: ["payment"],
-      closingLedger: { firm: "-50", reserves: {} }, followingMonthWithAllocations: { firm: "200", reserves: {} } };
+      closingLedger: { firm: "-50", reserves: {} }, followingMonthAllocations: { firm: "50", reserves: {} },
+      followingMonthWithAllocations: { firm: "200", reserves: {} } };
     const result = projectHistoricalEnvelopeOpening([
       { ...common, id: "protected", paymentEnvelope: false },
       { ...common, id: "payment", paymentEnvelope: true },
     ], ["protected"]);
     expect(result.canApply).toBe(false);
+    expect(result.envelopes.every(row => row.priorDeficitFunding === null)).toBe(true);
     expect(result.envelopes.map(({ policy, opening, positiveReleased }) => [policy, opening, positiveReleased]))
       .toEqual([["protected", null, null], ["payment_reserve", null, null]]);
+  });
+  it("offers two labeled scenarios without treating matching prior deficits as new money", () => {
+    const food = {
+      id: "food", name: "Comida", currency: "ARS", paymentEnvelope: false, carryRiskPaymentEnvelopeIds: [],
+      closingLedger: { firm: "-123456.78", reserves: { USD: "-2.03", EUR: "-15.01" } },
+      followingMonthAllocations: { firm: "123456.78", reserves: { USD: "2.03", EUR: "15" } },
+      followingMonthWithAllocations: { firm: "112432.68", reserves: { EUR: "15" } },
+    };
+    const other = { ...food, id: "another", closingLedger: { firm: "0", reserves: { EUR: "15" } } };
+    const { envelopes } = projectHistoricalEnvelopeOpening([food, other], []);
+    expect(envelopes[0]).toMatchObject({
+      afterFollowingActivity: null,
+      priorDeficitFunding: {
+        basis: "exact_native_amount_match_needs_confirmation",
+        candidate: { firm: "123456.78", reserves: { USD: "2.03" } },
+        ifNewFunding: { firm: "112432.68", reserves: { EUR: "15" } },
+        ifPriorDeficitCompensation: { firm: "-11024.1", reserves: { USD: "-2.03", EUR: "15" } },
+      },
+    });
+    expect(envelopes[1]).toMatchObject({ priorDeficitFunding: null, afterFollowingActivity: other.followingMonthWithAllocations });
+    const uncertain = { ...food, carryRiskPaymentEnvelopeIds: ["payment"] };
+    expect(projectHistoricalEnvelopeOpening([uncertain], []).envelopes[0]).toMatchObject({
+      needsCoverageRecalculation: true,
+      afterFollowingActivity: null,
+      priorDeficitFunding: { ifNewFunding: null, ifPriorDeficitCompensation: null },
+    });
   });
   it.each(["ARS", "USD"] as const)("flags uncertain %s card coverage even when the next-month net is zero", (currency) => {
     const november = new Date("2026-11-01");
@@ -83,6 +112,7 @@ describe("historical envelope opening projection", () => {
     expect(reconstruction.envelopes[0]).toMatchObject({
       closingLedger: { firm: "100", reserves: {} },
       followingMonthMovementDelta: { firm: "0", reserves: {} },
+      followingMonthAllocations: { firm: "20", reserves: { USD: "1.05" } },
       followingMonthWithAllocations: { firm: "20", reserves: { USD: "1.05" } },
     });
   });

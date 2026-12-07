@@ -18,6 +18,7 @@ export function HistoricalEnvelopeOpening({ month, nextMonth, envelopes }: { mon
       <p className="text-muted-foreground">
         Marcá los sobres de ahorro que querés preservar. Los sobres de tarjetas quedan fuera por defecto.
         Esta simulación no reasigna dinero ni calcula el total para asignar.
+        Si un fondeo coincide exactamente con un negativo anterior en la misma moneda, se muestra como posible compensación, no como saldo confirmado.
       </p>
       <form onSubmit={(event) => {
         event.preventDefault();
@@ -49,6 +50,13 @@ export function HistoricalEnvelopeOpening({ month, nextMonth, envelopes }: { mon
               {" · sobrante al corte: "}{display(row.currency, row.positiveReleased)}
               {" · negativo que queda en el mes anterior: "}{display(row.currency, row.negativeStayed)}
             </> : null}
+          {row.priorDeficitFunding && <div>
+            Posible compensación del mes anterior: {display(row.currency, row.priorDeficitFunding.candidate)}. Falta confirmar el destino.
+            {row.priorDeficitFunding.ifNewFunding && row.priorDeficitFunding.ifPriorDeficitCompensation && <>
+              {" · Si fue un fondeo nuevo: "}{display(row.currency, row.priorDeficitFunding.ifNewFunding)}
+              {" · Si cubría el negativo anterior: "}{display(row.currency, row.priorDeficitFunding.ifPriorDeficitCompensation)}
+            </>}
+          </div>}
         </li>)}
       </ul>}
     </details>

@@ -144,6 +144,7 @@ it("reconstructs native balances across the local boundary without consuming nex
         { id: "super", paymentEnvelope: false, openingLedger: { firm: "50", reserves: {} },
           closingLedger: { firm: "-90", reserves: { USD: "10" } },
           followingMonthMovementDelta: { firm: "-50", reserves: {} },
+          followingMonthAllocations: { firm: "70", reserves: { USD: "2.05" } },
           followingMonthWithAllocations: { firm: "20", reserves: { USD: "2.05" } } },
         { id: "pay", paymentEnvelope: true },
       ],
