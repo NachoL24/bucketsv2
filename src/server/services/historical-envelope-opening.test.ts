@@ -100,7 +100,7 @@ describe("historical envelope opening projection", () => {
     ["USD", "50", "40", "-10"],
     ["USD", "150", "140", "40"],
   ] as const)("does not confirm a balance with %s funding of %s against a prior deficit", (currency, allocation, allNew, mostOld) => {
-    const slice = (amount: string) => currency === "ARS" ? { firm: amount, reserves: {} } : { firm: "0", reserves: { USD: amount } };
+    const slice = (amount: string): { firm: string; reserves: Record<string, string> } => currency === "ARS" ? { firm: amount, reserves: {} } : { firm: "0", reserves: { USD: amount } };
     const [envelope] = projectHistoricalEnvelopeOpening([{
       id: "food", name: "Comida", currency: "ARS", paymentEnvelope: false, carryRiskPaymentEnvelopeIds: [],
       closingLedger: slice("-100"), followingMonthAllocations: slice(allocation), followingMonthWithAllocations: slice(allNew),
