@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+: "${GITHUB_SHA:?Expected an Actions commit SHA}"
+scratch=$(mktemp -d)
+db=
+install_job=
+test_job=
+cleanup() {
+  for container in "$test_job" "$install_job" "$db"; do
+    if [[ -n "$container" ]]; then docker rm -f -v "$container" >/dev/null 2>&1 || true; fi
+  done
+  rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir -p "$scratch/project" "$scratch/home"
+# Export only tracked files; do not pass runner files, tokens, .git, or staging configuration.
+git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$scratch/project"
+version=$(jq -er '.packages["node_modules/@playwright/test"].version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$scratch/project/package-lock.json")
+image="mcr.microsoft.com/playwright:v$version-noble"
+run_id="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-${scratch##*.}"
+common=(--user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges
+  --memory 2304m --memory-swap 3072m --cpus 2 --pids-limit 512 --shm-size 256m
+  --mount "type=bind,source=$scratch/project,target=/project"
+  --mount "type=bind,source=$scratch/home,target=/test-home" --workdir /project
+  -e HOME=/test-home -e PLAYWRIGHT_BROWSERS_PATH=/ms-playwright -e CI=true
+  -e NODE_OPTIONS=--max-old-space-size=1600 -e NEXT_TELEMETRY_DISABLED=1)
+install_job="buckets-ci-deps-$run_id"
+docker run --name "$install_job" "${common[@]}" "$image" bash -ec 'npm ci --no-audit --no-fund; npx --no-install prisma generate'
+docker rm -v "$install_job" >/dev/null
+install_job=
+# Start an isolated PostgreSQL with no host port or external network. The tests
+# share its private loopback, so the fixed Vitest DB/Playwright URLs stay valid.
+db="buckets-ci-db-$run_id"
+docker run --name "$db" -d --network none --memory 384m --cpus 1 \
+  -e POSTGRES_USER=buckets -e POSTGRES_PASSWORD=buckets -e POSTGRES_DB=buckets_test postgres:17 \
+  -c listen_addresses=127.0.0.1 >/dev/null
+ready=false
+for _ in {1..40}; do
+  if docker exec "$db" pg_isready -h 127.0.0.1 -U buckets -d buckets_test >/dev/null; then ready=true; break; fi
+  sleep 1
+done
+if [[ "$ready" != true ]]; then echo 'Disposable PostgreSQL did not become ready.' >&2; exit 1; fi
+test_job="buckets-ci-suite-$run_id"
+docker run --name "$test_job" "${common[@]}" --network "container:$db" \
+  -e DATABASE_URL='postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public' \
+  -e DATABASE_DIRECT_URL='postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public' \
+  -e AUTH_SECRET=isolated-test-only-auth-secret-not-for-deployment -e NEXTAUTH_URL=http://localhost:3000 \
+  "$image" bash -euo pipefail -c '
+    npx --no-install prisma migrate deploy
+    npm run typecheck
+    npm run lint
+    npm run test:run
+    npm run build
+    OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx
+    npm run test:e2e -- e2e/login.spec.ts --workers=1
+    node scripts/verify-staging-workflow.mjs
+    npm run test:deploy-metrics
+    bash scripts/test-deploy-staging-registry.sh
+    bash scripts/test-staging-pr-validation.sh
+  '
