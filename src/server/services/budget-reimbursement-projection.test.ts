@@ -35,6 +35,18 @@ describe("confirmed receipt projection", () => {
     expect(result.projection).toMatchObject({ totalSpendableArs: "20", toAssignArs: "0", planCoverageGapArs: "20", obligationShortfallArs: "0" });
   });
 
+
+  it("applies the additional contact reserve before computing the existing plan gap", () => {
+    const baseline = current("100", "200", "40");
+    const result = projectBudgetReimbursements(baseline, [receipt("120")], "2027-01-08", [{
+      contactId: "a", name: "A", currency: "ARS", grossPayable: "15", grossCredit: "0",
+      nettableCredit: "0", excludedCardCredit: "0", netPayable: "15",
+    }]);
+    expect(result.today).toMatchObject({ obligationShortfallArs: "100", planCoverageGapArs: "40" });
+    expect(result.projection).toMatchObject({ additionalContactReserveArs: "15", totalSpendableArs: "5",
+      toAssignArs: "0", planCoverageGapArs: "35", obligationShortfallArs: "0" });
+  });
+
   it("uses the stored reference for confirmed USD amounts and does not value them without FX", () => {
     const usd = [receipt("100", "2027-01-08", "USD")];
     const good = projectBudgetReimbursements(current("100", "0", "0"), usd, "2027-01-08");

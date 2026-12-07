@@ -109,22 +109,34 @@ export function computeBudgetHolds(
     externalCoverage = externalCoverage.plus(Decimal.min(debt, positive(eligible), positive(grossCommitment.minus(reserved))));
   }
   const futureInstallments = sum([...plannedByCard.values()]);
-  const offsets = Array.isArray(agreedOffset) ? agreedOffset : agreedOffset ? [agreedOffset] : [];
-  const byContactAndCurrency = new Map(offsets.map((offset) => [`${offset.contactId}:${offset.currency}`, offset]));
+  const contactBudgetPositions = overview.netWorth.contactBudgetByPerson;
   let offsetUsed = money("0");
-  const contactPayables = sum(overview.netWorth.contactDebtByCurrency.map((row) => {
-    const eligible = sum([...byContactAndCurrency.values()]
-      .filter((offset) => offset.currency === row.currency).map((offset) => money(offset.released)));
-    const reduction = Decimal.min(positive(money(row.amount)), eligible);
-    offsetUsed = offsetUsed.plus(budgetValue(reduction, row.currency));
-    return budgetValue(money(row.amount).minus(reduction), row.currency);
-  }));
+  let contactPayables: Decimal;
+  if (contactBudgetPositions !== undefined) {
+    // Settling an offset reduces both sides equally. The per-contact net is
+    // already inclusive, so do not release a saved offset a second time.
+    contactPayables = sum(contactBudgetPositions.map((row) =>
+      budgetValue(positive(money(row.netPayable)), row.currency)));
+  } else {
+    // Compatibility with aggregate-only snapshots. Never infer matching parties
+    // from gross currency totals; only previously verified offsets apply here.
+    const offsets = Array.isArray(agreedOffset) ? agreedOffset : agreedOffset ? [agreedOffset] : [];
+    const byContactAndCurrency = new Map(offsets.map((offset) => [`${offset.contactId}:${offset.currency}`, offset]));
+    contactPayables = sum(overview.netWorth.contactDebtByCurrency.map((row) => {
+      const eligible = sum([...byContactAndCurrency.values()]
+        .filter((offset) => offset.currency === row.currency).map((offset) => money(offset.released)));
+      const payable = positive(money(row.amount));
+      const reduction = Decimal.min(payable, positive(eligible));
+      offsetUsed = offsetUsed.plus(budgetValue(reduction, row.currency));
+      return budgetValue(payable.minus(reduction), row.currency);
+    }));
+  }
   const afterHolds = cash.minus(protectedAmount).minus(postedCardDebt).minus(futureInstallments).minus(extraCardReserve).minus(contactPayables).plus(externalCoverage);
   const spendable = positive(afterHolds);
   return {
     rate, scenario, legacyValue, isValuationIncomplete: () => missingFx,
     protectedAmount, postedCardDebt, externalCoverage, futureInstallments,
-    contactPayables, offsetUsed, extraCardReserve, afterHolds, spendable,
+    contactPayables, contactBudgetPositions: contactBudgetPositions ?? null, offsetUsed, extraCardReserve, afterHolds, spendable,
     ordinary: overview.buckets.filter((bucket) => !bucket.isPaymentBucket && !protectedBuckets.has(bucket.id)),
     plannedByCategory,
   };

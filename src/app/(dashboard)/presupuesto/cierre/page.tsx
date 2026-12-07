@@ -282,10 +282,20 @@ export default function BudgetClosePage() {
                 ["Deuda de tarjeta registrada", result.carried.postedCardDebt],
                 ["Reintegros confirmados que cubren tarjeta", result.carried.confirmedCardCoverage],
                 ["Cuotas futuras", result.carried.plannedInstallments],
-                ["Deudas con otras personas", result.carried.contactPayables],
+                ["Reserva neta por deudas con personas", result.carried.contactPayables],
                 ["Reservas de tarjeta pendientes de conciliar", result.carried.unreleasedLegacyCardReserve],
               ] as const).map(([label, amount]) => <div className="flex justify-between gap-4 py-2" key={label}><dt>{label}</dt><dd className="text-right tabular-nums">{format(amount)}</dd></div>)}
             </dl>
+            {!!result.contactBudgetPositions?.length && <details className="text-sm">
+              <summary className="cursor-pointer">Ver reserva por persona y moneda</summary>
+              <ul className="mt-2 space-y-1">
+                {result.contactBudgetPositions.map((row) => <li className="flex justify-between gap-4" key={row.contactId + ":" + row.currency}>
+                  <span>{row.name} · {row.currency}</span>
+                  <span className="tabular-nums">{row.netPayable === "0" ? "Sin reserva" : formatNativeCurrency(row.netPayable, row.currency)}</span>
+                </li>)}
+              </ul>
+              <p className="mt-2 text-xs text-muted-foreground">Lo que te deben no se suma a tu efectivo. Los reintegros abiertos de compras con tarjeta no compensan otras deudas.</p>
+            </details>}
             <p className="text-xs text-muted-foreground">Las cuotas futuras no son vencimientos confirmados. Un cargo manual sin vincular puede superponerse con una cuota prevista.</p>
           </div>
           <div className="overflow-auto rounded-xl border border-border bg-card p-4 sm:p-6">

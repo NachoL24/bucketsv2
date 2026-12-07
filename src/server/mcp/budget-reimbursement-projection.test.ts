@@ -17,7 +17,26 @@ const id = "a0000000-0000-4000-8000-000000000001";
 const toolsArgs = { protectedAccountIds: [], protectedBuckets: [], horizon: "2027-01-08",
   confirmations: [{ recoveryId: id, amount: "5000", receivedBy: "2027-01-07" }] };
 
-function fixture(rows: { id: string; amount: string; currency: "ARS" }[]) {
+const projectedReceiptArgs = { ...toolsArgs, confirmations: [{ ...toolsArgs.confirmations[0]!, amount: "100" }] };
+const seededMovement = "original-shared-expense";
+const entry = (contactId: string, amount: string, kind: string, sourceMovementId: string | null = null, currency: "ARS" | "USD" = "ARS") =>
+  ({ contactId, contact: { name: contactId }, amount, kind, sourceMovementId, currency,
+    reversal: null, reversesEntryId: null, sourceMovement: null });
+const position = (contactId: string, grossPayable: string, grossCredit: string, netPayable: string, excludedCardCredit = "0") =>
+  ({ contactId, name: contactId, currency: "ARS" as const, grossPayable, grossCredit,
+    excludedCardCredit, nettableCredit: String(Number(grossCredit) - Number(excludedCardCredit)), netPayable });
+function currentSnapshot(cash: string, contactBudgetByPerson: ReturnType<typeof position>[], cardDebt?: string) {
+  vi.mocked(getOverview).mockResolvedValueOnce({
+    fxRateUsdArs: "1700", buckets: [],
+    accounts: [
+      { id: "cash", name: "Cash", balance: cash, currency: "ARS", type: "bank", paymentBucketId: null },
+      ...(cardDebt ? [{ id: "card", name: "Card", balance: cardDebt, currency: "ARS", type: "credit_card", paymentBucketId: null }] : []),
+    ],
+    netWorth: { contactBudgetByPerson, contactDebtByCurrency: [] },
+  } as unknown as Awaited<ReturnType<typeof getOverview>>);
+}
+
+function fixture(rows: { id: string; amount: string; currency: "ARS"; movementId?: string }[]) {
   const findMany = vi.fn().mockResolvedValue(rows);
   const contactOffsets = vi.fn().mockResolvedValue([]);
   const ledger = vi.fn().mockResolvedValue([]);
@@ -35,6 +54,60 @@ describe("MCP reimbursement projection", () => {
       where: { userId: "owner", id: { in: [id] }, status: "open", movement: { is: { userId: "owner" } } },
     }));
     expect(result).toMatchObject({ today: { toAssignArs: "500000" }, projection: { toAssignArs: "505000" } });
+  });
+
+  it("subtracts the newly uncovered payable after simulating a receipt from the same person", async () => {
+    const { db, ledger } = fixture([{ id, amount: "100", currency: "ARS", movementId: seededMovement }]);
+    currentSnapshot("100", [position("person", "100", "100", "0")]);
+    ledger.mockResolvedValueOnce([
+      entry("person", "-100", "expense_debt"), entry("person", "100", "expense_credit", seededMovement),
+    ]);
+    const result = await handleToolCall(db, "owner", "preview_budget_reimbursements", projectedReceiptArgs, ["buckets:read"]);
+    expect(result).toMatchObject({ today: { toAssignArs: "100" },
+      projection: { confirmedReceiptsArs: "100", additionalContactReserveArs: "100", toAssignArs: "100" } });
+    expect(ledger).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: "owner" },
+      select: expect.objectContaining({ sourceMovement: { select: expect.objectContaining({
+        recoveries: { where: { userId: "owner", status: "open" }, select: { id: true, amount: true, currency: true } },
+      }) } }),
+    }));
+  });
+
+  it("does not create a second payable while collecting part of an excluded open card recovery", async () => {
+    const { db, ledger } = fixture([{ id, amount: "100", currency: "ARS", movementId: seededMovement }]);
+    currentSnapshot("200", [position("person", "60", "100", "60", "100")], "100");
+    ledger.mockResolvedValueOnce([
+      entry("person", "-60", "expense_debt"),
+      { ...entry("person", "100", "expense_credit", seededMovement), sourceMovement: {
+        source: "mcp", type: "credit_expense", recoveries: [{ id, amount: "100", currency: "ARS" }],
+      } },
+    ]);
+    const result = await handleToolCall(db, "owner", "preview_budget_reimbursements", {
+      ...projectedReceiptArgs, confirmations: [{ ...projectedReceiptArgs.confirmations[0]!, amount: "40" }],
+    }, ["buckets:read"]);
+    expect(result).toMatchObject({ today: { toAssignArs: "40" },
+      projection: { confirmedReceiptsArs: "40", additionalContactReserveArs: "0", toAssignArs: "80" } });
+  });
+
+  it("does not change contact holds for a truly unattributed legacy receipt", async () => {
+    const { db, ledger } = fixture([{ id, amount: "100", currency: "ARS", movementId: "legacy" }]);
+    currentSnapshot("100", [position("person", "20", "0", "20")]);
+    ledger.mockResolvedValueOnce([entry("person", "-20", "expense_debt")]);
+    const result = await handleToolCall(db, "owner", "preview_budget_reimbursements", projectedReceiptArgs, ["buckets:read"]);
+    expect(result).toMatchObject({ today: { toAssignArs: "80" },
+      projection: { additionalContactReserveArs: "0", toAssignArs: "180" } });
+  });
+
+  it.each([
+    [entry("person-a", "100", "expense_credit", seededMovement), entry("person-b", "100", "expense_credit", seededMovement)],
+    [entry("person", "100", "expense_credit", seededMovement, "USD")],
+  ].map((rows) => ({ rows })))("withholds projected availability when ownership or currency is not unambiguous", async ({ rows }) => {
+    const { db, ledger } = fixture([{ id, amount: "100", currency: "ARS", movementId: seededMovement }]);
+    currentSnapshot("100", []);
+    ledger.mockResolvedValueOnce(rows);
+    const result = await handleToolCall(db, "owner", "preview_budget_reimbursements", projectedReceiptArgs, ["buckets:read"]);
+    expect(result).toMatchObject({ today: { toAssignArs: "100" },
+      projection: { additionalContactReserveArs: null, toAssignArs: null, planCoverageGapArs: null } });
   });
 
   it("keeps saved contact agreements in the current budget without loading saved card confirmations", async () => {

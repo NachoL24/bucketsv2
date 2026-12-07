@@ -97,6 +97,33 @@ describe("spendable budget read model", () => {
   });
 });
 
+it("reserves only each person's residual native-currency payable and never adds unused credit to cash", () => {
+  const position = (contactId: string, currency: "ARS" | "USD", grossPayable: string, grossCredit: string, netPayable: string) =>
+    ({ contactId, name: contactId, currency, grossPayable, grossCredit, netPayable, nettableCredit: grossCredit, excludedCardCredit: "0" });
+  const contactBudgetByPerson = [
+    position("same", "ARS", "80", "100", "0"),
+    position("same", "USD", "5", "0", "5"),
+    position("other", "ARS", "50", "20", "30"),
+  ];
+  const saved = { contactId: "other", currency: "ARS" as const, requested: "20", selectedPayables: "50",
+    payableBefore: "50", released: "20", payableAfter: "30", creditAfter: "0" };
+  const result = summarizeSpendableBudget({
+    ...base, accounts: [account("cash", "400000")], buckets: [],
+    netWorth: { ...netWorth, contactBudgetByPerson, contactDebtByCurrency: [{ currency: "ARS", amount: "130" }],
+      legacyRecoveryByCurrency: [{ currency: "ARS", amount: "100000" }] },
+  }, [], none, [], saved);
+  expect(result).toMatchObject({ totalSpendableArs: "391470", toAssignArs: "391470",
+    deductions: { contactPayablesArs: "8530", contactOffsetReleaseArs: "0" }, contactBudgetPositions: contactBudgetByPerson });
+});
+
+it("treats an explicitly empty person breakdown as complete, not as an aggregate fallback", () => {
+  const result = summarizeSpendableBudget({
+    ...base, accounts: [account("cash", "100")], buckets: [],
+    netWorth: { ...netWorth, contactBudgetByPerson: [], contactDebtByCurrency: [{ currency: "ARS", amount: "30" }] },
+  }, [], none);
+  expect(result).toMatchObject({ toAssignArs: "100", deductions: { contactPayablesArs: "0" }, contactBudgetPositions: [] });
+});
+
 describe("single Para asignar with matched card coverage", () => {
   const covered = [{ cardId: "visa", amount: "100000" }];
   const calculate = (cash: string, posted: string, alreadyReserved = "0", confirmation = covered) =>

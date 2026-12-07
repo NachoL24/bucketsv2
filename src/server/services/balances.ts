@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 
 import { money, fxConvert, roundMoney } from "@/lib/money";
+import type { ContactBudgetPosition } from "./contact-wealth";
 
 // Cálculo de balances DERIVADOS de los movimientos (§2.2). No se almacenan.
 // Para V1 (un solo usuario dogfooding) reducimos en TS; si se vuelve caro,
@@ -362,6 +363,7 @@ export interface NetWorthResult {
   contactCreditByCurrency: NetWorthCurrencyRow[];
   contactDebtByCurrency: NetWorthCurrencyRow[];
   legacyRecoveryByCurrency: NetWorthCurrencyRow[];
+  contactBudgetByPerson?: ContactBudgetPosition[];
   netWorthByCurrency: NetWorthCurrencyRow[];
   netWorthArs: string | null;
   netWorthUsd: string | null;
@@ -371,6 +373,7 @@ export interface NetWorthContactPositions {
   contactCreditByCurrency: NetWorthCurrencyRow[];
   contactDebtByCurrency: NetWorthCurrencyRow[];
   legacyRecoveryByCurrency: NetWorthCurrencyRow[];
+  contactBudgetByPerson?: ContactBudgetPosition[];
 }
 
 const SUPPORTED_CURRENCIES = ["ARS", "USD"] as const;
@@ -456,6 +459,7 @@ export function calculateNetWorth(
     contactCreditByCurrency,
     contactDebtByCurrency,
     legacyRecoveryByCurrency,
+    ...(positions?.contactBudgetByPerson === undefined ? {} : { contactBudgetByPerson: positions.contactBudgetByPerson }),
     netWorthByCurrency,
     netWorthArs,
     netWorthUsd,

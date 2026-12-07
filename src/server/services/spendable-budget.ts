@@ -14,7 +14,7 @@ const positive = (d: Decimal) => Decimal.max(d, 0);
 export function summarizeSpendableBudget(overview: Snapshot, planned: Planned[], protection: Protection, confirmed: CardCoverage[] = [], agreedOffset?: ContactOffsetPreview | ContactOffsetPreview[]) {
   const { rate, legacyValue, ordinary, plannedByCategory, spendable, afterHolds,
     protectedAmount, postedCardDebt, externalCoverage, futureInstallments, contactPayables, extraCardReserve,
-    offsetUsed, isValuationIncomplete } = computeBudgetHolds(overview, planned, protection, "ARS", confirmed, undefined, agreedOffset);
+    contactBudgetPositions, offsetUsed, isValuationIncomplete } = computeBudgetHolds(overview, planned, protection, "ARS", confirmed, undefined, agreedOffset);
   const bucketValues = new Map(overview.buckets.map((b) => [b.id, legacyValue(b)]));
   const ordinaryBuckets = ordinary
     .map((b) => ({ bucket: b, budget: bucketValues.get(b.id)!,
@@ -42,9 +42,13 @@ export function summarizeSpendableBudget(overview: Snapshot, planned: Planned[],
       plannedInstallmentsArs: value(futureInstallments), extraCardReserveArs: value(extraCardReserve),
       contactPayablesArs: value(contactPayables), contactOffsetReleaseArs: value(offsetUsed),
     },
+    contactBudgetPositions, // Native amounts, no conversion between contacts or currencies.
     caveats: [
       "Protection uses only the explicit selection; other assets remain included.",
-      "Open receivables are not cash. Eligible confirmed coverage lowers only the matched own-funds card hold. Contact payables are held gross unless covered by an explicit offset preview.",
+      "Open receivables are not cash. Eligible confirmed coverage lowers only the matched own-funds card hold.",
+      contactBudgetPositions === null
+        ? "Person-level balances are unavailable for this snapshot; aggregate payables are held conservatively."
+        : "Contact payables are netted only within each person and currency; open card recoveries are excluded from nettable credit.",
       "Existing cumulative bucket balances are used; this query does not close or reset a month.",
       "An unlinked manual charge can be counted separately from a matching planned installment. Link them explicitly; matches are not inferred.",
       ...(missingFx ? ["Set a valid ARS-per-USD reference to calculate these estimates."] : []),
