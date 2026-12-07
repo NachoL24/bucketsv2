@@ -64,7 +64,7 @@ assert.match(
 );
 assert.match(
   workflow,
-  /^\s{2}deploy:\n(?:.|\n)*?^\s{4}if: github\.event_name != 'pull_request' && !inputs\.registry_canary\s*$/m,
+  /^\s{2}deploy:\n(?:.|\n)*?^\s{4}if: github\.event_name != 'pull_request' && !inputs\.registry_canary && !inputs\.registry_deploy\s*$/m,
   "staging deploy must not run for pull-request validation",
 );
 assert.match(
@@ -86,13 +86,22 @@ function extractJob(name) {
 const canaryGuard = "if: github.event_name == 'workflow_dispatch' && inputs.registry_canary && github.ref == 'refs/heads/staging' && github.repository_id == '1262412117' && github.event.repository.private";
 const publishJob = extractJob("publish-canary");
 const pullJob = extractJob("pull-canary");
-assert.ok(publishJob.includes(canaryGuard) && pullJob.includes(canaryGuard),
+const publishGuard = canaryGuard.replace("&& inputs.registry_canary", "&& (inputs.registry_canary || inputs.registry_deploy)");
+assert.ok(publishJob.includes(publishGuard) && pullJob.includes(canaryGuard),
   "registry canary is allowed only on a manual run from the original private staging branch");
 assert.match(publishJob, /runs-on: ubuntu-24\.04[\s\S]*packages: write/);
 assert.match(pullJob, /needs: publish-canary[\s\S]*runs-on: \[self-hosted, staging\][\s\S]*packages: read/);
 assert.doesNotMatch(pullJob, /staging\.env|athlium_default|docker compose|packages: write/);
 assert.match(workflow, /registry_canary:[\s\S]*?type: boolean\n\s+default: false/);
 const deployJob = extractJob("deploy");
+const imageDeployJob = extractJob("deploy-registry");
+const imageDeployGuard = canaryGuard.replace("&& inputs.registry_canary", "&& inputs.registry_deploy && !inputs.registry_canary");
+assert.ok(imageDeployJob.includes(imageDeployGuard), "only a private manual staging run may replace staging from GHCR");
+assert.match(workflow, /registry_deploy:[\s\S]*?type: boolean\n\s+default: false/);
+assert.match(imageDeployJob, /needs: publish-canary[\s\S]*runs-on: \[self-hosted, staging\][\s\S]*packages: read/);
+assert.doesNotMatch(imageDeployJob, /packages: write/);
+for (const job of [deployJob, imageDeployJob]) assert.match(job, /concurrency:\n\s+group: buckets-staging-host\n\s+cancel-in-progress: false/);
+assert.match(workflow, /bash scripts\/test-deploy-staging-registry\.sh/);
 const nodeSetupStart = deployJob.indexOf("      - name: Set up Node");
 const nodeSetupEnd = deployJob.indexOf("\n      - name:", nodeSetupStart + 1);
 const nodeSetupStep = deployJob.slice(
