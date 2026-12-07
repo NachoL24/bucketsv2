@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 const workflow = readFileSync(
   new URL("../.github/workflows/deploy-staging.yml", import.meta.url),
   "utf8",
 );
-const canaryWorkflow = readFileSync(
-  new URL("../.github/workflows/validate-registry-canary.yml", import.meta.url),
-  "utf8",
-);
-// Docker copies the source tree: do not let path filters miss new build inputs.
-assert.match(canaryWorkflow, /pull_request:\n\s+branches: \[staging\]/);
-assert.doesNotMatch(canaryWorkflow, /^\s+(?:paths|paths-ignore):/m);
+assert.ok(!existsSync(new URL("../.github/workflows/validate-registry-canary.yml", import.meta.url)));
+assert.ok(!existsSync(new URL("../.github/workflows/validate-feature-pr.yml", import.meta.url)));
+for (const file of ["build-capacitor-android.yml", "build-mobile-apk.yml"]) {
+  const mobile = readFileSync(new URL("../.github/workflows/" + file, import.meta.url), "utf8");
+  assert.match(mobile, /^  workflow_dispatch:/m);
+  assert.doesNotMatch(mobile, /^  (?:pull_request|push):/m);
+}
 const compose = readFileSync(
   new URL("../docker-compose.staging.yml", import.meta.url),
   "utf8",
@@ -62,16 +62,6 @@ assert.match(
   /^\s{2}validate:\s*$/m,
   "staging workflow must define a validation job",
 );
-assert.match(
-  workflow,
-  /^\s{2}deploy:\n(?:.|\n)*?^\s{4}if: github\.event_name != 'pull_request' && !inputs\.registry_canary && !inputs\.registry_deploy\s*$/m,
-  "staging deploy must not run for pull-request validation",
-);
-assert.match(
-  workflow,
-  /^\s{2}deploy:\n(?:.|\n)*?^\s{4}needs:\s*validate\s*$/m,
-  "staging deploy must depend on successful validation",
-);
 
 function extractJob(name) {
   const lines = workflow.split("\n");
@@ -86,22 +76,43 @@ function extractJob(name) {
 const canaryGuard = "if: github.event_name == 'workflow_dispatch' && inputs.registry_canary && github.ref == 'refs/heads/staging' && github.repository_id == '1262412117' && github.event.repository.private";
 const publishJob = extractJob("publish-canary");
 const pullJob = extractJob("pull-canary");
-const publishGuard = canaryGuard.replace("&& inputs.registry_canary", "&& (inputs.registry_canary || inputs.registry_deploy)");
-assert.ok(publishJob.includes(publishGuard) && pullJob.includes(canaryGuard),
-  "registry canary is allowed only on a manual run from the original private staging branch");
-assert.match(publishJob, /runs-on: ubuntu-24\.04[\s\S]*packages: write/);
+assert.ok(pullJob.includes(canaryGuard));
+assert.match(publishJob, /github.event_name == 'workflow_dispatch'/);
+assert.ok(publishJob.includes("&& inputs.registry_canary"));
+assert.match(publishJob, /github.ref == 'refs\/heads\/staging'\s+&& github.repository_id == '1262412117' && github.event.repository.private/);
+assert.match(publishJob, /runs-on: \[self-hosted, staging\][\s\S]*packages: write/);
 assert.match(pullJob, /needs: publish-canary[\s\S]*runs-on: \[self-hosted, staging\][\s\S]*packages: read/);
 assert.doesNotMatch(pullJob, /staging\.env|athlium_default|docker compose|packages: write/);
 assert.match(workflow, /registry_canary:[\s\S]*?type: boolean\n\s+default: false/);
 const deployJob = extractJob("deploy");
+assert.match(deployJob, /github.event_name != 'pull_request' && github.ref == 'refs\/heads\/staging'/);
+assert.match(deployJob, /!inputs.registry_canary && !inputs.registry_deploy/);
+for (const job of [deployJob, publishJob]) {
+  assert.ok(job.includes("needs: [pr-proof, validate]"));
+  assert.ok(job.includes("(needs.validate.result == 'success' ||"));
+  assert.ok(job.includes("(needs.validate.result == 'skipped' && needs.pr-proof.result == 'success' && needs.pr-proof.outputs.reusable == 'true')"));
+}
+const validationJob = extractJob("validate");
+assert.doesNotMatch(validationJob, /build:mobile-shell|financial-features\.spec\.ts|ui-review\/card-payment/);
+assert.ok(validationJob.includes("github.event.pull_request.head.repo.id == github.event.repository.id"));
+assert.ok(validationJob.includes("needs.pr-proof.outputs.reusable != 'true'"));
+assert.ok(validationJob.includes("runs-on: [self-hosted, staging]"));
+assert.ok(validationJob.includes("bash scripts/publish-validated-staging-image.sh"));
+assert.ok(validationJob.indexOf("id: candidate") < validationJob.indexOf("id: tested-tree"));
+assert.ok(validationJob.includes('staging-image-${{ github.run_attempt }}-${{ steps.candidate.outputs.tree }}-${{ steps.candidate.outputs.digest }}'));
+assert.ok(validationJob.includes("bash scripts/validate-staging-on-host.sh"));
+assert.doesNotMatch(workflow, /runs-on: ubuntu/);
+assert.ok(validationJob.indexOf("id: tested-tree") > validationJob.indexOf("Run the suite with disposable PostgreSQL"));
+assert.ok(validationJob.includes('staging-tested-${{ github.run_attempt }}-${{ steps.tested-tree.outputs.tree }}'));
+
 const imageDeployJob = extractJob("deploy-registry");
 const imageDeployGuard = canaryGuard.replace("&& inputs.registry_canary", "&& inputs.registry_deploy && !inputs.registry_canary");
 assert.ok(imageDeployJob.includes(imageDeployGuard), "only a private manual staging run may replace staging from GHCR");
 assert.match(workflow, /registry_deploy:[\s\S]*?type: boolean\n\s+default: false/);
-assert.match(imageDeployJob, /needs: publish-canary[\s\S]*runs-on: \[self-hosted, staging\][\s\S]*packages: read/);
+assert.match(imageDeployJob, /needs: pr-proof[\s\S]*runs-on: \[self-hosted, staging\][\s\S]*packages: read/);
+assert.ok(imageDeployJob.includes("needs.pr-proof.outputs.image"));
 assert.doesNotMatch(imageDeployJob, /packages: write/);
 for (const job of [deployJob, imageDeployJob]) assert.match(job, /concurrency:\n\s+group: buckets-staging-host\n\s+cancel-in-progress: false/);
-assert.match(workflow, /bash scripts\/test-deploy-staging-registry\.sh/);
 const nodeSetupStart = deployJob.indexOf("      - name: Set up Node");
 const nodeSetupEnd = deployJob.indexOf("\n      - name:", nodeSetupStart + 1);
 const nodeSetupStep = deployJob.slice(
@@ -119,26 +130,40 @@ assert.ok(
   "self-hosted staging deploy must pin Node 20 with setup-node",
 );
 
+const suite = readFileSync(new URL("./validate-staging-on-host.sh", import.meta.url), "utf8");
+assert.ok(suite.includes("--network none"));
+const dependencies = suite.match(/docker run --name "\$install_job"[\s\S]*?prisma generate/)?.[0] ?? "";
+assert.ok(dependencies.includes('DATABASE_URL=$test_db_url'));
+assert.ok(dependencies.includes('DATABASE_DIRECT_URL=$test_db_url'));
+assert.ok(suite.includes('--network "container:$db"'));
+for (const unsafe of ["staging.env", "docker.sock", "--privileged", "--network host"]) {
+  assert.ok(!suite.includes(unsafe));
+}
+assert.ok(suite.includes("bash scripts/test-deploy-staging-registry.sh"));
+assert.ok(suite.includes("bash scripts/test-staging-pr-validation.sh"));
 for (const gate of [
   "npm ci",
-  "npx prisma generate",
-  "npx prisma migrate deploy",
+  "npx --no-install prisma generate",
+  "npx --no-install prisma migrate deploy",
   "npm run typecheck",
   "npm run lint",
   "npm run test:run",
   "npm run test:deploy-metrics",
-  "npm run build",
-  "npx playwright install --with-deps chromium",
   "OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx",
   "npm run test:e2e -- e2e/login.spec.ts",
 ]) {
-  const line = gate === "npm run test:e2e -- e2e/login.spec.ts"
-    ? new RegExp(`^\\s*run: ${gate}$`, "m")
-    : null;
-  assert.ok(
-    line ? line.test(workflow) : workflow.includes(gate),
-    `staging validation must run: ${gate}`,
-  );
+  assert.ok(suite.includes(gate), `staging validation must run: ${gate}`);
 }
+
+const suiteStart = suite.indexOf('docker run --name "$test_job"');
+const suiteEnd = suite.indexOf("\n  '", suiteStart);
+assert.ok(suiteStart >= 0 && suiteEnd > suiteStart, "the isolated suite container must exist");
+assert.doesNotMatch(suite.slice(suiteStart, suiteEnd), /npm run build|docker buildx build/,
+  "the offline database namespace must not run the production build");
+const fallbackBuild = suite.slice(suiteEnd);
+assert.ok(fallbackBuild.includes('if [[ "${BUCKETS_VALIDATE_IMAGE_BUILD:-0}" != 1 ]]; then'),
+  "do not duplicate the production build when the PR candidate will build it");
+assert.match(fallbackBuild, /git archive[^\n]*\n\s*docker buildx build --platform linux\/amd64 --target builder/);
+assert.match(fallbackBuild, /--output=type=cacheonly "\$scratch\/build-source"/);
 
 console.log("staging workflow quality gates are enforced before deploy");
