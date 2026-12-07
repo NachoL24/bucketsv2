@@ -11,6 +11,10 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
+# Lockfile-managed Prisma CLI and transitive runtime dependencies for the canary.
+FROM deps AS migration-deps
+RUN npm prune --omit=dev --ignore-scripts
+
 # --- builder ---
 FROM base AS builder
 WORKDIR /app
@@ -24,7 +28,7 @@ RUN npx prisma generate
 RUN --mount=type=cache,id=buckets-next-build-cache,target=/app/.next/cache,sharing=locked npm run build
 
 # --- runner ---
-FROM base AS runner
+FROM base AS runner-base
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
@@ -45,3 +49,10 @@ COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 USER nextjs
 EXPOSE 3000
 CMD ["node", "server.js"]
+
+# Only the opt-in canary includes a complete migration CLI. Keep app resolution separate.
+FROM runner-base AS registry-canary
+COPY --from=migration-deps /app/node_modules /opt/buckets-migrate/node_modules
+
+# Keep the normal runtime as the default build target.
+FROM runner-base AS runner
