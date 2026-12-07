@@ -1,6 +1,6 @@
 # Prueba aislada de descarga desde GHCR
 
-La prueba opcional de **Deploy to Staging** con `registry_canary` no reemplaza el servicio en funcionamiento. Solo se habilita al lanzar manualmente el workflow del repositorio privado original y seleccionar la rama `staging`. Los pushes y PRs normales conservan su comportamiento. Un PR prueba la imagen y el script con PostgreSQL sintético en un runner de GitHub, sin publicar ni usar el homeserver.
+La prueba opcional de **Deploy to Staging** con `registry_canary` no reemplaza el servicio en funcionamiento. Solo se habilita al lanzar manualmente el workflow del repositorio privado original y seleccionar la rama `staging`. Los pushes y PRs normales conservan su comportamiento. Todo PR a staging prueba la imagen y el script con PostgreSQL sintético en un runner de GitHub, sin publicar ni usar el homeserver.
 
 Antes de la primera ejecución, confirmar en GitHub Packages que el nombre dedicado de canary no esté ocupado por un paquete público. GHCR crea un paquete nuevo privado por defecto. El target canary empaqueta el CLI de Prisma con sus dependencias del lockfile en un directorio separado; la imagen normal conserva su target. El job hospedado etiqueta la imagen con el commit, la publica y pasa su digest al job de descarga. Ambos usan tokens efímeros del workflow, con escritura solo en el publicador y lectura en el descargador.
 

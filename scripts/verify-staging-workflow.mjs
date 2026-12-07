@@ -5,6 +5,13 @@ const workflow = readFileSync(
   new URL("../.github/workflows/deploy-staging.yml", import.meta.url),
   "utf8",
 );
+const canaryWorkflow = readFileSync(
+  new URL("../.github/workflows/validate-registry-canary.yml", import.meta.url),
+  "utf8",
+);
+// Docker copies the source tree: do not let path filters miss new build inputs.
+assert.match(canaryWorkflow, /pull_request:\n\s+branches: \[staging\]/);
+assert.doesNotMatch(canaryWorkflow, /^\s+(?:paths|paths-ignore):/m);
 const compose = readFileSync(
   new URL("../docker-compose.staging.yml", import.meta.url),
   "utf8",

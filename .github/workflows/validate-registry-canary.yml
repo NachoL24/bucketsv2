@@ -2,12 +2,6 @@ name: Validate registry canary offline from staging
 on:
   pull_request:
     branches: [staging]
-    paths:
-      - '.github/workflows/deploy-staging.yml'
-      - '.github/workflows/validate-registry-canary.yml'
-      - 'scripts/smoke-staging-image.sh'
-      - 'Dockerfile'
-      - '.dockerignore'
 
 permissions:
   contents: read
