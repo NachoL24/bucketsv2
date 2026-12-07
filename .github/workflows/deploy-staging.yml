@@ -50,7 +50,8 @@ jobs:
     if: >-
       !cancelled() && github.repository_id == '1262412117' && github.event.repository.private
       && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.repository.id)
-      || (github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && needs.pr-proof.outputs.reusable != 'true'))
+      || (github.event_name != 'pull_request' && github.ref == 'refs/heads/staging' && !inputs.registry_deploy
+      && needs.pr-proof.outputs.reusable != 'true'))
     runs-on: [self-hosted, staging]
     timeout-minutes: 45
     permissions:
