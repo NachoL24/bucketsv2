@@ -18,7 +18,19 @@ mkdir -p "$scratch/project" "$scratch/home"
 # Export only tracked files; do not pass runner files, tokens, .git, or staging configuration.
 git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$scratch/project"
 version=$(jq -er '.packages["node_modules/@playwright/test"].version | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$scratch/project/package-lock.json")
-image="mcr.microsoft.com/playwright:v$version-noble"
+playwright_image="mcr.microsoft.com/playwright:v$version-noble"
+image="buckets-ci-playwright:v$version-noble-jq1"
+# The Playwright base does not include jq. Install it in a cached test image,
+# not on the host or in the production image. This build has an empty context.
+mkdir "$scratch/test-image"
+cat <<'DOCKERFILE' | docker build --build-arg "PLAYWRIGHT_IMAGE=$playwright_image" \
+  --tag "$image" --file - "$scratch/test-image"
+ARG PLAYWRIGHT_IMAGE
+FROM ${PLAYWRIGHT_IMAGE}
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends jq \
+    && rm -rf /var/lib/apt/lists/*
+DOCKERFILE
 run_id="${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}-${scratch##*.}"
 common=(--user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges
   --memory 2304m --memory-swap 3072m --cpus 2 --pids-limit 512 --shm-size 256m
@@ -52,6 +64,9 @@ docker run --name "$test_job" "${common[@]}" --network "container:$db" \
   -e "BUCKETS_VALIDATE_IMAGE_BUILD=${BUCKETS_VALIDATE_IMAGE_BUILD:-0}" \
   -e AUTH_SECRET=isolated-test-only-auth-secret-not-for-deployment -e NEXTAUTH_URL=http://localhost:3000 \
   "$image" bash -euo pipefail -c '
+    command -v jq >/dev/null
+    bash scripts/test-deploy-staging-registry.sh
+    bash scripts/test-staging-pr-validation.sh
     npx --no-install prisma migrate deploy
     npm run typecheck
     npm run lint
@@ -61,6 +76,4 @@ docker run --name "$test_job" "${common[@]}" --network "container:$db" \
     npm run test:e2e -- e2e/login.spec.ts --workers=1
     node scripts/verify-staging-workflow.mjs
     npm run test:deploy-metrics
-    bash scripts/test-deploy-staging-registry.sh
-    bash scripts/test-staging-pr-validation.sh
   '
