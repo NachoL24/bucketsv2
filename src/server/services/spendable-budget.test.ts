@@ -159,9 +159,9 @@ describe("same-person card coverage and contact reserve cannot reuse a claim", (
     const snapshot = { ...base, accounts: [
       account("cash", "500"), account("visa", "100", "ARS", "pay"),
     ], buckets: [], netWorth: { ...netWorth, contactBudgetByPerson: [
-      position("cami", "ARS", "60", "100", "0"), position("other", "ARS", "10", "0", "10"),
+      position("roommate", "ARS", "60", "100", "0"), position("other", "ARS", "10", "0", "10"),
     ] } };
-    expect(summarizeSpendableBudget(snapshot, [], none, [coverage("visa", "cami", "100")])).toMatchObject({
+    expect(summarizeSpendableBudget(snapshot, [], none, [coverage("visa", "roommate", "100")])).toMatchObject({
       toAssignArs: "430", deductions: { contactPayablesArs: "10", postedCardDebtArs: "100", confirmedCardCoverageArs: "40" },
     });
     expect(summarizeSpendableBudget(snapshot, [], none)).toMatchObject({
@@ -173,7 +173,7 @@ describe("same-person card coverage and contact reserve cannot reuse a claim", (
     const snapshot = { ...base, accounts: [
       account("cash", "500"), account("visa", "100", "ARS", "pay"),
     ], buckets: [], netWorth: { ...netWorth, contactBudgetByPerson: [
-      position("cami", "ARS", "60", "100", "0"), position("father", "ARS", "0", "100", "0"),
+      position("roommate", "ARS", "60", "100", "0"), position("father", "ARS", "0", "100", "0"),
       position("father", "USD", "200", "200", "0"),
     ] } };
     expect(summarizeSpendableBudget(snapshot, [], none, [coverage("visa", "father", "100")])).toMatchObject({

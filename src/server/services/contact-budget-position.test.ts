@@ -42,18 +42,18 @@ describe("contact budget positions", () => {
     }]);
   });
 
-  it.each([["0", "303868.91", "43951.76"], ["36152", "267716.91", "7799.76"]])(
-    "reserves zero in Cami's case with a receipt of $%s",
+  it.each([["0", "304000", "44000"], ["36000", "268000", "8000"]])(
+    "reserves zero in a card-linked shared-expense case with a receipt of $%s",
     (received, grossCredit, netCredit) => {
       const result = contactBudgetPositions([
-        row("cami", "ARS", "expense_debt", "-259917.15"),
-        row("cami", "ARS", "expense_credit", "150926.50"),
-        cardCredit("cami", "152942.41", "152942.41"),
-        row("cami", "ARS", "receipt", `-${received}`),
+        row("roommate", "ARS", "expense_debt", "-260000"),
+        row("roommate", "ARS", "expense_credit", "151000"),
+        cardCredit("roommate", "153000", "153000"),
+        row("roommate", "ARS", "receipt", `-${received}`),
       ])[0]!;
       expect(result).toMatchObject({ grossCredit, netPayable: "0", excludedCardCredit: "0" });
       expect(contactGross([{ amount: grossCredit, kind: "expense_credit" },
-        { amount: "-259917.15", kind: "expense_debt" }]).net.toString()).toBe(netCredit);
+        { amount: "-260000", kind: "expense_debt" }]).net.toString()).toBe(netCredit);
     },
   );
 

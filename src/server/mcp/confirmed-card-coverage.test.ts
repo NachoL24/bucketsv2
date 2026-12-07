@@ -56,12 +56,12 @@ it("uses the stored charge deadline and prior statement allocation without re-en
 });
 
 it("keeps exact ledger lineage for the amount actually eligible on a charge", async () => {
-  const ledgerCredit = { contactId: "cami", amount: "40000", currency: "ARS", kind: "expense_credit" };
+  const ledgerCredit = { contactId: "roommate", amount: "40000", currency: "ARS", kind: "expense_credit" };
   const purchase = { ...open, movement: { ...movement, source: "mcp", contactLedgerEntries: [
     ledgerCredit, { ...ledgerCredit, contactId: "different-currency", currency: "USD" },
   ] } };
   expect((await read([purchase], [{ ...payment, amountTo: "50000" }])).cards).toEqual([{
-    cardId: "card", amount: "50000", contactCredit: { contactId: "cami", amount: "40000" },
+    cardId: "card", amount: "50000", contactCredit: { contactId: "roommate", amount: "40000" },
   }]);
   const ambiguous = { ...purchase, movement: { ...purchase.movement, contactLedgerEntries: [
     ledgerCredit, { ...ledgerCredit, contactId: "other" },
