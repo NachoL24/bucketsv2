@@ -160,7 +160,10 @@ describe("monthly close receipts in PostgreSQL", () => {
 
     const candidate = {
       currency: "ARS" as const, cutoff, blockers: [], stateFingerprint: "synthetic-only",
-      snapshot: { offsets: [{ bucketId: bucket.id, currency: "ARS", amount: "-100" }] },
+      snapshot: {
+        offsets: [{ bucketId: bucket.id, currency: "ARS", amount: "-100" }],
+        nativeCashOffsets: [{ bucketId: bucket.id, currency: "ARS", amount: "-100" }],
+      },
     };
     const choiceKey = "synthetic";
     const input = { month, choiceKey, previewHash: budgetMonthCloseRevision(user.id, month, choiceKey, candidate) };
@@ -170,6 +173,8 @@ describe("monthly close receipts in PostgreSQL", () => {
     expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(1);
     const after = await getOverview(db, user.id);
     expect(after.accounts).toEqual(before.accounts);
+    expect(after.toAssign).toEqual([{ currency: "ARS", amount: "270" }]);
+    expect(after.reconciliation[0]).toMatchObject({ unexplainedDifference: "0", isReconciled: true });
     expect(await db.movement.count({ where: { userId: user.id } })).toBe(2);
     expect(after.buckets).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: emergency.id, available: "30" }),

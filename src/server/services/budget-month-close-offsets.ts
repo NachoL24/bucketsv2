@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import { money } from "@/lib/money";
 import type { projectHistoricalEnvelopeOpening } from "./historical-envelope-opening";
 
@@ -29,4 +30,23 @@ export function planBudgetMonthCloseOffsets(projection: Projection) {
     offsets: blockers.length ? [] : offsets.sort((a, b) =>
       a.bucketId.localeCompare(b.bucketId) || a.currency.localeCompare(b.currency)),
   };
+}
+
+
+/** Native cash has always excluded credit expense effects. A genuine surplus
+ * can return to native unassigned cash, but clearing an uncovered card
+ * deficit must not lower cash available a second time. */
+export function planNativeCashCloseOffsets(
+  offsets: NativeSlice[],
+  envelopes: readonly { id: string; currency: string; closingSettledLedger: { firm: string; reserves: Record<string, string> } }[],
+) {
+  const byId = new Map(envelopes.map(row => [row.id, row]));
+  return offsets.flatMap(offset => {
+    const row = byId.get(offset.bucketId);
+    if (!row) throw new Error("A monthly close offset must belong to a reconstructed envelope.");
+    const settled = money(offset.currency === row.currency ? row.closingSettledLedger.firm : row.closingSettledLedger.reserves[offset.currency] ?? "0");
+    const delta = money(offset.amount);
+    const settledOffset = delta.gt(0) ? Decimal.min(delta, Decimal.max(0, settled.neg())) : delta;
+    return settledOffset.isZero() ? [] : [{ ...offset, amount: settledOffset.toFixed() }];
+  });
 }

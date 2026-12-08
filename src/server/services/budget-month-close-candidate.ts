@@ -10,7 +10,7 @@ import { previewBudgetClose } from "./budget-close-preview";
 import { budgetCloseMonth, budgetCloseProtectionInput } from "../features/budget-close-contracts";
 import { historicalAccountAnchorInput } from "./historical-account-anchors";
 import { LEG_SELECT } from "./balances";
-import { planBudgetMonthCloseOffsets } from "./budget-month-close-offsets";
+import { planBudgetMonthCloseOffsets, planNativeCashCloseOffsets } from "./budget-month-close-offsets";
 
 export const budgetMonthCloseInput = budgetCloseProtectionInput.extend({
   month: budgetCloseMonth,
@@ -103,6 +103,7 @@ export async function readBudgetMonthCloseCandidate(
 
   const nextEnd = cutoffCalendar(data.timeZone).firstLocalInstant(data.nextMonth);
   const plan = planBudgetMonthCloseOffsets(data.envelopeOpening);
+  const nativeCashOffsets = planNativeCashCloseOffsets(plan.offsets, data.reconstruction.envelopes);
   const blockers: string[] = [];
   if (!data.cashEvidence?.allCashAnchorsMatch) blockers.push("CASH_ANCHORS_UNVERIFIED");
   if (cutoffCalendar(data.timeZone).monthOf(asOf) !== data.nextMonth) blockers.push("NEXT_MONTH_IS_NOT_CURRENT");
@@ -137,7 +138,7 @@ export async function readBudgetMonthCloseCandidate(
     snapshot: {
       cashEvidence: data.cashEvidence ?? null,
       openingBlockers: plan.blockers,
-      offsets: plan.offsets,
+      offsets: plan.offsets, nativeCashOffsets,
       opening: data.envelopeOpening,
       // Store null rather than relying on JSON's behavior for undefined.
       accountComparison: data.accountComparison ?? null,

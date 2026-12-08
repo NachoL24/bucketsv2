@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { money } from "@/lib/money";
-import { planBudgetMonthCloseOffsets } from "./budget-month-close-offsets";
+import { planBudgetMonthCloseOffsets, planNativeCashCloseOffsets } from "./budget-month-close-offsets";
 import { projectHistoricalEnvelopeOpening } from "./historical-envelope-opening";
 
 type Envelope = Parameters<typeof projectHistoricalEnvelopeOpening>[0][number];
@@ -47,6 +47,24 @@ describe("plan budget month-close offsets", () => {
       { bucketId: "salud", reason: "prior_deficit_funding" },
       { bucketId: "super", reason: "card_coverage" },
       { bucketId: "visa", reason: "card_coverage" },
+    ]);
+  });
+});
+
+describe("native cash reconciliation at monthly opening", () => {
+  it("credits real surplus and clears settled deficits, without charging a card deficit again", () => {
+    const offsets = [
+      { bucketId: "left", currency: "ARS", amount: "-70" },
+      { bucketId: "mix", currency: "ARS", amount: "30" },
+      { bucketId: "card", currency: "ARS", amount: "25" },
+    ];
+    const rows = [
+      { id: "left", currency: "ARS", closingSettledLedger: { firm: "100", reserves: {} } },
+      { id: "mix", currency: "ARS", closingSettledLedger: { firm: "-10", reserves: {} } },
+      { id: "card", currency: "ARS", closingSettledLedger: { firm: "0", reserves: {} } },
+    ];
+    expect(planNativeCashCloseOffsets(offsets, rows)).toEqual([
+      offsets[0], { ...offsets[1], amount: "10" },
     ]);
   });
 });

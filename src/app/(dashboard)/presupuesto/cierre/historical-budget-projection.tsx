@@ -27,7 +27,7 @@ export function HistoricalBudgetProjection({ month, accounts, protection }: {
   const [submitted, setSubmitted] = useState<string | null>(null);
   const key = JSON.stringify({ month, fields, protection });
   const visible = submitted === key;
-  const snapshot = visible ? preview.data?.snapshot : undefined;
+  const snapshot = visible && !preview.isPending && !preview.isError ? preview.data?.snapshot : undefined;
   const budget = snapshot?.currentBudget;
   const cash = accounts.filter(a => a.type !== "credit_card" && a.relevantAtCutoff);
   const number = (value: string | null) => value === null || !budget
@@ -46,6 +46,7 @@ export function HistoricalBudgetProjection({ month, accounts, protection }: {
           if (!normalize(opening) && !normalize(closing)) return [];
           return [{ accountId: id, currency, opening: normalize(opening), closing: normalize(closing) }];
         });
+        preview.reset();
         setSubmitted(key);
         preview.mutate({ month, accountAnchors, ...protection });
       }}>

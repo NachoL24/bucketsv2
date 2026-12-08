@@ -27,7 +27,7 @@ import {
 export async function getOverview(db: PrismaClient | Prisma.TransactionClient, userId: string,
   options?: { asOf?: Date; proposedOffsets?: readonly { bucketId: string; currency: string; amount: string }[] },
 ) {
-  const [accounts, buckets, movementsRaw, periodsRaw, user, recoveryGroups, recentMovements, contactPositions, closeOffsets] = await Promise.all([
+  const [accounts, buckets, movementsRaw, periodsRaw, user, recoveryGroups, recentMovements, contactPositions, closeOffsets, nativeCashOffsets] = await Promise.all([
     db.account.findMany({
       where: { userId, archivedAt: null },
       orderBy: { createdAt: "asc" },
@@ -52,6 +52,7 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
     }),
     getContactWealthPositions(db, userId),
     readBudgetMonthCloseOffsets(db, userId, options?.asOf),
+    readBudgetMonthCloseOffsets(db, userId, options?.asOf, "nativeCashOffsets"),
   ]);
   const legs = movementsRaw.map(toLeg);
   const fxRef = user.fxRateUsdArs?.toString() ?? null;
@@ -148,9 +149,11 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
     legs.filter((leg) => !isCreditBudgetEffect(leg)),
     buckets.map((b) => ({ id: b.id, currency: b.currency })),
   );
+  const nativeCashRows = [...nativeCashOffsets.values()].flat().filter(row => !paymentBucketIds.has(row.bucketId));
   const bucketEffects = (["ARS", "USD"] as const).map((cur) => ({
     currency: cur,
-    effect: (settledEffByCcy[cur] ?? new Decimal(0)).toString(),
+    effect: (settledEffByCcy[cur] ?? new Decimal(0))
+      .plus(sum(nativeCashRows.filter(row => row.currency === cur).map(row => row.amount))).toString(),
   }));
 
   const toAssignDtos = toAssignByCurrency(realByCurrency, sourcedAllocations, bucketEffects);
