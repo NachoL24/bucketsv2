@@ -1,10 +1,9 @@
 import Decimal from "decimal.js";
-import { toZonedTime, format } from "date-fns-tz";
 
 import { money, fxConvert } from "@/lib/money";
 import { hasCategorySliceBreakdown } from "./balances";
 
-const TZ = "America/Argentina/Buenos_Aires";
+import { bucketPeriodKey, DEFAULT_BUCKET_TIME_ZONE } from "./buckets";
 
 interface PeriodRow {
   periodStart: string;
@@ -39,10 +38,6 @@ export interface HistoryRow {
   openingAdjustment?: string;
 }
 
-function monthKey(d: string | Date, timeZone: string): string {
-  return format(toZonedTime(new Date(d), timeZone), "yyyy-MM-01");
-}
-
 // Gasto del bucket como categoría, en la moneda del sobre. Marcado: |bucketDelta|
 // + |reserveDelta| convertido con el fxRate congelado del movimiento. Legado:
 // expense usa amountFrom; credit_expense usa amountTo.
@@ -73,7 +68,7 @@ export function bucketHistory(
   bucketId: string,
   bucketCurrency?: string,
   openingResets: ReadonlySet<string> = new Set(),
-  timeZone = TZ,
+  timeZone = DEFAULT_BUCKET_TIME_ZONE,
 ): HistoryRow[] {
   // Puede haber VARIAS filas por mes (firme + reservas en otra moneda): se acumulan,
   // convirtiendo las reservas a la moneda del sobre por su cotización (igual que
@@ -97,7 +92,7 @@ export function bucketHistory(
   const spentByMonth = new Map<string, Decimal>();
   const transferredByMonth = new Map<string, Decimal>();
   for (const m of movements) {
-    const key = monthKey(m.occurredAt, timeZone);
+    const key = bucketPeriodKey(m.occurredAt, timeZone);
     if (m.type === "bucket_exchange") {
       let transfer = new Decimal(0);
       const from = money(String(m.amountFrom ?? "0")), to = money(String(m.amountTo ?? "0"));

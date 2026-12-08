@@ -28,7 +28,7 @@ import { getSpendableBudget, spendableBudgetToolDefinition } from "./spendable-b
 import { getOverview } from "../services/overview";
 import { createCreditCard } from "../services/credit-cards";
 import { adjustmentMovementData, CreateMovementInput, createMovement } from "../services/movements";
-import { currentPeriodStart } from "../services/buckets";
+import { currentPeriodStartForUser } from "../services/buckets";
 import { bucketDetailForUser } from "../services/details";
 import { accountBalanceFor, bucketSlicesFor } from "../services/bucket-queries";
 import { convertReservation } from "../services/reservations";
@@ -835,7 +835,7 @@ export async function handleToolCall(
       }
 
       const indicativeRate = isReservation ? args.indicativeRate : null;
-      const periodStart = currentPeriodStart();
+      const periodStart = await currentPeriodStartForUser(db, userId);
       const existing = await db.bucketPeriod.findUnique({
         where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency } },
       });
@@ -861,7 +861,7 @@ export async function handleToolCall(
       if (!from || !to) throw new Error("Bucket no encontrado.");
       if (from.currency !== to.currency) throw new Error("Reasignar debe ser entre buckets de la misma moneda.");
 
-      const periodStart = currentPeriodStart();
+      const periodStart = await currentPeriodStartForUser(db, userId);
       const amt = money(args.amount);
 
       await db.$transaction(async (tx) => {
@@ -912,7 +912,7 @@ export async function handleToolCall(
         throw new Error(`No podés sacar más del saldo disponible (${availableInCurrency.toString()} ${sourceCurrency}).${hint}`);
       }
 
-      const periodStart = currentPeriodStart();
+      const periodStart = await currentPeriodStartForUser(db, userId);
       const row = await db.bucketPeriod.findUnique({
         where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency } },
       });

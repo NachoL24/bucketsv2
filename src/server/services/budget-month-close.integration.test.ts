@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleToolCall } from "@/server/mcp/tools";
 import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
@@ -17,6 +17,28 @@ import { summarizeSpendableBudget } from "./spendable-budget";
 beforeEach(resetDb);
 
 describe("monthly close receipts in PostgreSQL", () => {
+  it("groups web and MCP funding with spending in the owner's month at a time-zone boundary", async () => {
+    const instant = "2024-12-01T01:00:00.000Z";
+    const user = await db.user.create({ data: { email: "funding-boundary@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
+    const bucket = await db.bucket.create({ data: { userId: user.id, name: "Groceries", currency: "ARS" } });
+    const account = await db.account.create({ data: { userId: user.id, name: "Bank", type: "bank", currency: "ARS" } });
+    const ctx = await createTRPCContext({ session: { user: { id: user.id }, expires: "2099-01-01" } });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(instant));
+    try {
+      await appRouter.createCaller(ctx).bucket.fund({ bucketId: bucket.id, amount: "30" });
+      await handleToolCall(db, user.id, "fund_bucket", { bucketId: bucket.id, amount: "20" });
+      await createMovement(db, user.id, {
+        type: "expense", accountFromId: account.id, bucketId: bucket.id, amountFrom: "10", occurredAt: instant,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await bucketDetailForUser(db, user.id, bucket.id)).history).toMatchObject([
+      { month: "2024-12-01", allocated: "50", spent: "10", available: "40" },
+    ]);
+  });
+
   it("invalidates previews when two edits net to the same allocation, not when another owner changes", async () => {
     const owner = (email: string) => db.user.create({ data: { email, passwordHash: "synthetic" } });
     const [user, other] = await Promise.all([owner("revision@test.invalid"), owner("other@test.invalid")]);
