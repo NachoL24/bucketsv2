@@ -4,6 +4,8 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { budgetCloseCutoffInput, cutoffCalendar, readBudgetCloseCutoff } from "./budget-close-cutoff";
 import { readBudgetInputs } from "../mcp/spendable-budget";
+import { budgetMonthCloseRevision, persistBudgetMonthClose } from "./budget-month-close-confirmation";
+import { decodeBudgetMonthCloseOffsets } from "./budget-month-close-balances";
 import { getOverview } from "./overview";
 import { readBudgetMonthCloseInstallments } from "./budget-month-close-installments";
 import { previewBudgetClose } from "./budget-close-preview";
@@ -15,6 +17,12 @@ import { planBudgetMonthCloseOffsets, planNativeCashCloseOffsets } from "./budge
 export const budgetMonthCloseInput = budgetCloseProtectionInput.extend({
   month: budgetCloseMonth,
   accountAnchors: z.array(historicalAccountAnchorInput).max(500),
+}).strict();
+
+export const confirmBudgetMonthCloseInput = z.object({
+  plan: budgetMonthCloseInput,
+  previewHash: z.string().regex(/^[a-f0-9]{64}$/),
+  confirm: z.literal(true),
 }).strict();
 
 export function normalizeBudgetMonthCloseInput(args: unknown) {
@@ -78,8 +86,7 @@ export async function readBudgetMonthCloseLedgerRevision(
   ])).digest("hex");
 }
 
-// Returns no confirmation capability. The rest of the close engine still
-// needs to validate obligations and use these offsets consistently in reads.
+// Produce one candidate for both quote and confirmation on the authenticated ledger.
 export async function readBudgetMonthCloseCandidate(
   tx: Prisma.TransactionClient, userId: string, args: unknown, asOf: Date,
 ) {
@@ -108,15 +115,28 @@ export async function readBudgetMonthCloseCandidate(
   const previousClose = await tx.budgetMonthClose.findUnique({
     where: { userId_month: { userId, month: input.month } }, select: { confirmedAt: true },
   });
-  const plan = previousClose ? { offsets: [], blockers: [] } : planBudgetMonthCloseOffsets(data.envelopeOpening);
+  const nextMonthReset = await tx.budgetReset.findUnique({
+    where: { userId_month: { userId, month: data.nextMonth } }, select: { confirmedAt: true },
+  });
+  const plan = previousClose || nextMonthReset ? { offsets: [], blockers: [] } : planBudgetMonthCloseOffsets(data.envelopeOpening);
   const nativeCashOffsets = planNativeCashCloseOffsets(plan.offsets, data.reconstruction.envelopes);
   const blockers: string[] = [];
   if (previousClose) blockers.push("ALREADY_CLOSED");
+  if (nextMonthReset) blockers.push("NEXT_MONTH_ALREADY_RESET");
+  try {
+    const format = { formatVersion: 1, snapshot: { offsets: plan.offsets, nativeCashOffsets } };
+    decodeBudgetMonthCloseOffsets(format);
+    decodeBudgetMonthCloseOffsets(format, "nativeCashOffsets");
+  } catch (error) {
+    if (!(error instanceof TRPCError) || error.code !== "PRECONDITION_FAILED") throw error;
+    blockers.push("UNSUPPORTED_ADJUSTMENT_SIZE");
+  }
   if (!data.cashEvidence?.allCashAnchorsMatch) blockers.push("CASH_ANCHORS_UNVERIFIED");
   if (currentMonth !== data.nextMonth) blockers.push("NEXT_MONTH_IS_NOT_CURRENT");
   if (plan.blockers.length) blockers.push("ENVELOPE_RECALCULATION_REQUIRED");
-  const projected = plan.offsets.length
-    ? await getOverview(tx, userId, { asOf, ledgerThrough, proposedOffsets: plan.offsets })
+  const projected = plan.offsets.length && !blockers.includes("UNSUPPORTED_ADJUSTMENT_SIZE")
+    ? await getOverview(tx, userId, { asOf, ledgerThrough, proposedOffsets: plan.offsets,
+      proposedNativeCashOffsets: nativeCashOffsets })
     : overview;
   const projection = (state: typeof overview) => previewBudgetClose(state, planned, input,
     { currency: user.defaultCurrency, timeZone: data.timeZone }, asOf, confirmedCards, contactOffsets);
@@ -128,7 +148,6 @@ export async function readBudgetMonthCloseCandidate(
   if (plan.offsets.some(offset => !ordinaryBuckets.has(offset.bucketId))) blockers.push("ARCHIVED_ENVELOPE_REVIEW");
   const installments = await readBudgetMonthCloseInstallments(tx, userId, new Date(data.startInclusive), asOf, data.nextMonth);
   if (installments.possibleOverlaps.length) blockers.push("INSTALLMENT_LINK_REVIEW");
-  // This entry point remains read-only even if all evidence checks pass.
   const [year, month] = data.nextMonth.split("-").map(Number);
   const afterNextMonth = month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
   const ledgerRevision = await readBudgetMonthCloseLedgerRevision(tx, userId, data.nextMonth,
@@ -146,7 +165,7 @@ export async function readBudgetMonthCloseCandidate(
       cashEvidence: data.cashEvidence ?? null,
       openingBlockers: plan.blockers,
       offsets: plan.offsets, nativeCashOffsets,
-      opening: previousClose ? null : data.envelopeOpening,
+      opening: previousClose || nextMonthReset ? null : data.envelopeOpening,
       alreadyClosedAt: previousClose?.confirmedAt.toISOString() ?? null,
       // Store null rather than relying on JSON's behavior for undefined.
       accountComparison: data.accountComparison ?? null,
@@ -170,12 +189,24 @@ export async function readBudgetMonthCloseCandidate(
 }
 
 
-/** Authenticated web and MCP entry point. Never creates a receipt or enables apply. */
+/** Preview is read-only. A hash is offered only when all evidence checks pass. */
 export async function previewBudgetMonthCloseCandidate(
   db: PrismaClient, userId: string, args: unknown, asOf = new Date(),
 ) {
   return db.$transaction(async tx => {
-    const { cutoff, blockers, snapshot } = await readBudgetMonthCloseCandidate(tx, userId, args, asOf);
-    return { mode: "read_only" as const, canApply: false as const, cutoff: cutoff.toISOString(), blockers, snapshot };
+    const plan = normalizeBudgetMonthCloseInput(args);
+    const candidate = await readBudgetMonthCloseCandidate(tx, userId, plan, asOf);
+    const { cutoff, blockers, snapshot } = candidate;
+    const canApply = blockers.length === 0;
+    return { mode: "read_only" as const, canApply, cutoff: cutoff.toISOString(), blockers, snapshot,
+      previewHash: canApply ? budgetMonthCloseRevision(userId, plan.month, candidate.choiceKey, candidate) : null };
   }, { isolationLevel: "RepeatableRead" });
+}
+
+export function confirmBudgetMonthClose(db: PrismaClient, userId: string, args: unknown, asOf = new Date()) {
+  const input = confirmBudgetMonthCloseInput.parse(args);
+  const plan = normalizeBudgetMonthCloseInput(input.plan);
+  return persistBudgetMonthClose(db, userId, {
+    month: plan.month, choiceKey: JSON.stringify(plan), previewHash: input.previewHash,
+  }, (tx, ownerId) => readBudgetMonthCloseCandidate(tx, ownerId, plan, asOf));
 }

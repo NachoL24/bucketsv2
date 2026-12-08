@@ -3,11 +3,11 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { HistoricalBudgetProjection } from "./historical-budget-projection";
 
-const { mutate, reset, network } = vi.hoisted(() => ({
-  mutate: vi.fn(), reset: vi.fn(), network: { pending: false },
+const { mutate, reset, network, apply } = vi.hoisted(() => ({
+  mutate: vi.fn(), reset: vi.fn(), apply: vi.fn(), network: { pending: false, canApply: false },
 }));
-vi.mock("@/trpc/react", () => ({ api: { overview: { previewBudgetMonthCloseCandidate: {
-  useMutation: () => ({ mutate, reset, isPending: network.pending, data: { blockers: [], snapshot: {
+vi.mock("@/trpc/react", () => ({ api: { useUtils: () => ({ invalidate: vi.fn() }), overview: { confirmBudgetMonthClose: { useMutation: () => ({ mutate: apply, reset: vi.fn() }) }, previewBudgetMonthCloseCandidate: {
+  useMutation: () => ({ mutate, reset, isPending: network.pending, data: { blockers: [], canApply: network.canApply, previewHash: "reviewed-hash", snapshot: {
     cashEvidence: { accounts: [{ accountId: "bank", opening: "match", closing: "match" }] },
     currentBudget: { currency: "ARS", toAssignBefore: "80", toAssignAfter: "110", totalSpendable: "110",
       carried: { protected: "30", postedCardDebt: "10", confirmedCardCoverage: "0", plannedInstallments: "5", contactPayables: "0" } },
@@ -40,4 +40,24 @@ it("submits only cash references and hides the result when evidence changes", ()
   expect(screen.getByText("Calculando apertura…")).toBeTruthy();
   expect(screen.queryByText("Con la apertura simulada")).toBeNull();
   network.pending = false;
+});
+
+it("requires explicit approval of the currently visible historical preview", () => {
+  network.canApply = true;
+  try {
+    render(<HistoricalBudgetProjection month="2026-11" accounts={[]} protection={{ protectedAccountIds: [], protectedBuckets: [] }} />);
+    fireEvent.click(screen.getByText("Comparar extractos y ver la apertura"));
+    fireEvent.click(screen.getByRole("button", { name: "Calcular apertura" }));
+    const submit = screen.getByRole("button", { name: "Aplicar cierre mensual" });
+    expect(submit).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /confirmo este cierre/i }));
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    expect(apply).toHaveBeenCalledWith({
+      plan: { month: "2026-11", accountAnchors: [], protectedAccountIds: [], protectedBuckets: [] },
+      previewHash: "reviewed-hash", confirm: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Calcular apertura" }));
+    expect(screen.getByRole("button", { name: "Aplicar cierre mensual" })).toBeDisabled();
+  } finally { network.canApply = false; }
 });
