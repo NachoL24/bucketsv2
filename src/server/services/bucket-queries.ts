@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import type { PrismaClient, Prisma } from "@prisma/client";
+import { applyBudgetMonthCloseOffsets, readBudgetMonthCloseOffsets } from "./budget-month-close-balances";
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
@@ -38,8 +39,8 @@ export async function bucketSlicesFor(
 ): Promise<{ currency: string; firm: Decimal; reserves: Record<string, Decimal> }> {
   const [bucket, periods, movements] = await Promise.all([
     userId
-      ? db.bucket.findFirstOrThrow({ where: { id: bucketId, userId }, select: { currency: true } })
-      : db.bucket.findUniqueOrThrow({ where: { id: bucketId }, select: { currency: true } }),
+      ? db.bucket.findFirstOrThrow({ where: { id: bucketId, userId }, select: { currency: true, userId: true, paymentForAccounts: { select: { id: true }, take: 1 } } })
+      : db.bucket.findUniqueOrThrow({ where: { id: bucketId }, select: { currency: true, userId: true, paymentForAccounts: { select: { id: true }, take: 1 } } }),
     db.bucketPeriod.findMany({
       where: { bucketId, ...(userId ? { bucket: { is: { userId } } } : {}) },
       select: { allocated: true, sourceCurrency: true },
@@ -52,7 +53,9 @@ export async function bucketSlicesFor(
       select: LEG_SELECT,
     }),
   ]);
-  const effects = bucketSliceEffects(movements.map(toLeg), bucketId, bucket.currency);
+  const offsets = bucket.paymentForAccounts.length
+    ? [] : (await readBudgetMonthCloseOffsets(db, bucket.userId)).get(bucketId) ?? [];
+  const effects = applyBudgetMonthCloseOffsets(bucketSliceEffects(movements.map(toLeg), bucketId, bucket.currency), bucket.currency, offsets);
   const { firm, reserves } = combineSlices(bucket.currency, periods, effects);
   return { currency: bucket.currency, firm, reserves };
 }
@@ -65,7 +68,7 @@ export async function bucketAvailableFor(
   fxRateUsdArs: string | null = null,
 ): Promise<Decimal> {
   const [bucket, periods, movements] = await Promise.all([
-    db.bucket.findUniqueOrThrow({ where: { id: bucketId }, select: { currency: true } }),
+    db.bucket.findUniqueOrThrow({ where: { id: bucketId }, select: { currency: true, userId: true, paymentForAccounts: { select: { id: true }, take: 1 } } }),
     db.bucketPeriod.findMany({
       where: { bucketId },
       select: { allocated: true, sourceCurrency: true, indicativeRate: true },
@@ -80,10 +83,12 @@ export async function bucketAvailableFor(
     allocated: p.allocated.toString(),
     indicativeRate: p.indicativeRate?.toString() ?? null,
   }));
+  const offsets = bucket.paymentForAccounts.length
+    ? [] : (await readBudgetMonthCloseOffsets(db, bucket.userId)).get(bucketId) ?? [];
   return bucketAvailableFromSlices(
     bucket.currency,
     rows,
-    bucketSliceEffects(movements.map(toLeg), bucketId, bucket.currency),
+    applyBudgetMonthCloseOffsets(bucketSliceEffects(movements.map(toLeg), bucketId, bucket.currency), bucket.currency, offsets),
     fxRateUsdArs,
   );
 }

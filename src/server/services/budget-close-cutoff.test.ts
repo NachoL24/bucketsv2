@@ -107,6 +107,7 @@ it("reconstructs native balances across the local boundary without consuming nex
     user: { findUniqueOrThrow: vi.fn().mockResolvedValue({ timezone: "America/Argentina/Buenos_Aires" }) },
     movement: { count: vi.fn().mockResolvedValue(0), findMany },
     bucketPeriod: { findMany: periods },
+    budgetMonthClose: { findMany: vi.fn().mockResolvedValue([]) },
     budgetCloseDraft: { findUnique: vi.fn().mockResolvedValue(null) },
     account: { findMany: vi.fn().mockResolvedValue([
       { id: "bank", name: "Bank", currency: "ARS", type: "bank", paymentBucketId: null, createdAt: initial },

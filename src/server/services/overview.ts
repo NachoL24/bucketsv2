@@ -2,6 +2,7 @@ import Decimal from "decimal.js";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 import { sum } from "@/lib/money";
+import { applyBudgetMonthCloseOffsets, readBudgetMonthCloseOffsets } from "./budget-month-close-balances";
 import { getContactWealthPositions } from "./contact-wealth";
 import {
   accountBalance,
@@ -24,7 +25,7 @@ import {
 // como STRING (no Prisma.Decimal): el tipo del cliente coincide con el runtime.
 // Calcula todo con UNA query de movimientos + una de períodos + reducers en memoria.
 export async function getOverview(db: PrismaClient | Prisma.TransactionClient, userId: string) {
-  const [accounts, buckets, movementsRaw, periodsRaw, user, recoveryGroups, recentMovements, contactPositions] = await Promise.all([
+  const [accounts, buckets, movementsRaw, periodsRaw, user, recoveryGroups, recentMovements, contactPositions, closeOffsets] = await Promise.all([
     db.account.findMany({
       where: { userId, archivedAt: null },
       orderBy: { createdAt: "asc" },
@@ -48,6 +49,7 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
       select: { id: true, type: true, description: true, occurredAt: true, currencyFrom: true, currencyTo: true, amountFrom: true, amountTo: true },
     }),
     getContactWealthPositions(db, userId),
+    readBudgetMonthCloseOffsets(db, userId),
   ]);
   const legs = movementsRaw.map(toLeg);
   const fxRef = user.fxRateUsdArs?.toString() ?? null;
@@ -74,7 +76,10 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
   // al llamar bucketSliceEffects tanto en available como dentro de bucketEffectsByCurrency.
   const sliceEffectsByBucket = new Map<string, BucketSlices>();
   for (const b of buckets) {
-    sliceEffectsByBucket.set(b.id, bucketSliceEffects(legs, b.id, b.currency));
+    sliceEffectsByBucket.set(b.id, applyBudgetMonthCloseOffsets(
+      bucketSliceEffects(legs, b.id, b.currency), b.currency,
+      paymentBucketIds.has(b.id) ? [] : closeOffsets.get(b.id) ?? [],
+    ));
   }
 
   const bucketDtos = buckets.map((b) => ({

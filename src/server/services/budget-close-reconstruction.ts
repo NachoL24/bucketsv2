@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
+import { applyBudgetMonthCloseOffsets, readBudgetMonthCloseOffsets } from "./budget-month-close-balances";
 import { summarizeBudgetCloseCardActivity } from "./budget-close-card-activity";
 import { money } from "@/lib/money";
 import { possiblePriorDeficitFunding } from "./historical-envelope-opening";
@@ -25,6 +26,7 @@ export function reconstructCurrentLedgerAtClose(input: {
   start: Date; cutoff: Date; followingEnd: Date; asOf: Date;
   periodStart: Date; followingPeriodStart: Date;
   legs: DatedLeg[]; periods: FundingRow[]; accounts: AccountRow[]; envelopes: EnvelopeRow[];
+  closeOffsets?: Awaited<ReturnType<typeof readBudgetMonthCloseOffsets>>;
 }) {
   const visible = input.legs.filter(({ occurredAt }) => occurredAt < input.followingEnd && occurredAt <= input.asOf);
   const opening = visible.filter(({ occurredAt }) => occurredAt < input.start);
@@ -54,8 +56,11 @@ export function reconstructCurrentLedgerAtClose(input: {
     })),
     envelopes: input.envelopes.map(({ id, name, currency }) => {
       const periods = input.periods.filter((row) => row.bucketId === id);
+      const offsets = paymentEnvelopeIds.has(id) ? [] : input.closeOffsets?.get(id) ?? [];
+      const effectsAt = (legs: DatedLeg[], eligible: typeof offsets) =>
+        applyBudgetMonthCloseOffsets(bucketSliceEffects(legs, id, currency), currency, eligible);
       const closingSlices = combineSlices(currency, periods.filter((row) => row.periodStart < input.followingPeriodStart),
-        bucketSliceEffects(closing, id, currency));
+        effectsAt(closing, offsets.filter((row) => row.cutoff < input.cutoff)));
       const followingPeriods = periods.filter((row) => row.periodStart.getTime() === input.followingPeriodStart.getTime());
       const closingLedger = nativeSlices(closingSlices);
       const followingMonthAllocations = nativeSlices(combineSlices(currency, followingPeriods, bucketSliceEffects([], id, currency)));
@@ -76,7 +81,7 @@ export function reconstructCurrentLedgerAtClose(input: {
       return {
         id, name, currency, paymentEnvelope: paymentEnvelopeIds.has(id),
         openingLedger: nativeSlices(combineSlices(currency, periods.filter((row) => row.periodStart < input.periodStart),
-          bucketSliceEffects(opening, id, currency))),
+          effectsAt(opening, offsets.filter((row) => row.cutoff <= input.start)))),
         closingLedger,
         carryRiskPaymentEnvelopeIds,
         followingMonthMovementDelta: nativeSlices(followingEffects),
@@ -102,7 +107,7 @@ export async function readBudgetCloseReconstruction(
   // periodStart is a DATE label, unlike the UTC timestamps used for movement boundaries.
   const periodStart = new Date(`${boundaries.month}-01T00:00:00.000Z`);
   const followingPeriodStart = new Date(`${boundaries.nextMonth}-01T00:00:00.000Z`);
-  const [legs, periods, accounts, envelopes] = await Promise.all([
+  const [legs, periods, accounts, envelopes, closeOffsets] = await Promise.all([
     tx.movement.findMany({
       where: { userId, occurredAt: { lt: boundaries.followingEnd, lte: boundaries.asOf } },
       select: { ...LEG_SELECT, occurredAt: true, cardStatementEntry: {
@@ -121,12 +126,13 @@ export async function readBudgetCloseReconstruction(
       orderBy: { id: "asc" }, take: maxEntities + 1 }),
     tx.bucket.findMany({ where: { userId, createdAt: { lte: boundaries.asOf } },
       select: { id: true, name: true, currency: true }, orderBy: { id: "asc" }, take: maxEntities + 1 }),
+    readBudgetMonthCloseOffsets(tx, userId, boundaries.asOf),
   ]);
   if (legs.length > maxLegs || periods.length > maxPeriods || accounts.length > maxEntities || envelopes.length > maxEntities) {
     throw new TRPCError({ code: "PRECONDITION_FAILED", message: "El historial supera el límite del diagnóstico; no se devolvieron saldos incompletos." });
   }
   return {
-    ...reconstructCurrentLedgerAtClose({ ...boundaries, periodStart, followingPeriodStart, periods, accounts, envelopes,
+    ...reconstructCurrentLedgerAtClose({ ...boundaries, periodStart, followingPeriodStart, periods, accounts, envelopes, closeOffsets,
       legs: legs.map((row) => ({ ...toLeg(row), occurredAt: row.occurredAt })),
     }),
     cardActivity: summarizeBudgetCloseCardActivity({ ...boundaries, movements: legs, accounts }),

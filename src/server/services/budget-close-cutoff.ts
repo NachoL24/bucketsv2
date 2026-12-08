@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
@@ -83,77 +83,83 @@ export function cutoffCalendar(timeZone: string) {
   return { monthOf, firstLocalInstant };
 }
 
-export async function getBudgetCloseCutoff(db: PrismaClient, userId: string, args: unknown, asOf = new Date()) {
-  const { month, reconstruct, accountAnchors, openingPlan } = budgetCloseCutoffInput.parse(args);
-  return db.$transaction(async (tx) => {
-    const { timezone } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
-    const { monthOf, firstLocalInstant } = cutoffCalendar(timezone);
-    if (month >= monthOf(asOf)) {
-      throw new TRPCError({ code: "BAD_REQUEST", message: "Elegí un mes que ya haya terminado en tu zona horaria." });
-    }
-    const nextMonth = next(month);
-    const start = firstLocalInstant(month);
-    const cut = firstLocalInstant(nextMonth);
-    const nextEnd = firstLocalInstant(next(nextMonth));
-    const inClosedMonth = { userId, occurredAt: { gte: start, lt: cut } };
-    const [closed, backfilled, edited, following, draft, reconstruction] = await Promise.all([
-      tx.movement.count({ where: inClosedMonth }),
-      tx.movement.count({ where: { ...inClosedMonth, createdAt: { gte: cut, lte: asOf } } }),
-      tx.movement.count({ where: { ...inClosedMonth, createdAt: { lt: cut }, updatedAt: { gte: cut, lte: asOf } } }),
-      tx.movement.count({ where: { userId, occurredAt: { gte: cut, lt: nextEnd, lte: asOf } } }),
-      tx.budgetCloseDraft.findUnique({
-        where: { userId_month: { userId, month } },
-        select: { updatedAt: true, revision: true },
-      }),
-      (reconstruct || accountAnchors || openingPlan) ? readBudgetCloseReconstruction(tx, userId, { start, cutoff: cut, followingEnd: nextEnd, asOf, month, nextMonth }) : undefined,
-    ]);
-    const confirmedAccountIds = new Set(reconstruction?.accounts.map(({ id }) => id));
-    if (accountAnchors?.some(({ accountId }) => !confirmedAccountIds.has(accountId))) {
-      throw new TRPCError({ code: "BAD_REQUEST", message: "Hay una cuenta de referencia que no pertenece a este diagnóstico." });
-    }
-    if (openingPlan && reconstruction) {
-      const ids = new Set(reconstruction.envelopes.map(({ id }) => id));
-      if (openingPlan.protectedBucketIds.some((id) => !ids.has(id)))
-        throw new TRPCError({ code: "BAD_REQUEST", message: "Hay un sobre protegido que no pertenece a este diagnóstico." });
-    }
-    const accountComparison = reconstruction
-      ? compareHistoricalAccountAnchors(reconstruction.accounts, accountAnchors ?? [])
-      : null;
-    const envelopeOpening = reconstruction && openingPlan
-      ? projectHistoricalEnvelopeOpening(reconstruction.envelopes, openingPlan.protectedBucketIds)
-      : null;
-    return {
-      mode: "read_only" as const,
-      month, nextMonth, timeZone: timezone,
-      asOf: asOf.toISOString(), startInclusive: start.toISOString(), cutoffExclusive: cut.toISOString(),
-      activity: {
-        closedMonth: closed,
-        closedMonthEnteredAfterCutoff: backfilled,
-        closedMonthEditedAfterCutoff: edited,
-        nextMonthKeptSeparate: following,
+export function getBudgetCloseCutoff(db: PrismaClient, userId: string, args: unknown, asOf = new Date()) {
+  const input = budgetCloseCutoffInput.parse(args);
+  return db.$transaction((tx) => readBudgetCloseCutoff(tx, userId, input, asOf), { isolationLevel: "RepeatableRead" });
+}
+
+/** Share the cutoff and exact ledger reads with an enclosing preview/confirmation transaction. */
+export async function readBudgetCloseCutoff(
+  tx: Prisma.TransactionClient, userId: string, input: z.infer<typeof budgetCloseCutoffInput>, asOf: Date,
+) {
+  const { month, reconstruct, accountAnchors, openingPlan } = input;
+  const { timezone } = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
+  const { monthOf, firstLocalInstant } = cutoffCalendar(timezone);
+  if (month >= monthOf(asOf)) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "Elegí un mes que ya haya terminado en tu zona horaria." });
+  }
+  const nextMonth = next(month);
+  const start = firstLocalInstant(month);
+  const cut = firstLocalInstant(nextMonth);
+  const nextEnd = firstLocalInstant(next(nextMonth));
+  const inClosedMonth = { userId, occurredAt: { gte: start, lt: cut } };
+  const [closed, backfilled, edited, following, draft, reconstruction] = await Promise.all([
+    tx.movement.count({ where: inClosedMonth }),
+    tx.movement.count({ where: { ...inClosedMonth, createdAt: { gte: cut, lte: asOf } } }),
+    tx.movement.count({ where: { ...inClosedMonth, createdAt: { lt: cut }, updatedAt: { gte: cut, lte: asOf } } }),
+    tx.movement.count({ where: { userId, occurredAt: { gte: cut, lt: nextEnd, lte: asOf } } }),
+    tx.budgetCloseDraft.findUnique({
+      where: { userId_month: { userId, month } },
+      select: { updatedAt: true, revision: true },
+    }),
+    (reconstruct || accountAnchors || openingPlan) ? readBudgetCloseReconstruction(tx, userId, { start, cutoff: cut, followingEnd: nextEnd, asOf, month, nextMonth }) : undefined,
+  ]);
+  const confirmedAccountIds = new Set(reconstruction?.accounts.map(({ id }) => id));
+  if (accountAnchors?.some(({ accountId }) => !confirmedAccountIds.has(accountId))) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "Hay una cuenta de referencia que no pertenece a este diagnóstico." });
+  }
+  if (openingPlan && reconstruction) {
+    const ids = new Set(reconstruction.envelopes.map(({ id }) => id));
+    if (openingPlan.protectedBucketIds.some((id) => !ids.has(id)))
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Hay un sobre protegido que no pertenece a este diagnóstico." });
+  }
+  const accountComparison = reconstruction
+    ? compareHistoricalAccountAnchors(reconstruction.accounts, accountAnchors ?? [])
+    : null;
+  const envelopeOpening = reconstruction && openingPlan
+    ? projectHistoricalEnvelopeOpening(reconstruction.envelopes, openingPlan.protectedBucketIds)
+    : null;
+  return {
+    mode: "read_only" as const,
+    month, nextMonth, timeZone: timezone,
+    asOf: asOf.toISOString(), startInclusive: start.toISOString(), cutoffExclusive: cut.toISOString(),
+    activity: {
+      closedMonth: closed,
+      closedMonthEnteredAfterCutoff: backfilled,
+      closedMonthEditedAfterCutoff: edited,
+      nextMonthKeptSeparate: following,
+    },
+    draft: draft ? { savedAt: draft.updatedAt.toISOString(), revision: draft.revision, isHistoricalSnapshot: false as const } : null,
+    ...(reconstruction ? { reconstruction } : {}),
+    ...(accountAnchors && accountComparison ? { accountComparison } : {}),
+    ...(reconstruction && accountComparison ? {
+      cashEvidence: assessHistoricalCashEvidence(reconstruction.accounts, accountComparison),
+    } : {}),
+    ...(envelopeOpening ? {
+      envelopeOpening,
+      openingBlockers: planBudgetMonthCloseOffsets(envelopeOpening).blockers,
+    } : {}),
+    outcome: {
+      historicalAmountsAvailable: false as const,
+      canApply: false as const,
+      reasons: ["NO_RECONCILED_OPENING_SNAPSHOT", "NO_APPLY_WORKFLOW"] as const,
+      ordinaryEnvelopeOpeningTarget: "0",
+      treatment: {
+        surplus: "return_to_unassigned" as const,
+        negative: "stay_in_closed_month" as const,
+        carry: ["protected_money", "unpaid_card_debt", "future_installments", "contact_payables"] as const,
+        followingMonthActivity: "leave_untouched" as const,
       },
-      draft: draft ? { savedAt: draft.updatedAt.toISOString(), revision: draft.revision, isHistoricalSnapshot: false as const } : null,
-      ...(reconstruction ? { reconstruction } : {}),
-      ...(accountAnchors && accountComparison ? { accountComparison } : {}),
-      ...(reconstruction && accountComparison ? {
-        cashEvidence: assessHistoricalCashEvidence(reconstruction.accounts, accountComparison),
-      } : {}),
-      ...(envelopeOpening ? {
-        envelopeOpening,
-        openingBlockers: planBudgetMonthCloseOffsets(envelopeOpening).blockers,
-      } : {}),
-      outcome: {
-        historicalAmountsAvailable: false as const,
-        canApply: false as const,
-        reasons: ["NO_RECONCILED_OPENING_SNAPSHOT", "NO_APPLY_WORKFLOW"] as const,
-        ordinaryEnvelopeOpeningTarget: "0",
-        treatment: {
-          surplus: "return_to_unassigned" as const,
-          negative: "stay_in_closed_month" as const,
-          carry: ["protected_money", "unpaid_card_debt", "future_installments", "contact_payables"] as const,
-          followingMonthActivity: "leave_untouched" as const,
-        },
-      },
-    };
-  }, { isolationLevel: "RepeatableRead" });
+    },
+  };
 }
