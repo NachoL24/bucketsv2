@@ -46,10 +46,29 @@ test_db_url='postgresql://buckets:buckets@localhost:5432/buckets_test?schema=pub
 # Only npm's integrity-checked package cache persists. The workspace, HOME,
 # npm logs and node_modules are per run; tests and builds cannot mount this cache.
 cache_args=()
-if [[ "${BUCKETS_REUSE_NPM_CACHE:-0}" == 1 ]]; then
-  npm_cache="$HOME/.cache/buckets-ci/npm-v1/_cacache"
-  (umask 077; mkdir -p -- "$npm_cache" "$scratch/home/.npm/_cacache")
-  cache_args+=(--mount "type=bind,source=$npm_cache,target=/test-home/.npm/_cacache")
+prune_npm_cache() {
+  local used
+  used=$(du -sk -- "$npm_cache" | cut -f1)
+  if (( used > 1048576 )); then
+    printf 'Resetting disposable npm download cache (%s KiB; retention limit 1 GiB).\n' "$used"
+    rm -rf -- "$npm_cache"
+    (umask 077; mkdir -p -- "$npm_cache")
+  fi
+}
+if [[ "${BUCKETS_REUSE_NPM_CACHE:-0}" == 1 ]] && command -v flock >/dev/null; then
+  cache_root="$(cd "$HOME" && pwd -P)/.cache/buckets-ci/npm-v1"
+  npm_cache="$cache_root/_cacache"
+  # Skip a redirected path; only the dedicated CI cache may be pruned.
+  if [[ "$(realpath -m -- "$npm_cache")" == "$npm_cache" && ! -L "$cache_root/install.lock" ]]; then
+    (umask 077; mkdir -p -- "$npm_cache" "$scratch/home/.npm/_cacache")
+    exec 9>>"$cache_root/install.lock"
+    if flock -n 9; then
+      prune_npm_cache
+      cache_args+=(--mount "type=bind,source=$npm_cache,target=/test-home/.npm/_cacache")
+    else
+      exec 9>&-
+    fi
+  fi
 fi
 install_job="buckets-ci-deps-$run_id"
 docker run --name "$install_job" "${common[@]}" "${cache_args[@]}" \
@@ -64,6 +83,10 @@ docker run --name "$install_job" "${common[@]}" "${cache_args[@]}" \
   '
 docker rm -v "$install_job" >/dev/null
 install_job=
+if (( ${#cache_args[@]} )); then
+  prune_npm_cache
+  exec 9>&-
+fi
 if [[ "${BUCKETS_TEST_POSTGRES:-0}" == 1 ]]; then
   # Start an isolated PostgreSQL with no host port or external network. The tests
   # share its private loopback, so the fixed Vitest DB/Playwright URLs stay valid.
@@ -111,13 +134,3 @@ docker run --name "$test_job" "${common[@]}" --network none \
     node scripts/verify-staging-workflow.mjs
     npm run test:deploy-metrics
   '
-
-# PR validation builds and tests a candidate in the next workflow step.
-# Otherwise check the production build in a separate build sandbox with network
-# access for fonts. Do not pass the test database, developer files, or secrets.
-if [[ "${BUCKETS_VALIDATE_IMAGE_BUILD:-0}" != 1 ]]; then
-  mkdir "$scratch/build-source"
-  git archive --format=tar "$GITHUB_SHA" | tar -xf - -C "$scratch/build-source"
-  docker buildx build --platform linux/amd64 --target builder \
-    --output=type=cacheonly "$scratch/build-source"
-fi

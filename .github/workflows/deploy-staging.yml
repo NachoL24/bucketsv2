@@ -56,7 +56,6 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      packages: write
     steps:
       - name: Require a single registry mode
         if: inputs.registry_canary && inputs.registry_deploy
@@ -67,24 +66,7 @@ jobs:
       - name: Run unit tests without PostgreSQL
         run: bash scripts/validate-staging-on-host.sh
         env:
-          # On PRs the candidate step below runs the Docker production build instead.
           BUCKETS_REUSE_NPM_CACHE: "1"
-          BUCKETS_VALIDATE_IMAGE_BUILD: ${{ github.event_name == 'pull_request' && '1' || '0' }}
-
-      - id: candidate
-        name: Build, smoke-test and publish the private PR image
-        if: github.event_name == 'pull_request'
-        env:
-          REGISTRY_TOKEN: ${{ github.token }}
-        run: bash scripts/publish-validated-staging-image.sh
-      - name: Record the validated image
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: staging-image-${{ github.run_attempt }}-${{ steps.candidate.outputs.tree }}-${{ steps.candidate.outputs.digest }}
-          path: ${{ runner.temp }}/staging-tested-image.txt
-          if-no-files-found: error
-          retention-days: 7
 
       - id: tested-tree
         if: github.event_name == 'pull_request'

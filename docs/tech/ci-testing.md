@@ -1,15 +1,19 @@
 # Pruebas del CI y pruebas con Postgres
 
-El CI normal ejecuta `npm run test:unit`, lint y typecheck. En staging
-también se comprueba la imagen antes de publicarla; esa comprobación
-breve de arranque y migraciones no ejecuta la suite de integración.
-No hay otro check automático de integración ni un segundo build en el modo normal de PR.
+El CI de cada PR ejecuta `npm run test:unit`, lint y typecheck. No
+construye ni publica la imagen de la app, ni inicia Postgres.
+Al mergear a staging se reutiliza la validación del mismo árbol si existe;
+si no, se corren esas verificaciones antes de desplegar. El deploy aplica las
+migraciones pendientes, construye la imagen una sola vez y verifica `/api/health`.
+El canary de GHCR con Postgres queda manual; el piloto que reutiliza una imagen
+no tiene nuevas imágenes de PR a partir de este cambio.
 
 En el homeserver se reutilizan las descargas de npm entre PRs desde una
 carpeta propia del runner. Solo se comparte `_cacache`; `npm ci` respeta el
 lockfile e instala un `node_modules` nuevo cada vez. Los faltantes se descargan
 normalmente. Las pruebas y la construcción de la imagen no montan esa caché.
-El log separa los tiempos de npm, Prisma, tipos, lint y unitarios.
+Si al iniciar o terminar la instalación supera 1 GiB, solo se descarta esa
+caché de descargas. El log separa los tiempos de npm, Prisma, tipos, lint y unitarios.
 
 Las pruebas nuevas que requieren base de datos deben llamarse
 `*.integration.test.ts` (o `*.integration.test.tsx`). Los nombres

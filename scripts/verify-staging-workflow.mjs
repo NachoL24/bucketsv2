@@ -97,9 +97,10 @@ assert.doesNotMatch(validationJob, /build:mobile-shell|financial-features\.spec\
 assert.ok(validationJob.includes("github.event.pull_request.head.repo.id == github.event.repository.id"));
 assert.ok(validationJob.includes("needs.pr-proof.outputs.reusable != 'true'"));
 assert.ok(validationJob.includes("runs-on: [self-hosted, staging]"));
-assert.ok(validationJob.includes("bash scripts/publish-validated-staging-image.sh"));
-assert.ok(validationJob.indexOf("id: candidate") < validationJob.indexOf("id: tested-tree"));
-assert.ok(validationJob.includes('staging-image-${{ github.run_attempt }}-${{ steps.candidate.outputs.tree }}-${{ steps.candidate.outputs.digest }}'));
+assert.doesNotMatch(validationJob, /publish-validated-staging-image|smoke-staging-image|registry-canary|packages: write|docker build/);
+assert.match(deployJob, /docker compose -f docker-compose\.staging\.yml up -d --build/);
+assert.match(deployJob, /npx --yes prisma@[^ ]+ migrate deploy/);
+assert.match(deployJob, /curl -fsS http:\/\/localhost:3000\/api\/health/);
 assert.ok(validationJob.includes("bash scripts/validate-staging-on-host.sh"));
 assert.ok(validationJob.includes('BUCKETS_REUSE_NPM_CACHE: "1"'));
 assert.doesNotMatch(workflow, /runs-on: ubuntu/);
@@ -142,6 +143,9 @@ assert.match(dependencies, /npm ci --prefer-offline --no-audit --no-fund/);
 assert.match(suite, /source=\$npm_cache,target=\/test-home\/\.npm\/_cacache/);
 assert.equal(suite.match(/"\$\{cache_args\[@\]\}"/g)?.length, 1,
   "only the dependency installer may mount the shared npm cache");
+assert.match(suite, /used > 1048576/);
+assert.ok(suite.includes("flock -n 9"));
+assert.ok(suite.includes('realpath -m -- "$npm_cache"'));
 assert.ok(suite.includes('--network "container:$db"'));
 for (const unsafe of ["staging.env", "docker.sock", "--privileged", "--network host"]) {
   assert.ok(!suite.includes(unsafe));
@@ -150,10 +154,9 @@ assert.ok(suite.includes("bash scripts/test-deploy-staging-registry.sh"));
 assert.ok(suite.includes("bash scripts/test-staging-pr-validation.sh"));
 const manualStart = suite.indexOf('if [[ "${BUCKETS_TEST_POSTGRES:-0}" == 1 ]]');
 const suiteStart = suite.indexOf("# Default CI path");
-const suiteEnd = suite.indexOf("# PR validation builds");
-assert.ok(manualStart >= 0 && suiteStart > manualStart && suiteEnd > suiteStart);
+assert.ok(manualStart >= 0 && suiteStart > manualStart);
 const manualSuite = suite.slice(manualStart, suiteStart);
-const unitSuite = suite.slice(suiteStart, suiteEnd);
+const unitSuite = suite.slice(suiteStart);
 for (const gate of [
   "npx --no-install prisma migrate deploy", "npm run test:run",
   "OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx",
@@ -169,10 +172,4 @@ for (const gate of [
 }
 assert.doesNotMatch(unitSuite, /postgres:|prisma migrate|test:run|test:e2e|npm run build|docker buildx build/);
 assert.doesNotMatch(validationJob, /BUCKETS_TEST_POSTGRES/);
-const fallbackBuild = suite.slice(suiteEnd);
-assert.ok(fallbackBuild.includes('if [[ "${BUCKETS_VALIDATE_IMAGE_BUILD:-0}" != 1 ]]; then'),
-  "do not duplicate the production build when the PR candidate will build it");
-assert.match(fallbackBuild, /git archive[^\n]*\n\s*docker buildx build --platform linux\/amd64 --target builder/);
-assert.match(fallbackBuild, /--output=type=cacheonly "\$scratch\/build-source"/);
-
 console.log("staging workflow quality gates are enforced before deploy");
