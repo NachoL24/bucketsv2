@@ -1,10 +1,14 @@
 import { createHash } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { budgetCloseCutoffInput, cutoffCalendar, readBudgetCloseCutoff } from "./budget-close-cutoff";
+import { readBudgetInputs } from "../mcp/spendable-budget";
+import { getOverview } from "./overview";
+import { previewBudgetClose } from "./budget-close-preview";
 import { budgetCloseMonth, budgetCloseProtectionInput } from "../features/budget-close-contracts";
 import { historicalAccountAnchorInput } from "./historical-account-anchors";
+import { LEG_SELECT } from "./balances";
 import { planBudgetMonthCloseOffsets } from "./budget-month-close-offsets";
 
 export const budgetMonthCloseInput = budgetCloseProtectionInput.extend({
@@ -33,6 +37,45 @@ export function normalizeBudgetMonthCloseInput(args: unknown) {
   return sorted;
 }
 
+// Bind material ledger rows, not just aggregates. A replacement, an edit
+// with no net effect, or a payment relink must invalidate an old preview.
+export async function readBudgetMonthCloseLedgerRevision(
+  tx: Prisma.TransactionClient, userId: string, nextMonth: string, horizon: Date,
+) {
+  const orderBy = { id: "asc" } as const;
+  const [accounts, buckets, movements, allocations, statements, recoveries, installments, contacts, offsets, previousCloses] =
+    await Promise.all([
+      tx.account.findMany({ where: { userId }, orderBy,
+        select: { id: true, type: true, currency: true, paymentBucketId: true, updatedAt: true } }),
+      tx.bucket.findMany({ where: { userId }, orderBy,
+        select: { id: true, currency: true, archivedAt: true, updatedAt: true } }),
+      tx.movement.findMany({ where: { userId, occurredAt: { lt: horizon } }, orderBy,
+        select: { ...LEG_SELECT, id: true, occurredAt: true, currencyFrom: true, updatedAt: true,
+          originalPurchaseId: true, parentMovementId: true, aRecuperar: true } }),
+      tx.bucketPeriod.findMany({ where: { bucket: { userId }, periodStart: { lte: new Date(`${nextMonth}-01T00:00:00Z`) } },
+        orderBy, select: { id: true, bucketId: true, periodStart: true, sourceCurrency: true, indicativeRate: true, allocated: true } }),
+      tx.cardStatement.findMany({ where: { account: { userId, type: "credit_card" } }, orderBy,
+        select: { id: true, accountId: true, closedOn: true, dueOn: true,
+          entries: { orderBy: { movementId: "asc" }, select: { movementId: true, kind: true, amountApplied: true } } } }),
+      tx.recovery.findMany({ where: { userId }, orderBy,
+        select: { id: true, movementId: true, amount: true, currency: true, status: true,
+          settlementMovementId: true, settlementKind: true, confirmedAmount: true, confirmedAgainstAmount: true,
+          confirmedReceivedBy: true } }),
+      tx.installment.findMany({ where: { userId }, orderBy,
+        select: { id: true, seriesId: true, amount: true, dueDate: true, status: true, movementId: true,
+          series: { select: { cardId: true, bucketId: true, currency: true, sourceMovementId: true } } } }),
+      tx.contactLedgerEntry.findMany({ where: { userId }, orderBy,
+        select: { id: true, contactId: true, currency: true, amount: true, sourceMovementId: true, kind: true, reversesEntryId: true } }),
+      tx.contactBudgetOffset.findMany({ where: { userId }, orderBy,
+        select: { id: true, contactId: true, currency: true, amount: true, payableMovementIds: true, cancelledAt: true } }),
+      tx.budgetMonthClose.findMany({ where: { userId }, orderBy: { month: "asc" },
+        select: { month: true, previewHash: true } }),
+    ]);
+  return createHash("sha256").update(JSON.stringify([
+    accounts, buckets, movements, allocations, statements, recoveries, installments, contacts, offsets, previousCloses,
+  ])).digest("hex");
+}
+
 // Returns no confirmation capability. The rest of the close engine still
 // needs to validate obligations and use these offsets consistently in reads.
 export async function readBudgetMonthCloseCandidate(
@@ -49,8 +92,9 @@ export async function readBudgetMonthCloseCandidate(
   const user = await tx.user.findUniqueOrThrow({
     where: { id: userId }, select: { defaultCurrency: true, fxRateUsdArs: true },
   });
-  const nativeAccounts = new Set(data.reconstruction.accounts.filter(({ type }) => type !== "credit_card").map(({ id }) => id));
-  const ordinaryBuckets = new Set(data.envelopeOpening.envelopes.filter(({ policy }) => policy !== "payment_reserve").map(({ id }) => id));
+  const { overview, planned, confirmedCards, contactOffsets } = await readBudgetInputs(tx, userId, [], true, asOf);
+  const nativeAccounts = new Set(overview.accounts.filter(({ type }) => type !== "credit_card").map(({ id }) => id));
+  const ordinaryBuckets = new Set(overview.buckets.filter(({ isPaymentBucket }) => !isPaymentBucket).map(({ id }) => id));
   if (input.protectedAccountIds.some(id => !nativeAccounts.has(id)) ||
     input.protectedBuckets.some(({ bucketId }) => !ordinaryBuckets.has(bucketId))) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "Una cuenta o sobre protegido no pertenece a este presupuesto." });
@@ -62,10 +106,22 @@ export async function readBudgetMonthCloseCandidate(
   if (!data.cashEvidence?.allCashAnchorsMatch) blockers.push("CASH_ANCHORS_UNVERIFIED");
   if (cutoffCalendar(data.timeZone).monthOf(asOf) !== data.nextMonth) blockers.push("NEXT_MONTH_IS_NOT_CURRENT");
   if (plan.blockers.length) blockers.push("ENVELOPE_RECALCULATION_REQUIRED");
+  const projected = plan.offsets.length
+    ? await getOverview(tx, userId, { asOf, proposedOffsets: plan.offsets })
+    : overview;
+  const projection = (state: typeof overview) => previewBudgetClose(state, planned, input,
+    { currency: user.defaultCurrency, timeZone: data.timeZone }, asOf, confirmedCards, contactOffsets);
+  const before = projection(overview);
+  const after = projection(projected);
+  if (before.valuationIncomplete || after.valuationIncomplete) blockers.push("MISSING_BUDGET_REFERENCE");
   // No export or UI should suggest this partial candidate is ready to apply.
   blockers.push("OBLIGATION_AND_BALANCE_INTEGRATION_REQUIRED");
+  const [year, month] = data.nextMonth.split("-").map(Number);
+  const afterNextMonth = month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
+  const ledgerRevision = await readBudgetMonthCloseLedgerRevision(tx, userId, data.nextMonth,
+    cutoffCalendar(data.timeZone).firstLocalInstant(afterNextMonth));
   const stateFingerprint = createHash("sha256").update(JSON.stringify([
-    data.reconstruction, data.draft, data.activity, data.cashEvidence, user.fxRateUsdArs?.toString() ?? null,
+    data.reconstruction, data.draft, data.activity, data.cashEvidence, user.fxRateUsdArs?.toString() ?? null, ledgerRevision,
   ])).digest("hex");
   return {
     choiceKey: JSON.stringify(input),
@@ -74,15 +130,37 @@ export async function readBudgetMonthCloseCandidate(
     stateFingerprint,
     blockers,
     snapshot: {
+      cashEvidence: data.cashEvidence ?? null,
+      openingBlockers: plan.blockers,
       offsets: plan.offsets,
       opening: data.envelopeOpening,
       // Store null rather than relying on JSON's behavior for undefined.
       accountComparison: data.accountComparison ?? null,
       cardActivity: data.reconstruction.cardActivity,
+      currentBudget: {
+        currency: user.defaultCurrency,
+        totalSpendable: after.close.totalSpendableBefore,
+        toAssignBefore: before.close.toAssignBefore,
+        toAssignAfter: after.close.toAssignBefore,
+        planCoverageGapAfter: after.close.planCoverageGapBefore,
+        realObligationShortfall: after.close.realObligationShortfall,
+        carried: after.carried,
+      },
       protectedAccountIds: input.protectedAccountIds,
       protectedBuckets: input.protectedBuckets.map(({ bucketId, backingAccountId }) => ({
         bucketId, backingAccountId: backingAccountId ?? null,
       })),
     },
   };
+}
+
+
+/** Authenticated web and MCP entry point. Never creates a receipt or enables apply. */
+export async function previewBudgetMonthCloseCandidate(
+  db: PrismaClient, userId: string, args: unknown, asOf = new Date(),
+) {
+  return db.$transaction(async tx => {
+    const { cutoff, blockers, snapshot } = await readBudgetMonthCloseCandidate(tx, userId, args, asOf);
+    return { mode: "read_only" as const, canApply: false as const, cutoff: cutoff.toISOString(), blockers, snapshot };
+  }, { isolationLevel: "RepeatableRead" });
 }

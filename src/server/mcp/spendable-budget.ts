@@ -46,7 +46,7 @@ export const spendableBudgetToolDefinition = {
 
 export async function readBudgetInputs(tx: Prisma.TransactionClient, userId: string, overrides: z.infer<typeof confirmation>[] = [], includeSavedCardConfirmations = true, asOf = new Date(), agreedContactOffset?: AgreedContactOffset) {
   const [overview, planned, saved, contactOffset, savedContactOffsets] = await Promise.all([
-    getOverview(tx, userId),
+    getOverview(tx, userId, { asOf }),
     tx.installment.findMany({
       where: { userId, status: "planned", movementId: null },
       select: { amount: true, series: { select: { cardId: true, bucketId: true, currency: true, sourceMovementId: true } } },

@@ -24,7 +24,9 @@ import {
 // Vista consolidada para el dashboard y las pantallas de gestión. DTOs con montos
 // como STRING (no Prisma.Decimal): el tipo del cliente coincide con el runtime.
 // Calcula todo con UNA query de movimientos + una de períodos + reducers en memoria.
-export async function getOverview(db: PrismaClient | Prisma.TransactionClient, userId: string) {
+export async function getOverview(db: PrismaClient | Prisma.TransactionClient, userId: string,
+  options?: { asOf?: Date; proposedOffsets?: readonly { bucketId: string; currency: string; amount: string }[] },
+) {
   const [accounts, buckets, movementsRaw, periodsRaw, user, recoveryGroups, recentMovements, contactPositions, closeOffsets] = await Promise.all([
     db.account.findMany({
       where: { userId, archivedAt: null },
@@ -49,7 +51,7 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
       select: { id: true, type: true, description: true, occurredAt: true, currencyFrom: true, currencyTo: true, amountFrom: true, amountTo: true },
     }),
     getContactWealthPositions(db, userId),
-    readBudgetMonthCloseOffsets(db, userId),
+    readBudgetMonthCloseOffsets(db, userId, options?.asOf),
   ]);
   const legs = movementsRaw.map(toLeg);
   const fxRef = user.fxRateUsdArs?.toString() ?? null;
@@ -75,10 +77,16 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
   // Pre-computar slice effects por bucket: evita el doble scan O(2×N×M) que ocurría
   // al llamar bucketSliceEffects tanto en available como dentro de bucketEffectsByCurrency.
   const sliceEffectsByBucket = new Map<string, BucketSlices>();
+  const proposedByBucket = new Map<string, { currency: string; amount: string }[]>();
+  for (const offset of options?.proposedOffsets ?? []) {
+    const list = proposedByBucket.get(offset.bucketId) ?? [];
+    list.push(offset);
+    proposedByBucket.set(offset.bucketId, list);
+  }
   for (const b of buckets) {
     sliceEffectsByBucket.set(b.id, applyBudgetMonthCloseOffsets(
       bucketSliceEffects(legs, b.id, b.currency), b.currency,
-      paymentBucketIds.has(b.id) ? [] : closeOffsets.get(b.id) ?? [],
+      paymentBucketIds.has(b.id) ? [] : [...closeOffsets.get(b.id) ?? [], ...proposedByBucket.get(b.id) ?? []],
     ));
   }
 

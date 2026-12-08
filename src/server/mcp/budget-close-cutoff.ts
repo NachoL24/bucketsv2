@@ -26,3 +26,23 @@ export const budgetCloseCutoffToolDefinition = {
     },
   },
 };
+
+
+export const budgetMonthCloseCandidateToolDefinition = {
+  name: "preview_budget_month_close_candidate",
+  description: "Read-only preview, for the prior month only, of resetting ordinary envelope carry. Compares independently reported cash balances, keeps recorded next-month activity and protected envelopes, and shows one budget balance before and after with debts and reimbursements carried separately. This preview cannot apply a close, save information, or move money. Do not infer protected IDs or balances. Pass [] for accountAnchors if no independently obtained balances are available; missing evidence is explicit. Credit statements are not required for cash accounts.",
+  inputSchema: {
+    type: "object", additionalProperties: false,
+    required: ["month", "accountAnchors", "protectedAccountIds", "protectedBuckets"],
+    properties: {
+      month: budgetCloseCutoffToolDefinition.inputSchema.properties.month,
+      accountAnchors: { ...budgetCloseCutoffToolDefinition.inputSchema.properties.accountAnchors, minItems: 0 },
+      protectedAccountIds: { type: "array", maxItems: 100, uniqueItems: true,
+        items: { type: "string", format: "uuid" } },
+      protectedBuckets: { type: "array", maxItems: 100, items: {
+        type: "object", additionalProperties: false, required: ["bucketId"],
+        properties: { bucketId: { type: "string", format: "uuid" }, backingAccountId: { type: "string", format: "uuid" } },
+      } },
+    },
+  },
+};

@@ -1,10 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
+import { handleToolCall } from "@/server/mcp/tools";
+import { appRouter } from "@/server/trpc/router";
+import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
 import { bucketSlicesFor } from "./bucket-queries";
 import { bucketDetailForUser } from "./details";
 import { createMovement } from "./movements";
+import { createCreditCard } from "./credit-cards";
+import { readBudgetMonthCloseCandidate, readBudgetMonthCloseLedgerRevision } from "./budget-month-close-candidate";
 import { getOverview } from "./overview";
 import { budgetMonthCloseRevision, persistBudgetMonthClose } from "./budget-month-close-confirmation";
 import { summarizeSpendableBudget } from "./spendable-budget";
@@ -12,6 +17,73 @@ import { summarizeSpendableBudget } from "./spendable-budget";
 beforeEach(resetDb);
 
 describe("monthly close receipts in PostgreSQL", () => {
+  it("invalidates previews when two edits net to the same allocation, not when another owner changes", async () => {
+    const owner = (email: string) => db.user.create({ data: { email, passwordHash: "synthetic" } });
+    const [user, other] = await Promise.all([owner("revision@test.invalid"), owner("other@test.invalid")]);
+    const bucket = (userId: string, name: string) => db.bucket.create({ data: { userId, name, currency: "ARS" } });
+    const [a, b] = await Promise.all([bucket(user.id, "A"), bucket(user.id, "B")]);
+    const periodStart = new Date("2024-11-01T00:00:00Z");
+    const period = (bucketId: string, allocated: string) => db.bucketPeriod.create({ data: { bucketId, periodStart, allocated } });
+    const [one, two] = await Promise.all([period(a.id, "10"), period(b.id, "15")]);
+    const read = () => db.$transaction(tx => readBudgetMonthCloseLedgerRevision(tx, user.id, "2024-12", new Date("2025-01-01T00:00:00Z")));
+    const initial = await read();
+    await period((await bucket(other.id, "Other owner's bucket")).id, "100");
+    expect(await read()).toBe(initial);
+    await db.$transaction([
+      db.bucketPeriod.update({ where: { id: one.id }, data: { allocated: "12" } }),
+      db.bucketPeriod.update({ where: { id: two.id }, data: { allocated: "13" } }),
+    ]);
+    expect(await read()).not.toBe(initial);
+  });
+
+  it("previews returned budget without losing protection, card debt or planned installments", async () => {
+    const user = await db.user.create({ data: { email: "projection@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
+    const account = await db.account.create({ data: {
+      userId: user.id, name: "Test bank", type: "bank", currency: "ARS", createdAt: new Date("2024-10-01T00:00Z"),
+    } });
+    const { account: card } = await createCreditCard(db, user.id, { name: "Test card", currency: "ARS" });
+    const bucket = await db.bucket.create({ data: { userId: user.id, name: "Ordinary", currency: "ARS", createdAt: new Date("2024-10-01T00:00Z") } });
+    const emergency = await db.bucket.create({ data: { userId: user.id, name: "Protected", currency: "ARS", createdAt: new Date("2024-10-01T00:00Z") } });
+    const periodStart = new Date("2024-11-01T00:00Z");
+    await db.bucketPeriod.createMany({ data: [
+      { bucketId: bucket.id, periodStart, allocated: "100" },
+      { bucketId: emergency.id, periodStart, allocated: "30" },
+    ] });
+    await createMovement(db, user.id, { type: "income", accountToId: account.id, amountTo: "500",
+      occurredAt: "2024-11-05T12:00:00.000Z" });
+    await db.movement.create({ data: { userId: user.id, type: "credit_expense", accountToId: card.id,
+      currencyTo: "ARS", amountTo: "40", occurredAt: new Date("2024-11-20T00:00Z") } });
+    await db.installmentSeries.create({ data: { userId: user.id, cardId: card.id, bucketId: bucket.id, currency: "ARS",
+      description: "Synthetic installment", total: "50", count: 1,
+      items: { create: { number: 1, dueDate: new Date("2024-12-23T00:00Z"), amount: "50" } },
+    } });
+    const candidate = await db.$transaction(tx => readBudgetMonthCloseCandidate(tx, user.id, {
+      month: "2024-11", accountAnchors: [{ accountId: account.id, currency: "ARS", opening: "0", closing: "500" }],
+      protectedAccountIds: [], protectedBuckets: [{ bucketId: emergency.id }],
+    }, new Date("2024-12-08T12:00Z")));
+    expect(candidate.snapshot.currentBudget).toMatchObject({
+      currency: "ARS", totalSpendable: "380", toAssignBefore: "330", toAssignAfter: "380",
+      carried: { protected: "30", postedCardDebt: "40", plannedInstallments: "50" },
+    });
+    expect(candidate.blockers).toContain("OBLIGATION_AND_BALANCE_INTEGRATION_REQUIRED");
+    expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
+  });
+
+  it("returns the same preview in authenticated web and MCP without creating a close", async () => {
+    const user = await db.user.create({ data: { email: "parity@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
+    const now = new Date();
+    const previous = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+    const input = { month: previous.toISOString().slice(0, 7), accountAnchors: [],
+      protectedAccountIds: [], protectedBuckets: [] };
+    const ctx = await createTRPCContext({ session: { user: { id: user.id }, expires: "2099-01-01" } });
+    const web = await appRouter.createCaller(ctx).overview.previewBudgetMonthCloseCandidate(input);
+    const mcp = await handleToolCall(db, user.id, "preview_budget_month_close_candidate", input, ["buckets:read"]);
+    expect(mcp).toEqual(web);
+    expect(web).toMatchObject({ mode: "read_only", canApply: false,
+      blockers: ["OBLIGATION_AND_BALANCE_INTEGRATION_REQUIRED"] });
+    expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
+  });
+
   it("moves the carried budget allocation once without rewriting cash or new-month spending", async () => {
     const user = await db.user.create({ data: { email: `${randomUUID()}@test.invalid`, passwordHash: "synthetic", timezone: "UTC" } });
     const account = await db.account.create({ data: { userId: user.id, name: "Test bank", type: "bank", currency: "ARS" } });
@@ -25,10 +97,10 @@ describe("monthly close receipts in PostgreSQL", () => {
       { bucketId: emergency.id, periodStart, allocated: "30" },
     ] });
     await createMovement(db, user.id, {
-      type: "income", accountToId: account.id, amountTo: "300", occurredAt: new Date("2024-11-05T12:00Z"),
+      type: "income", accountToId: account.id, amountTo: "300", occurredAt: "2024-11-05T12:00:00.000Z",
     });
     await createMovement(db, user.id, {
-      type: "expense", accountFromId: account.id, bucketId: bucket.id, amountFrom: "20", occurredAt: cutoff,
+      type: "expense", accountFromId: account.id, bucketId: bucket.id, amountFrom: "20", occurredAt: cutoff.toISOString(),
     });
     const protect = { protectedBuckets: [{ bucketId: emergency.id }], protectedAccountIds: [] };
     const before = await getOverview(db, user.id);

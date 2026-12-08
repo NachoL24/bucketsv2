@@ -78,6 +78,20 @@ describe("budget-only exchange allocations on isolated PostgreSQL", () => {
     await expect(allocateExchange(db, userId, { ...input, budgetMonth: currentMonth, previewToken: preview.previewToken })).rejects.toMatchObject({ code: "CONFLICT" });
   });
 
+  it("uses the effective opening in FX previews and keeps closed periods immutable", async () => {
+    const currentMonth = formatInTimeZone(new Date(), "America/Argentina/Buenos_Aires", "yyyy-MM");
+    await db.movement.update({ where: { id: exchangeId }, data: { occurredAt: new Date("2026-01-16T14:00:00Z") } });
+    await db.budgetMonthClose.create({ data: {
+      userId, month: "2026-01", cutoff: new Date("2026-02-01T03:00:00Z"), currency: "ARS",
+      previewHash: "a".repeat(64), formatVersion: 1,
+      snapshot: { offsets: [{ bucketId, currency: "USD", amount: "-300" }] },
+    } });
+    await expect(previewExchangeAllocation(db, userId, { ...command(), budgetMonth: "2026-01" }))
+      .rejects.toThrow("ya quedó incluido en un cierre");
+    const current = await previewExchangeAllocation(db, userId, { ...command(), budgetMonth: currentMonth });
+    expect(current.monthImpact.at(-1)?.buckets[0].slices).toContainEqual({ currency: "USD", before: "600", after: "200" });
+  });
+
   it("rejects months outside the interval and reserves that were not available at the historical close", async () => {
     await db.movement.update({ where: { id: exchangeId }, data: { occurredAt: new Date("2026-01-16T14:00:00Z") } });
     await db.bucketPeriod.updateMany({ where: { bucketId }, data: { periodStart: new Date("2026-02-01") } });
