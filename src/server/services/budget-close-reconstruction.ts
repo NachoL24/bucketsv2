@@ -82,7 +82,7 @@ export function reconstructCurrentLedgerAtClose(input: {
         // Even a previously uncovered charge can change coverage if this was new money.
         return (ambiguousFunding || firmAtRisk || reserveAtRisk) && leg.bucketToId ? [leg.bucketToId] : [];
       }))].sort();
-      const followingEffects = bucketSliceEffects(following, id, currency);
+      const followingEffects = effectsAt(following, offsets.filter(row => row.kind === "restart" && row.cutoff >= input.cutoff && row.cutoff < input.followingEnd));
       return {
         id, name, currency, paymentEnvelope: paymentEnvelopeIds.has(id),
         openingLedger: nativeSlices(combineSlices(currency, periods.filter((row) => row.periodStart < input.periodStart),

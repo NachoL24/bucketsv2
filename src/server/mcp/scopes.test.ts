@@ -19,6 +19,8 @@ describe("MCP OAuth scope boundary", () => {
     expect(requiredToolScope("preview_budget_close")).toBe("buckets:read");
     expect(requiredToolScope("get_budget_close_cutoff")).toBe("buckets:read");
     expect(requiredToolScope("get_budget_close_draft")).toBe("buckets:read");
+    expect(requiredToolScope("preview_budget_reset_now")).toBe("buckets:read");
+    expect(requiredToolScope("confirm_budget_reset_now")).toBe("buckets:write");
     expect(requiredToolScope("save_budget_close_draft")).toBe("buckets:write");
     const writes = toolDefinitions.filter((tool) => requiredToolScope(tool.name) === "buckets:write");
     expect(writes).toHaveLength(43);

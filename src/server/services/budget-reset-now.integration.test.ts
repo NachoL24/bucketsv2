@@ -1,9 +1,16 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { handleToolCall } from "@/server/mcp/tools";
+import { appRouter } from "@/server/trpc/router";
+import { createTRPCContext } from "@/server/trpc/context";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
 import { createCreditCard } from "./credit-cards";
 import { createMovement } from "./movements";
 import { previewBudgetResetNow } from "./budget-reset-now-candidate";
+import { confirmBudgetResetNow, quoteBudgetResetNow } from "./budget-reset-now-confirmation";
+import { getOverview } from "./overview";
+import { bucketDetailForUser } from "./details";
+import { bucketSlicesFor } from "./bucket-queries";
 
 beforeEach(resetDb);
 
@@ -47,4 +54,74 @@ describe("exact budget restart preview", () => {
     expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
     expect(await db.movement.count({ where: { userId: user.id } })).toBe(3);
   });
+
+  it("rejects stale quotes, applies once on concurrent retry, and keeps activity after the adjustment", async () => {
+    const user = await db.user.create({ data: { email: "restart@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
+    const bucket = await db.bucket.create({ data: { userId: user.id, name: "Ordinary", currency: "ARS" } });
+    const account = await db.account.create({ data: { userId: user.id, name: "Bank", type: "bank", currency: "ARS" } });
+    const protection = { protectedAccountIds: [], protectedBuckets: [] };
+    const at = new Date("2024-12-08T12:00Z");
+    const before = new Date(+at - 1);
+    const quoteAt = new Date(+at + 100);
+    const confirmAt = new Date(+at + 200);
+    const periodStart = new Date("2024-12-01T00:00Z");
+    await db.bucketPeriod.create({ data: { bucketId: bucket.id, periodStart, allocated: "100" } });
+    await createMovement(db, user.id, { type: "income", accountToId: account.id, amountTo: "300", occurredAt: before.toISOString() });
+    const quote = await quoteBudgetResetNow(db, user.id, protection, at);
+    expect(quote.revision).toMatch(/^[a-f0-9]{64}$/);
+    await createMovement(db, user.id, {
+      type: "expense", accountFromId: account.id, bucketId: bucket.id, amountFrom: "15", occurredAt: quoteAt.toISOString(),
+    });
+    const confirmedInput = (input: typeof quote) => ({
+      protection, revision: input.revision, quotedAt: input.quotedAt, confirm: true,
+    });
+    await expect(confirmBudgetResetNow(db, user.id, confirmedInput(quote), confirmAt)).rejects.toMatchObject({ code: "CONFLICT" });
+    const fresh = await quoteBudgetResetNow(db, user.id, protection, quoteAt);
+    const accountsBefore = (await getOverview(db, user.id)).accounts;
+    const [first, retry] = await Promise.all([
+      confirmBudgetResetNow(db, user.id, confirmedInput(fresh), confirmAt),
+      confirmBudgetResetNow(db, user.id, confirmedInput(fresh), confirmAt),
+    ]);
+    expect(first).toEqual(retry);
+    expect(await db.budgetReset.count({ where: { userId: user.id } })).toBe(1);
+    expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
+    expect((await getOverview(db, user.id)).accounts).toEqual(accountsBefore);
+    expect((await bucketSlicesFor(db, bucket.id, user.id)).firm.toFixed()).toBe("0");
+
+    await db.bucketPeriod.updateMany({ where: { bucketId: bucket.id }, data: { allocated: "120" } });
+    await createMovement(db, user.id, { type: "expense", accountFromId: account.id, bucketId: bucket.id, amountFrom: "3",
+      occurredAt: new Date(+confirmAt + 1000).toISOString() });
+    const detail = await bucketDetailForUser(db, user.id, bucket.id);
+    expect(detail.available).toBe("17");
+    expect(detail.history[0]).toMatchObject({ month: "2024-12-01", spent: "18", available: "17", restartAdjustment: "-85" });
+    expect(detail.history[0].openingAdjustment).toBeUndefined();
+  });
+
+
+  it("uses the same preview and receipt in web and MCP and rejects read-scope writes", async () => {
+    const user = await db.user.create({ data: { email: "restart-parity@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
+    const account = await db.account.create({ data: { userId: user.id, name: "Bank", type: "bank", currency: "ARS" } });
+    const bucket = await db.bucket.create({ data: { userId: user.id, name: "Ordinary", currency: "ARS" } });
+    await db.bucketPeriod.create({ data: { bucketId: bucket.id, periodStart: new Date("2024-12-01T00:00Z"), allocated: "90" } });
+    await createMovement(db, user.id, { type: "income", accountToId: account.id, amountTo: "100", occurredAt: "2024-12-05T00:00:00Z" });
+    const ctx = await createTRPCContext({ session: { user: { id: user.id }, expires: "2099-01-01" } });
+    const userApi = appRouter.createCaller(ctx);
+    const protection = { protectedAccountIds: [], protectedBuckets: [] };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2024-12-08T12:30:00Z"));
+    try {
+      const web = await userApi.overview.quoteBudgetResetNow(protection);
+      const mcp = await handleToolCall(db, user.id, "preview_budget_reset_now", protection, ["buckets:read"]);
+      expect(mcp).toEqual(web);
+      if (!web.revision) throw new Error("missing revision");
+      const input = { protection, quotedAt: web.quotedAt, revision: web.revision, confirm: true as const };
+      await expect(handleToolCall(db, user.id, "confirm_budget_reset_now", input, ["buckets:read"])).rejects.toThrow(/write/);
+      expect(await db.budgetReset.count({ where: { userId: user.id } })).toBe(0);
+      const result = await userApi.overview.confirmBudgetResetNow(input);
+      expect(await handleToolCall(db, user.id, "confirm_budget_reset_now", input, ["buckets:write"])).toEqual(result);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
 });

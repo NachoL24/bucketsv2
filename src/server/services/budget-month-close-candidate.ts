@@ -44,7 +44,7 @@ export async function readBudgetMonthCloseLedgerRevision(
   tx: Prisma.TransactionClient, userId: string, nextMonth: string, horizon: Date,
 ) {
   const orderBy = { id: "asc" } as const;
-  const [accounts, buckets, movements, allocations, statements, recoveries, installments, contacts, offsets, previousCloses] =
+  const [accounts, buckets, movements, allocations, statements, recoveries, installments, contacts, offsets, previousCloses, previousResets] =
     await Promise.all([
       tx.account.findMany({ where: { userId }, orderBy,
         select: { id: true, type: true, currency: true, paymentBucketId: true, updatedAt: true } }),
@@ -71,9 +71,10 @@ export async function readBudgetMonthCloseLedgerRevision(
         select: { id: true, contactId: true, currency: true, amount: true, payableMovementIds: true, cancelledAt: true } }),
       tx.budgetMonthClose.findMany({ where: { userId }, orderBy: { month: "asc" },
         select: { month: true, previewHash: true } }),
+      tx.budgetReset.findMany({ where: { userId }, orderBy: { month: "asc" }, select: { month: true, previewHash: true } }),
     ]);
   return createHash("sha256").update(JSON.stringify([
-    accounts, buckets, movements, allocations, statements, recoveries, installments, contacts, offsets, previousCloses,
+    accounts, buckets, movements, allocations, statements, recoveries, installments, contacts, offsets, previousCloses, previousResets,
   ])).digest("hex");
 }
 

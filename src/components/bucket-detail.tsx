@@ -768,6 +768,7 @@ export function BucketDetail({ id }: { id: string }) {
                     <td className="px-3 py-2">
                       {row.month.slice(0, 7)}
                       {row.openingAdjustment !== undefined && <span className="block text-xs text-muted-foreground">Apertura con cierre</span>}
+                      {row.restartAdjustment !== undefined && <span className="block text-xs text-muted-foreground">Reinicio: {formatCurrency(row.restartAdjustment, d.currency)}</span>}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">
                       {formatCurrency(row.allocated, d.currency)}
