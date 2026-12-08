@@ -44,8 +44,8 @@ type Evaluate = (tx: Prisma.TransactionClient, userId: string, month: string) =>
 
 /** Server-only persistence primitive. The owner comes from authenticated
  * context and the evaluator and canonical choiceKey are entirely server-side.
- * Do not wire this to web/MCP before the applied snapshot is consumed by the
- * budget readers and historical edits are handled. */
+ * The caller must use the same evaluator as preview. The stored offsets are
+ * consumed by budget readers and historical edits are guarded by PostgreSQL. */
 export async function persistBudgetMonthClose(
   db: PrismaClient, userId: string, input: Input, evaluate: Evaluate,
 ) {

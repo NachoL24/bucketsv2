@@ -12,6 +12,8 @@ const normalize = (part: string) => part.trim().replace(",", ".") || undefined;
 const notices: Record<string, string> = {
   ALREADY_CLOSED: "Este mes ya se cerró. El saldo actual ya incluye esa apertura.",
   CASH_ANCHORS_UNVERIFIED: "Faltan saldos de extracto o hay diferencias de caja.",
+  NEXT_MONTH_ALREADY_RESET: "El mes siguiente ya tiene un reinicio. No se pueden superponer los dos ajustes.",
+  UNSUPPORTED_ADJUSTMENT_SIZE: "Hay un ajuste que no se puede guardar con la precisión admitida.",
   NEXT_MONTH_IS_NOT_CURRENT: "Esta apertura no corresponde al mes actual.",
   ENVELOPE_RECALCULATION_REQUIRED: "Hay fondeos o reservas de tarjeta que requieren revisión.",
   MISSING_BUDGET_REFERENCE: "Falta la cotización de referencia para expresar todo en una moneda.",
@@ -24,18 +26,25 @@ export function HistoricalBudgetProjection({ month, accounts, protection }: {
   month: string; accounts: Account[]; protection: Protection;
 }) {
   const preview = api.overview.previewBudgetMonthCloseCandidate.useMutation();
+  const utils = api.useUtils();
+  const confirmation = api.overview.confirmBudgetMonthClose.useMutation({
+    onSuccess: () => { void utils.invalidate(); },
+  });
   const [fields, setFields] = useState<Record<string, BalanceFields>>({});
-  const [submitted, setSubmitted] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState<{ key: string; plan: Parameters<typeof preview.mutate>[0] } | null>(null);
+  const [approvedKey, setApprovedKey] = useState<string | null>(null);
   const key = JSON.stringify({ month, fields, protection });
-  const visible = submitted === key;
+  const visible = submitted?.key === key;
+  const approved = approvedKey === key;
   const snapshot = visible && !preview.isPending && !preview.isError ? preview.data?.snapshot : undefined;
   const budget = snapshot?.currentBudget;
   const cash = accounts.filter(a => a.type !== "credit_card" && a.relevantAtCutoff);
   const number = (value: string | null) => value === null || !budget
     ? "Sin estimar" : formatNativeCurrency(value, budget.currency);
-  const field = (id: string, which: keyof BalanceFields, value: string) => setFields(previous => ({
-    ...previous, [id]: { ...(previous[id] ?? blank), [which]: value },
-  }));
+  const field = (id: string, which: keyof BalanceFields, value: string) => {
+    setApprovedKey(null);
+    setFields(previous => ({ ...previous, [id]: { ...(previous[id] ?? blank), [which]: value } }));
+  };
   return (
     <details className="space-y-3 rounded-md border border-border px-3 py-2">
       <summary className="min-h-11 cursor-pointer content-center font-medium">Comparar extractos y ver la apertura</summary>
@@ -48,8 +57,11 @@ export function HistoricalBudgetProjection({ month, accounts, protection }: {
           return [{ accountId: id, currency, opening: normalize(opening), closing: normalize(closing) }];
         });
         preview.reset();
-        setSubmitted(key);
-        preview.mutate({ month, accountAnchors, ...protection });
+        confirmation.reset();
+        setApprovedKey(null);
+        const plan = { month, accountAnchors, ...protection };
+        setSubmitted({ key, plan });
+        preview.mutate(plan);
       }}>
         <p className="text-muted-foreground">Cargá los saldos de caja al inicio y al final del mes, en la moneda de la cuenta. Para proteger ahorro, elegí las cuentas y sobres en el formulario de abajo. Las tarjetas se revisan por resumen.</p>
         {cash.map(({ id, name, currency }) => {
@@ -73,7 +85,7 @@ export function HistoricalBudgetProjection({ month, accounts, protection }: {
             </fieldset>
           );
         })}
-        <button type="submit" disabled={preview.isPending}
+        <button type="submit" disabled={preview.isPending || confirmation.isPending}
           className="min-h-11 rounded border border-border px-3 disabled:opacity-50">Calcular apertura</button>
       </form>
       {visible && preview.isPending && <p role="status">Calculando apertura…</p>}
@@ -103,7 +115,24 @@ export function HistoricalBudgetProjection({ month, accounts, protection }: {
               {snapshot.installments.possibleOverlaps.map(item => <li key={item.id}>{formatNativeCurrency(item.amount, item.currency)} · {item.dueOn}. Encontré {item.charges.length} cargo(s) por el mismo importe.</li>)}
             </ul> : null}
           </details>
-          <p className="text-muted-foreground">Es una simulación. No se cambiaron saldos, sobres ni movimientos.</p>
+          {confirmation.isSuccess ? <p role="status">Cierre guardado para {confirmation.data.month}. No se movió plata.</p>
+            : <p className="text-muted-foreground">Es una simulación. No se cambiaron saldos, sobres ni movimientos.</p>}
+          {!confirmation.isSuccess && preview.data?.canApply && preview.data.previewHash && submitted && (
+            <div className="space-y-2">
+              <p className="text-muted-foreground">Una vez cerrado, no se pueden agregar ni editar movimientos monetarios anteriores al corte ni el fondeo del período cerrado. Anotá cualquier corrección antes de aplicar.</p>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={approved && visible} onChange={event => setApprovedKey(event.currentTarget.checked ? key : null)} />
+                Confirmo este cierre y los importes de la vista previa.
+              </label>
+              <button type="button" className="min-h-11 rounded border border-border px-3 disabled:opacity-50"
+                disabled={!approved || confirmation.isPending || confirmation.isError}
+                onClick={() => {
+                  const previewHash = preview.data?.previewHash;
+                  if (approved && visible && previewHash) confirmation.mutate({ plan: submitted.plan, previewHash, confirm: true });
+                }}>Aplicar cierre mensual</button>
+              {confirmation.isError && <p role="alert">No se pudo cerrar. Volvé a calcular la apertura antes de reintentar.</p>}
+            </div>
+          )}
         </div>
       )}
     </details>

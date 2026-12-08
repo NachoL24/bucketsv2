@@ -30,7 +30,7 @@ export const budgetCloseCutoffToolDefinition = {
 
 export const budgetMonthCloseCandidateToolDefinition = {
   name: "preview_budget_month_close_candidate",
-  description: "Read-only preview, for the prior month only, of resetting ordinary envelope carry. Compares independently reported cash balances, keeps recorded next-month activity and protected envelopes, and shows one budget balance before and after with debts and reimbursements carried separately. This preview cannot apply a close, save information, or move money. Do not infer protected IDs or balances. Pass [] for accountAnchors if no independently obtained balances are available; missing evidence is explicit. Credit statements are not required for cash accounts.",
+  description: "Read-only preview, for the prior month only, of resetting ordinary envelope carry. Compares independently reported cash balances, keeps recorded next-month activity and protected envelopes, and shows one budget balance before and after with debts and reimbursements carried separately. This preview cannot apply a close, save information, or move money. When canApply is true, show the snapshot and request explicit approval before calling confirm_budget_month_close. Do not infer protected IDs or balances. Pass [] for accountAnchors if no independently obtained balances are available; missing evidence is explicit. Credit statements are not required for cash accounts.",
   inputSchema: {
     type: "object", additionalProperties: false,
     required: ["month", "accountAnchors", "protectedAccountIds", "protectedBuckets"],
@@ -74,3 +74,16 @@ export const budgetResetNowToolDefinitions = [
     },
   },
 ];
+
+export const confirmBudgetMonthCloseToolDefinition = {
+  name: "confirm_budget_month_close",
+  description: "Apply the exact reviewed historical monthly close. Requires explicit user approval of the current preview, the same plan and previewHash, and confirm=true. Before approval explain that earlier monetary movements and funding will be locked. A changed preview requires new user approval; an identical retry returns the same receipt. Does not move money or pay cards.",
+  inputSchema: {
+    type: "object", additionalProperties: false, required: ["plan", "previewHash", "confirm"],
+    properties: {
+      plan: budgetMonthCloseCandidateToolDefinition.inputSchema,
+      previewHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
+      confirm: { type: "boolean", const: true },
+    },
+  },
+};

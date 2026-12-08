@@ -112,7 +112,7 @@ describe("monthly close receipts in PostgreSQL", () => {
     expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
   });
 
-  it("returns the same preview in authenticated web and MCP without creating a close", async () => {
+  it("shows the same read-only preview and applies one receipt through web and MCP", async () => {
     const user = await db.user.create({ data: { email: "parity@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
     const now = new Date();
     const previous = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
@@ -122,8 +122,35 @@ describe("monthly close receipts in PostgreSQL", () => {
     const web = await appRouter.createCaller(ctx).overview.previewBudgetMonthCloseCandidate(input);
     const mcp = await handleToolCall(db, user.id, "preview_budget_month_close_candidate", input, ["buckets:read"]);
     expect(mcp).toEqual(web);
-    expect(web).toMatchObject({ mode: "read_only", canApply: false,
-      blockers: [] });
+    expect(web).toMatchObject({ mode: "read_only", canApply: true,
+      blockers: [], previewHash: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
+    const confirmation = { plan: input, previewHash: web.previewHash!, confirm: true as const };
+    await expect(handleToolCall(db, user.id, "confirm_budget_month_close", confirmation, ["buckets:read"])).rejects.toThrow(/write/);
+    const [webReceipt, mcpReceipt] = await Promise.all([
+      appRouter.createCaller(ctx).overview.confirmBudgetMonthClose(confirmation),
+      handleToolCall(db, user.id, "confirm_budget_month_close", confirmation, ["buckets:write"]),
+    ]);
+    expect(webReceipt).toEqual(mcpReceipt);
+    expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(1);
+  });
+
+  it("will not apply the historical offsets when the opening month was reset separately", async () => {
+    const user = await db.user.create({ data: { email: "already-reset@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
+    const now = new Date();
+    const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+    const input = { month, accountAnchors: [], protectedAccountIds: [], protectedBuckets: [] };
+    const api = appRouter.createCaller(await createTRPCContext({ session: { user: { id: user.id }, expires: "2099-01-01" } }));
+    const quoted = await api.overview.previewBudgetMonthCloseCandidate(input);
+    expect(quoted.canApply).toBe(true);
+    await db.budgetReset.create({ data: {
+      userId: user.id, month: now.toISOString().slice(0, 7), cutoff: now, currency: "ARS", formatVersion: 1,
+      previewHash: "0".repeat(64), snapshot: { offsets: [], nativeCashOffsets: [] },
+    } });
+    const next = await api.overview.previewBudgetMonthCloseCandidate(input);
+    expect(next).toMatchObject({ canApply: false, previewHash: null, blockers: ["NEXT_MONTH_ALREADY_RESET"] });
+    await expect(api.overview.confirmBudgetMonthClose({ plan: input, previewHash: quoted.previewHash!, confirm: true }))
+      .rejects.toMatchObject({ code: "CONFLICT" });
     expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
   });
 

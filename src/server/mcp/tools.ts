@@ -4,8 +4,8 @@ import { reimbursementConfirmationTools, handleReimbursementConfirmationTool } f
 import { cardStatementTools, handleCardStatementTool } from "./card-statements";
 import { contactBudgetOffsetToolDefinitions, handleContactBudgetOffsetTool } from "./contact-budget-offsets";
 import { contactReceiptTools, handleContactReceiptTool } from "./contact-receipts";
-import { budgetCloseCutoffToolDefinition, budgetMonthCloseCandidateToolDefinition, budgetResetNowToolDefinitions } from "./budget-close-cutoff";
-import { previewBudgetMonthCloseCandidate } from "../services/budget-month-close-candidate";
+import { budgetCloseCutoffToolDefinition, budgetMonthCloseCandidateToolDefinition, confirmBudgetMonthCloseToolDefinition, budgetResetNowToolDefinitions } from "./budget-close-cutoff";
+import { confirmBudgetMonthClose, previewBudgetMonthCloseCandidate } from "../services/budget-month-close-candidate";
 import { getBudgetCloseCutoff } from "../services/budget-close-cutoff";
 import { budgetCloseDraftToolDefinitions } from "./budget-close-draft";
 import { getBudgetCloseDraft, saveBudgetCloseDraft } from "../services/budget-close-draft";
@@ -51,6 +51,7 @@ export const toolDefinitions = [
   ...contactReceiptTools,
   budgetCloseCutoffToolDefinition,
   budgetMonthCloseCandidateToolDefinition,
+  confirmBudgetMonthCloseToolDefinition,
   ...budgetResetNowToolDefinitions,
   ...installmentToolDefinitions,
   spendableBudgetToolDefinition,
@@ -608,6 +609,7 @@ export async function handleToolCall(
     case "preview_budget_close": return getBudgetClosePreview(db, userId, args);
     case "get_budget_close_cutoff": return getBudgetCloseCutoff(db, userId, args);
     case "preview_budget_month_close_candidate": return previewBudgetMonthCloseCandidate(db, userId, args);
+    case "confirm_budget_month_close": return confirmBudgetMonthClose(db, userId, args);
     case "get_budget_close_draft": return getBudgetCloseDraft(db, userId);
     case "save_budget_close_draft": return saveBudgetCloseDraft(db, userId, args);
     case "convert_expense_to_installments":
