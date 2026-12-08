@@ -17,6 +17,7 @@ it("returns correctly converted history through get_bucket_detail", async () => 
     movement: { findMany: vi.fn().mockResolvedValue([]) },
     account: { findFirst: vi.fn().mockResolvedValue(null) },
     budgetMonthClose: { findMany: vi.fn().mockResolvedValue([]) },
+    budgetReset: { findMany: vi.fn().mockResolvedValue([]) },
   };
   const result = await handleToolCall(db as unknown as PrismaClient, "user", "get_bucket_detail", { id: "bucket" });
   expect(result).toMatchObject({
@@ -40,6 +41,7 @@ it("shows zero spending and no change to envelope availability for a fully reimb
     }]) },
     account: { findFirst: vi.fn().mockResolvedValue(null) },
     budgetMonthClose: { findMany: vi.fn().mockResolvedValue([]) },
+    budgetReset: { findMany: vi.fn().mockResolvedValue([]) },
   };
   const result = await handleToolCall(db as unknown as PrismaClient, "user", "get_bucket_detail", { id: "bucket" }, ["buckets:read"]);
   expect(result).toMatchObject({

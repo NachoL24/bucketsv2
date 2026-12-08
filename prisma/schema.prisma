@@ -110,6 +110,7 @@ model User {
   categorizationRules CategorizationRule[]
   budgetCloseDrafts    BudgetCloseDraft[]
   budgetMonthCloses    BudgetMonthClose[]
+  budgetResets         BudgetReset[]
 
   @@map("users")
 }
@@ -770,6 +771,22 @@ model BudgetMonthClose {
 
   @@id([userId, month], map: "budget_month_closes_pkey")
   @@map("budget_month_closes")
+}
+
+// A budget restart is a dated envelope adjustment, not a reconciled month close.
+model BudgetReset {
+  userId        String   @map("user_id") @db.Uuid
+  month         String
+  cutoff        DateTime @db.Timestamptz
+  currency      Currency
+  formatVersion Int      @map("format_version")
+  previewHash   String   @map("preview_hash")
+  snapshot      Json
+  confirmedAt   DateTime @default(now()) @map("confirmed_at") @db.Timestamptz
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, month])
+  @@map("budget_resets")
 }
 
 model ContactBudgetOffset {

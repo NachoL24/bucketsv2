@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { BudgetRestart } from "./budget-restart";
 import { HistoricalEnvelopeOpening } from "./historical-envelope-opening";
 import { HistoricalCardCheck } from "./historical-card-check";
 import { HistoricalBudgetProjection } from "./historical-budget-projection";
@@ -225,6 +226,7 @@ export default function BudgetClosePage() {
           </button>
         </form>
       )}
+      {overview.data && <BudgetRestart key={JSON.stringify(protection)} protection={protection} />}
       {request && query.isError && <p role="alert">No pude calcular el cierre. Revisá la selección y volvé a intentar. Si cambió el mes o la moneda del presupuesto, volvé a cargar la propuesta.</p>}
       {fixedPlan && (
         <form className="space-y-3 rounded-xl border border-border bg-card p-4"

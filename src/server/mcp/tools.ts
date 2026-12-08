@@ -1,9 +1,10 @@
+import { confirmBudgetResetNow, quoteBudgetResetNow } from "../services/budget-reset-now-confirmation";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { reimbursementConfirmationTools, handleReimbursementConfirmationTool } from "./reimbursement-confirmations";
 import { cardStatementTools, handleCardStatementTool } from "./card-statements";
 import { contactBudgetOffsetToolDefinitions, handleContactBudgetOffsetTool } from "./contact-budget-offsets";
 import { contactReceiptTools, handleContactReceiptTool } from "./contact-receipts";
-import { budgetCloseCutoffToolDefinition, budgetMonthCloseCandidateToolDefinition } from "./budget-close-cutoff";
+import { budgetCloseCutoffToolDefinition, budgetMonthCloseCandidateToolDefinition, budgetResetNowToolDefinitions } from "./budget-close-cutoff";
 import { previewBudgetMonthCloseCandidate } from "../services/budget-month-close-candidate";
 import { getBudgetCloseCutoff } from "../services/budget-close-cutoff";
 import { budgetCloseDraftToolDefinitions } from "./budget-close-draft";
@@ -50,6 +51,7 @@ export const toolDefinitions = [
   ...contactReceiptTools,
   budgetCloseCutoffToolDefinition,
   budgetMonthCloseCandidateToolDefinition,
+  ...budgetResetNowToolDefinitions,
   ...installmentToolDefinitions,
   spendableBudgetToolDefinition,
   ...cardPaymentToolDefinitions,
@@ -596,6 +598,8 @@ export async function handleToolCall(
 ): Promise<any> {
   assertToolScope(toolName, scopes);
   switch (toolName) {
+    case "preview_budget_reset_now": return quoteBudgetResetNow(db, userId, args);
+    case "confirm_budget_reset_now": return confirmBudgetResetNow(db, userId, args);
     case "list_reimbursement_confirmations":
     case "save_reimbursement_confirmation": return handleReimbursementConfirmationTool(db, userId, toolName, args);
     case "list_card_cycles":

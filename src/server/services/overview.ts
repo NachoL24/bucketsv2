@@ -25,7 +25,7 @@ import {
 // como STRING (no Prisma.Decimal): el tipo del cliente coincide con el runtime.
 // Calcula todo con UNA query de movimientos + una de períodos + reducers en memoria.
 export async function getOverview(db: PrismaClient | Prisma.TransactionClient, userId: string,
-  options?: { asOf?: Date; ledgerThrough?: { instant: Date; periodStart: Date }; proposedOffsets?: readonly { bucketId: string; currency: string; amount: string }[] },
+  options?: { asOf?: Date; includeSettledEnvelopePositions?: boolean; ledgerThrough?: { instant: Date; periodStart: Date }; proposedNativeCashOffsets?: readonly { bucketId: string; currency: string; amount: string }[]; proposedOffsets?: readonly { bucketId: string; currency: string; amount: string }[] },
 ) {
   const through = options?.ledgerThrough;
   const movementFilter = { userId, ...(through ? { occurredAt: { lte: through.instant } } : {}) };
@@ -114,6 +114,20 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
     isPaymentBucket: paymentBucketIds.has(b.id),
   }));
 
+  const settledEnvelopePositions = options?.includeSettledEnvelopePositions ? (() => {
+    const settledLegs = legs.filter(leg => !isCreditBudgetEffect(leg));
+    return buckets.map(bucket => {
+      const isPaymentBucket = paymentBucketIds.has(bucket.id);
+      const effects = applyBudgetMonthCloseOffsets(
+        bucketSliceEffects(settledLegs, bucket.id, bucket.currency),
+        bucket.currency, isPaymentBucket ? [] : nativeCashOffsets.get(bucket.id) ?? [],
+      );
+      const { firm, reserves } = combineSlices(bucket.currency, rowsByBucket.get(bucket.id) ?? [], effects);
+      return { id: bucket.id, currency: bucket.currency, isPaymentBucket, firm: firm.toString(),
+        reserves: Object.fromEntries(Object.entries(reserves).map(([key, value]) => [key, value.toString()])) };
+    });
+  })() : undefined;
+
   const accountDtos = accounts.map((a) => ({
     id: a.id,
     name: a.name,
@@ -151,7 +165,8 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
     legs.filter((leg) => !isCreditBudgetEffect(leg)),
     buckets.map((b) => ({ id: b.id, currency: b.currency })),
   );
-  const nativeCashRows = [...nativeCashOffsets.values()].flat().filter(row => !paymentBucketIds.has(row.bucketId));
+  const nativeCashRows = [...[...nativeCashOffsets.values()].flat(), ...(options?.proposedNativeCashOffsets ?? [])]
+    .filter(row => !paymentBucketIds.has(row.bucketId));
   const bucketEffects = (["ARS", "USD"] as const).map((cur) => ({
     currency: cur,
     effect: (settledEffByCcy[cur] ?? new Decimal(0))
@@ -169,6 +184,7 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
   const netWorth = calculateNetWorth(accountDtos, fxRef, contactPositions);
 
   return {
+    ...(settledEnvelopePositions ? { settledEnvelopePositions } : {}),
     accounts: accountDtos,
     buckets: bucketDtos,
     toAssign: toAssignDtos,

@@ -46,3 +46,31 @@ export const budgetMonthCloseCandidateToolDefinition = {
     },
   },
 };
+
+
+const protectionSchema = {
+  type: "object", additionalProperties: false, required: ["protectedAccountIds", "protectedBuckets"],
+  properties: {
+    protectedAccountIds: budgetMonthCloseCandidateToolDefinition.inputSchema.properties.protectedAccountIds,
+    protectedBuckets: budgetMonthCloseCandidateToolDefinition.inputSchema.properties.protectedBuckets,
+  },
+};
+
+export const budgetResetNowToolDefinitions = [
+  {
+    name: "preview_budget_reset_now",
+    description: "Read-only preview of restarting ordinary envelopes from the current ledger. Keeps protected funds and installment backing, without changing actual balances or closing historical periods. Show the before and after to the user and ask for explicit approval before calling confirm_budget_reset_now. Do not invent protection settings.",
+    inputSchema: protectionSchema,
+  },
+  {
+    name: "confirm_budget_reset_now",
+    description: "Writes a permanent dated budget adjustment, at most once per local month, without changing real balances or payments. Only after the user explicitly approves the specific preview, explain that corrections to restarted envelopes must be dated after the reset, and pass the same protection, quotedAt and revision and confirm=true. An expired or changed quote requires a fresh preview and approval; do not retry with a different quote on your own.",
+    inputSchema: {
+      type: "object", additionalProperties: false, required: ["protection", "quotedAt", "revision", "confirm"],
+      properties: {
+        protection: protectionSchema, quotedAt: { type: "string", format: "date-time" },
+        revision: { type: "string", pattern: "^[a-f0-9]{64}$" }, confirm: { type: "boolean", const: true },
+      },
+    },
+  },
+];

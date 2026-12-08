@@ -22,10 +22,10 @@ describe("effective month-close slices", () => {
 
   it("loads only the user's rows effective by the requested instant", async () => {
     const findMany = vi.fn().mockResolvedValue([row]);
-    const db = { budgetMonthClose: { findMany } } as unknown as PrismaClient;
+    const db = { budgetMonthClose: { findMany }, budgetReset: { findMany: vi.fn().mockResolvedValue([]) } } as unknown as PrismaClient;
     const offsets = await readBudgetMonthCloseOffsets(db, "owner", cutoff);
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: "owner", cutoff: { lte: cutoff } } }));
-    expect(offsets.get(bucketId)).toEqual(row.snapshot.offsets.map((offset) => ({ ...offset, cutoff, openingMonth: "2026-12-01" })));
+    expect(offsets.get(bucketId)).toEqual(row.snapshot.offsets.map((offset) => ({ ...offset, cutoff, openingMonth: "2026-12-01", kind: "month_close", referenceRate: null })));
   });
 
   it("never silently drops an unsupported or duplicated correction", () => {

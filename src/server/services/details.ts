@@ -239,8 +239,9 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
     })),
     bucket.id,
     bucket.currency,
-    new Set(openingOffsets.map(row => row.openingMonth)),
+    new Set(openingOffsets.filter(row => row.kind === "month_close").map(row => row.openingMonth)),
     user.timezone,
+    openingOffsets.filter(row => row.kind === "restart"),
   );
   const funding: Array<{ sourceCurrency: Currency; amount: string }> = [];
   if (firm.gt(0)) funding.push({ sourceCurrency: bucket.currency, amount: firm.toString() });

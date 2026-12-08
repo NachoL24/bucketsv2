@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import type { PrismaClient, Currency } from "@prisma/client";
 import { money } from "@/lib/money";
 import { currentPeriodStartForUser } from "@/server/services/buckets";
+import { bucketSlicesFor } from "./bucket-queries";
 
 function badRequest(message: string): never {
   throw new TRPCError({ code: "BAD_REQUEST", message });
@@ -36,7 +37,11 @@ export async function convertReservation(db: PrismaClient, userId: string, input
     const reserved = money(reserve?.allocated.toString() ?? "0");
     const amount = money(input.amount);
     if (amount.lte(0)) badRequest("El monto a convertir debe ser mayor a 0.");
-    if (amount.gt(reserved)) badRequest("No podés convertir más de lo reservado en esa moneda.");
+    const current = await bucketSlicesFor(tx, bucket.id, userId);
+    const stillBacked = current.reserves[input.sourceCurrency] ?? money(0);
+    if (amount.gt(reserved) || amount.gt(stillBacked)) {
+      badRequest("No podés convertir más de lo reservado en esa moneda.");
+    }
 
     const from = await tx.account.findFirst({ where: { id: input.fromAccountId, userId, archivedAt: null } });
     const to = await tx.account.findFirst({ where: { id: input.toAccountId, userId, archivedAt: null } });

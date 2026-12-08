@@ -7,6 +7,7 @@ import { db } from "@/server/db";
 export async function resetDb() {
   // Synthetic test-only teardown, so closed history guards do not reject cleanup.
   await db.budgetMonthClose.deleteMany();
+  await db.budgetReset.deleteMany();
   await db.fxAllocation.deleteMany();
   await db.movementRuleAudit.deleteMany();
   await db.ruleRevision.deleteMany();

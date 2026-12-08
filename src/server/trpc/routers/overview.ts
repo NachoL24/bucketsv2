@@ -1,8 +1,9 @@
+import { confirmBudgetResetInput, confirmBudgetResetNow, quoteBudgetResetNow } from "@/server/services/budget-reset-now-confirmation";
 import { budgetMonthCloseInput, previewBudgetMonthCloseCandidate } from "@/server/services/budget-month-close-candidate";
 import { budgetCloseCutoffInput, budgetCloseCutoffQueryInput, getBudgetCloseCutoff } from "@/server/services/budget-close-cutoff";
 import { listReimbursementConfirmations, listReimbursementConfirmationsInput, saveReimbursementConfirmation, saveReimbursementConfirmationInput } from "@/server/services/reimbursement-confirmations";
 import { getBudgetClosePreview } from "@/server/mcp/budget-close-preview";
-import { budgetClosePreviewInput, saveBudgetCloseDraftInput } from "@/server/features/budget-close-contracts";
+import { budgetClosePreviewInput, budgetCloseProtectionInput, saveBudgetCloseDraftInput } from "@/server/features/budget-close-contracts";
 import { getBudgetCloseDraft, saveBudgetCloseDraft } from "@/server/services/budget-close-draft";
 import { budgetReimbursementProjectionInput, previewBudgetReimbursements } from "@/server/mcp/budget-reimbursement-projection";
 import { getSpendableBudget, spendableBudgetInput } from "@/server/mcp/spendable-budget";
@@ -13,6 +14,12 @@ import { cancelContactBudgetOffset, confirmContactBudgetOffset, listContactBudge
 import { protectedProcedure, router } from "../trpc";
 
 export const overviewRouter = router({
+  quoteBudgetResetNow: protectedProcedure.input(budgetCloseProtectionInput).mutation(({ ctx, input }) =>
+    quoteBudgetResetNow(ctx.db, ctx.session.user.id, input),
+  ),
+  confirmBudgetResetNow: protectedProcedure.input(confirmBudgetResetInput).mutation(({ ctx, input }) =>
+    confirmBudgetResetNow(ctx.db, ctx.session.user.id, input),
+  ),
   previewContactBudgetOffset: protectedProcedure.input(agreedContactOffsetInput).query(({ ctx, input }) =>
     previewContactBudgetOffset(ctx.db, ctx.session.user.id, input),
   ),

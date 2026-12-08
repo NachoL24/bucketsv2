@@ -36,6 +36,7 @@ export interface HistoryRow {
   transferred: string;
   available: string;
   openingAdjustment?: string;
+  restartAdjustment?: string;
 }
 
 // Gasto del bucket como categoría, en la moneda del sobre. Marcado: |bucketDelta|
@@ -69,6 +70,7 @@ export function bucketHistory(
   bucketCurrency?: string,
   openingResets: ReadonlySet<string> = new Set(),
   timeZone = DEFAULT_BUCKET_TIME_ZONE,
+  restartOffsets: readonly { openingMonth: string; currency: string; amount: string; referenceRate: string | null }[] = [],
 ): HistoryRow[] {
   // Puede haber VARIAS filas por mes (firme + reservas en otra moneda): se acumulan,
   // convirtiendo las reservas a la moneda del sobre por su cotización (igual que
@@ -111,8 +113,17 @@ export function bucketHistory(
     spentByMonth.set(key, (spentByMonth.get(key) ?? new Decimal(0)).plus(amt));
   }
 
+  const restartedByMonth = new Map<string, Decimal>();
+  for (const row of restartOffsets) {
+    let amount = money(row.amount);
+    if (bucketCurrency && bucketCurrency !== row.currency) {
+      if (row.referenceRate === null) throw new Error("Missing stored FX rate for restart");
+      amount = fxConvert(amount, row.currency, bucketCurrency, money(row.referenceRate));
+    }
+    restartedByMonth.set(row.openingMonth, (restartedByMonth.get(row.openingMonth) ?? money(0)).plus(amount));
+  }
   const months = Array.from(
-    new Set([...allocByMonth.keys(), ...spentByMonth.keys(), ...transferredByMonth.keys(), ...openingResets]),
+    new Set([...allocByMonth.keys(), ...spentByMonth.keys(), ...transferredByMonth.keys(), ...restartedByMonth.keys(), ...openingResets]),
   ).sort();
 
   let running = new Decimal(0);
@@ -124,7 +135,8 @@ export function bucketHistory(
     // Clear carry on the opening row, not in the previous month's history.
     const openingAdjustment = openingResets.has(month) ? running.neg().toFixed() : undefined;
     if (openingAdjustment !== undefined) running = new Decimal(0);
-    running = running.plus(allocated).minus(spent).plus(transferred);
+    const restart = restartedByMonth.get(month);
+    running = running.plus(allocated).minus(spent).plus(transferred).plus(restart ?? 0);
     return {
       month,
       allocated: allocated.toString(),
@@ -132,6 +144,7 @@ export function bucketHistory(
       transferred: transferred.toString(),
       available: running.toString(),
       ...(openingAdjustment !== undefined ? { openingAdjustment } : {}),
+      ...(restart !== undefined ? { restartAdjustment: restart.toFixed() } : {}),
     };
   });
 
