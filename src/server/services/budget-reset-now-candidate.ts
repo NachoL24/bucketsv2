@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { money } from "@/lib/money";
+import { fxConvert, money, sum } from "@/lib/money";
 import { budgetCloseProtectionInput } from "../features/budget-close-contracts";
 import { readBudgetInputs } from "../mcp/spendable-budget";
 import { computeBudgetHolds } from "./budget-holds";
@@ -46,8 +46,18 @@ export async function readBudgetResetNowCandidate(
   });
   const sameSpendable = before.close.totalSpendableBefore === after.close.totalSpendableBefore;
   const estimate = after.close.toAssignBefore;
-  const expected = before.close.toAssignAfter;
-  const matchesWithinCent = estimate !== null && expected !== null && money(estimate).minus(money(expected)).abs().lt("0.01");
+  // An installment funded with a different native currency is rounded up to
+  // the smallest storable slice. Only that exact retained surplus is assigned.
+  const nativeRoundingSurplus = sum([...retained].map(([id, slices]) => {
+    const value = sum(Object.entries(slices).map(([from, amount]) =>
+      rate ? fxConvert(money(amount), from, currency, rate) : money(amount)));
+    const excess = value.minus(plannedByCategory.get(id) ?? 0);
+    return excess.gt(0) ? excess : money(0);
+  }));
+  const theoretical = before.close.toAssignAfter;
+  const adjusted = theoretical === null ? null : money(theoretical).minus(nativeRoundingSurplus);
+  const expected = adjusted?.lt(0) ? money(0) : adjusted;
+  const matchesWithinCent = estimate !== null && expected !== null && money(estimate).minus(expected).abs().lt("0.01");
   const safe = !after.valuationIncomplete && sameObligations && sameAccounts && sameSpendable && matchesWithinCent;
   const beforeById = new Map(overview.buckets.map(row => [row.id, row]));
   const afterById = new Map(projected.buckets.map(row => [row.id, row]));

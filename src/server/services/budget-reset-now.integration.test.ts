@@ -56,6 +56,34 @@ describe("exact budget restart preview", () => {
     expect(await db.movement.count({ where: { userId: user.id } })).toBe(3);
   });
 
+  it("retains only the necessary native amount rounded up for a cross-currency installment", async () => {
+    const user = await db.user.create({ data: {
+      email: "rounding@test.invalid", passwordHash: "synthetic", timezone: "UTC", fxRateUsdArs: "1600",
+    } });
+    const at = new Date("2024-12-08T12:00Z");
+    const account = await db.account.create({ data: { userId: user.id, name: "Dollar account", type: "bank", currency: "USD" } });
+    const { account: card } = await createCreditCard(db, user.id, { name: "Synthetic ARS card", currency: "ARS" });
+    const bucket = await db.bucket.create({ data: { userId: user.id, name: "Synthetic installment", currency: "ARS" } });
+    await db.bucketPeriod.create({ data: { bucketId: bucket.id, periodStart: new Date("2024-11-01T00:00Z"),
+      sourceCurrency: "USD", allocated: "300", indicativeRate: "1600" } });
+    await createMovement(db, user.id, { type: "income", accountToId: account.id, amountTo: "400", occurredAt: "2024-11-10T12:00:00.000Z" });
+    await db.installmentSeries.create({ data: { userId: user.id, cardId: card.id, bucketId: bucket.id, currency: "ARS",
+      description: "Synthetic installment", total: "390050", count: 1,
+      items: { create: { number: 1, dueDate: new Date("2024-12-23T00:00Z"), amount: "390050" } },
+    } });
+    const protection = { protectedAccountIds: [], protectedBuckets: [] };
+    const result = await previewBudgetResetNow(db, user.id, protection, at);
+    expect(result.status).toBe("READY_FOR_REVIEW");
+    if (result.status !== "READY_FOR_REVIEW") throw new Error("expected a safe rounding adjustment");
+    expect(result.retained[bucket.id]).toEqual({ USD: "243.7813" });
+    expect(result.before.close.toAssignAfter).toBe("249950");
+    expect(result.after.close.toAssignBefore).toBe("249949.92");
+    expect(result.before.carried).toEqual(result.after.carried);
+    const quote = await quoteBudgetResetNow(db, user.id, protection, at);
+    await confirmBudgetResetNow(db, user.id, { protection, revision: quote.revision, quotedAt: quote.quotedAt, confirm: true }, at);
+    expect((await bucketSlicesFor(db, bucket.id, user.id)).reserves.USD?.toFixed()).toBe("243.7813");
+  });
+
   it("rejects stale quotes, applies once on concurrent retry, and keeps activity after the adjustment", async () => {
     const user = await db.user.create({ data: { email: "restart@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
     const bucket = await db.bucket.create({ data: { userId: user.id, name: "Ordinary", currency: "ARS" } });
