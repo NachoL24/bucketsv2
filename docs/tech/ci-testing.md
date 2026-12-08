@@ -3,8 +3,9 @@
 El CI de cada PR ejecuta `npm run test:unit`, lint y typecheck. No
 construye ni publica la imagen de la app, ni inicia Postgres.
 Al mergear a staging se reutiliza la validación del mismo árbol si existe;
-si no, se corren esas verificaciones antes de desplegar. El deploy aplica las
-migraciones pendientes, construye la imagen una sola vez y verifica `/api/health`.
+si no, se corren esas verificaciones antes de desplegar. El deploy compila la
+imagen una sola vez, antes de tocar la base. Si pasa, aplica las migraciones,
+reinicia con esa imagen y verifica `/api/health`.
 El canary de GHCR con Postgres queda manual; el piloto que reutiliza una imagen
 no tiene nuevas imágenes de PR a partir de este cambio.
 

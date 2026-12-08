@@ -54,8 +54,8 @@ assert.match(
 );
 assert.match(
   workflow,
-  /measure-staging-deploy\.mjs docker-build-and-restart/,
-  "staging image build and restart must emit bounded host metrics",
+  /measure-staging-deploy\.mjs docker-build/,
+  "staging image build must emit bounded host metrics",
 );
 assert.match(
   workflow,
@@ -98,7 +98,11 @@ assert.ok(validationJob.includes("github.event.pull_request.head.repo.id == gith
 assert.ok(validationJob.includes("needs.pr-proof.outputs.reusable != 'true'"));
 assert.ok(validationJob.includes("runs-on: [self-hosted, staging]"));
 assert.doesNotMatch(validationJob, /publish-validated-staging-image|smoke-staging-image|registry-canary|packages: write|docker build/);
-assert.match(deployJob, /docker compose -f docker-compose\.staging\.yml up -d --build/);
+const dockerBuild = "docker compose -f docker-compose.staging.yml build app";
+const dockerRestart = "docker compose -f docker-compose.staging.yml up -d --no-build";
+assert.ok(deployJob.includes(dockerBuild));
+assert.ok(deployJob.includes(dockerRestart));
+assert.doesNotMatch(deployJob, /up -d --build/);
 assert.match(deployJob, /npx --yes prisma@[^ ]+ migrate deploy/);
 assert.match(deployJob, /curl -fsS http:\/\/localhost:3000\/api\/health/);
 assert.ok(validationJob.includes("bash scripts/validate-staging-on-host.sh"));
@@ -122,6 +126,8 @@ const nodeSetupStep = deployJob.slice(
   nodeSetupEnd === -1 ? undefined : nodeSetupEnd,
 );
 const migrationStep = deployJob.indexOf("- name: Run DB migrations");
+assert.ok(deployJob.indexOf(dockerBuild) < migrationStep && migrationStep < deployJob.indexOf(dockerRestart),
+  "staging must build successfully before migrations, then restart without building again");
 assert.ok(
   nodeSetupStart >= 0 && migrationStep > nodeSetupStart,
   "self-hosted staging deploy must set up Node before the migration script",

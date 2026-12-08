@@ -1,6 +1,6 @@
 name: Deploy to Staging
 
-# Por defecto el homeserver migra, compila y reinicia staging.
+# Por defecto el homeserver compila, migra y reinicia staging.
 # Los ensayos manuales privados no cambian el comportamiento de pushes.
 on:
   push:
@@ -104,6 +104,11 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Build Staging Image
+        run: |
+          node scripts/measure-staging-deploy.mjs docker-build -- \
+            docker compose -f docker-compose.staging.yml build app
+
       - name: Run DB migrations
         run: |
           # PostgreSQL compartido con Athlium en la red externa persistente.
@@ -115,10 +120,10 @@ jobs:
             node:20-slim \
             npx --yes prisma@6.19.3 migrate deploy --schema=/prisma/schema.prisma
 
-      - name: Build & Restart Staging Container
+      - name: Restart Staging Container
         run: |
-          node scripts/measure-staging-deploy.mjs docker-build-and-restart -- \
-            docker compose -f docker-compose.staging.yml up -d --build
+          node scripts/measure-staging-deploy.mjs docker-restart -- \
+            docker compose -f docker-compose.staging.yml up -d --no-build
 
       - name: Smoke test
         run: |
