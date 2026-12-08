@@ -140,6 +140,29 @@ describe("exact budget restart preview", () => {
   });
 
 
+  it("prevents deleting a restarted envelope with only current-month funding", async () => {
+    const user = await db.user.create({ data: {
+      email: "restart-delete@test.invalid", passwordHash: "synthetic", timezone: "UTC",
+    } });
+    const account = await db.account.create({ data: { userId: user.id, name: "Synthetic bank", type: "bank", currency: "ARS" } });
+    const bucket = await db.bucket.create({ data: { userId: user.id, name: "Restarted envelope", currency: "ARS" } });
+    await db.bucketPeriod.create({ data: {
+      bucketId: bucket.id, periodStart: new Date("2024-12-01T00:00Z"), allocated: "80",
+    } });
+    await createMovement(db, user.id, { type: "income", accountToId: account.id, amountTo: "300", occurredAt: "2024-12-05T00:00Z" });
+    const protection = { protectedAccountIds: [], protectedBuckets: [] };
+    const at = new Date("2024-12-08T12:00Z");
+    const quote = await quoteBudgetResetNow(db, user.id, protection, at);
+    expect(quote.revision).toMatch(/^[a-f0-9]{64}$/);
+    await confirmBudgetResetNow(db, user.id, { protection, revision: quote.revision, quotedAt: quote.quotedAt, confirm: true }, at);
+    const overview = await getOverview(db, user.id);
+    await expect(db.bucket.delete({ where: { id: bucket.id } })).rejects.toThrow(/incluido en un reinicio|budget_reset_history_guard/);
+    expect((await getOverview(db, user.id)).toAssign).toEqual(overview.toAssign);
+    expect(await db.bucketPeriod.count({ where: { bucketId: bucket.id } })).toBe(1);
+    const unrelated = await db.bucket.create({ data: { userId: user.id, name: "New envelope", currency: "ARS" } });
+    await expect(db.bucket.delete({ where: { id: unrelated.id } })).resolves.toMatchObject({ id: unrelated.id });
+  });
+
   it("uses the same preview and receipt in web and MCP and rejects read-scope writes", async () => {
     const user = await db.user.create({ data: { email: "restart-parity@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
     const account = await db.account.create({ data: { userId: user.id, name: "Bank", type: "bank", currency: "ARS" } });
