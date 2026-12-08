@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { TRPCError } from "@trpc/server";
 
 import { appRouter } from "@/server/trpc/router";
@@ -20,7 +20,10 @@ async function authedCaller(userId: string) {
 }
 
 describe("user.signup", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   beforeEach(async () => {
+    vi.stubEnv("BUCKETS_ALLOW_PUBLIC_SIGNUP", "true");
     // DB de test aislada (buckets_test): limpiamos en orden de FK antes de cada caso.
     await resetDb();
   });
