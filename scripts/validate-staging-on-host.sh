@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 : "${GITHUB_SHA:?Expected an Actions commit SHA}"
-scratch=$(mktemp -d)
+# The home server mounts /tmp as a quota-limited tmpfs. Keep dependency
+# extraction on the runner's disk when Actions provides a scratch directory.
+scratch=$(mktemp -d -- "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/buckets-ci.XXXXXXXX")
 db=
 install_job=
 test_job=
