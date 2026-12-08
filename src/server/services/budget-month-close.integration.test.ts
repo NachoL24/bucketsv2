@@ -83,8 +83,8 @@ describe("monthly close receipts in PostgreSQL", () => {
       occurredAt: "2024-12-09T12:00:00.000Z" });
     await db.bucketPeriod.create({ data: { bucketId: bucket.id, allocated: "200",
       periodStart: new Date("2025-01-01T00:00Z") } });
-    const read = () => db.$transaction(tx => readBudgetMonthCloseCandidate(tx, user.id, {
-      month: "2024-11", accountAnchors: [{ accountId: account.id, currency: "ARS", opening: "0", closing: "500" }],
+    const read = (references: Record<string, unknown> = {}) => db.$transaction(tx => readBudgetMonthCloseCandidate(tx, user.id, {
+      month: "2024-11", ...references,
       protectedAccountIds: [], protectedBuckets: [{ bucketId: emergency.id }],
     }, new Date("2024-12-08T12:00Z")));
     const candidate = await read();
@@ -94,6 +94,17 @@ describe("monthly close receipts in PostgreSQL", () => {
     });
     expect(candidate.blockers).toEqual([]);
     expect(candidate.cutoff.toISOString()).toBe("2024-12-01T00:00:00.000Z");
+    expect(candidate.snapshot.cashEvidence).toMatchObject({ allCashAnchorsMatch: false,
+      accounts: [{ accountId: account.id, opening: "missing", closing: "missing" }],
+    });
+    const withMismatch = await read({
+      accountAnchors: [{ accountId: account.id, currency: "ARS", opening: "0", closing: "499" }],
+    });
+    expect(withMismatch.blockers).toEqual([]);
+    expect(withMismatch.snapshot.cashEvidence?.accounts).toMatchObject([
+      { accountId: account.id, opening: "match", closing: "mismatch" },
+    ]);
+    expect(withMismatch.snapshot.currentBudget).toEqual(candidate.snapshot.currentBudget);
     const charge = await db.movement.create({ data: {
       userId: user.id, type: "credit_expense", accountToId: card.id,
       currencyTo: "ARS", amountTo: "50", occurredAt: new Date("2024-12-03T00:00Z"),
@@ -116,8 +127,11 @@ describe("monthly close receipts in PostgreSQL", () => {
     const user = await db.user.create({ data: { email: "parity@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
     const now = new Date();
     const previous = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
-    const input = { month: previous.toISOString().slice(0, 7), accountAnchors: [],
-      protectedAccountIds: [], protectedBuckets: [] };
+    const checking = await db.account.create({ data: {
+      userId: user.id, name: "Synthetic checking", type: "bank", currency: "ARS",
+      createdAt: new Date(previous.getTime() - 86400000),
+    } });
+    const input = { month: previous.toISOString().slice(0, 7), protectedAccountIds: [], protectedBuckets: [] };
     const ctx = await createTRPCContext({ session: { user: { id: user.id }, expires: "2099-01-01" } });
     const web = await appRouter.createCaller(ctx).overview.previewBudgetMonthCloseCandidate(input);
     const mcp = await handleToolCall(db, user.id, "preview_budget_month_close_candidate", input, ["buckets:read"]);
@@ -133,6 +147,8 @@ describe("monthly close receipts in PostgreSQL", () => {
     ]);
     expect(webReceipt).toEqual(mcpReceipt);
     expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(1);
+    expect(await db.account.count({ where: { id: checking.id } })).toBe(1);
+    expect(await db.movement.count({ where: { userId: user.id } })).toBe(0);
   });
 
   it("will not apply the historical offsets when the opening month was reset separately", async () => {

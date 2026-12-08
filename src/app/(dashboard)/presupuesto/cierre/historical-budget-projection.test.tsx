@@ -21,7 +21,8 @@ it("submits only cash references and hides the result when evidence changes", ()
     { id: "card", name: "Tarjeta", currency: "ARS", type: "credit_card", relevantAtCutoff: true },
     { id: "later", name: "Caja nueva", currency: "USD", type: "wallet", relevantAtCutoff: false },
   ]} protection={{ protectedAccountIds: ["bank"], protectedBuckets: [] }} />);
-  fireEvent.click(screen.getByText("Comparar extractos y ver la apertura"));
+  fireEvent.click(screen.getByText("Ver apertura del presupuesto"));
+  fireEvent.click(screen.getByText("Comparar saldos de caja (opcional)"));
   const group = screen.getByRole("group", { name: "Caja (ARS)" });
   expect(screen.queryByRole("group", { name: /Tarjeta|Caja nueva/ })).toBeNull();
   fireEvent.change(within(group).getByLabelText("Apertura"), { target: { value: "100,50" } });
@@ -45,8 +46,8 @@ it("submits only cash references and hides the result when evidence changes", ()
 it("requires explicit approval of the currently visible historical preview", () => {
   network.canApply = true;
   try {
-    render(<HistoricalBudgetProjection month="2026-11" accounts={[]} protection={{ protectedAccountIds: [], protectedBuckets: [] }} />);
-    fireEvent.click(screen.getByText("Comparar extractos y ver la apertura"));
+    render(<HistoricalBudgetProjection month="2026-11" accounts={[{ id: "bank", name: "Caja", currency: "ARS", type: "bank", relevantAtCutoff: true }]} protection={{ protectedAccountIds: [], protectedBuckets: [] }} />);
+    fireEvent.click(screen.getByText("Ver apertura del presupuesto"));
     fireEvent.click(screen.getByRole("button", { name: "Calcular apertura" }));
     const submit = screen.getByRole("button", { name: "Aplicar cierre mensual" });
     expect(submit).toBeDisabled();

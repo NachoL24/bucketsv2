@@ -47,7 +47,7 @@ export function HistoricalBudgetProjection({ month, accounts, protection }: {
   };
   return (
     <details className="space-y-3 rounded-md border border-border px-3 py-2">
-      <summary className="min-h-11 cursor-pointer content-center font-medium">Comparar extractos y ver la apertura</summary>
+      <summary className="min-h-11 cursor-pointer content-center font-medium">Ver apertura del presupuesto</summary>
       <form className="space-y-3" onSubmit={(event) => {
         event.preventDefault();
         const accountAnchors = cash.flatMap<{ accountId: string; currency: "ARS" | "USD"; opening?: string; closing?: string }>(({ id, currency }) => {
@@ -63,28 +63,32 @@ export function HistoricalBudgetProjection({ month, accounts, protection }: {
         setSubmitted({ key, plan });
         preview.mutate(plan);
       }}>
-        <p className="text-muted-foreground">Cargá los saldos de caja al inicio y al final del mes, en la moneda de la cuenta. Para proteger ahorro, elegí las cuentas y sobres en el formulario de abajo. Las tarjetas se revisan por resumen.</p>
-        {cash.map(({ id, name, currency }) => {
-          const evidence = snapshot?.cashEvidence?.accounts.find(a => a.accountId === id);
-          const labels: Record<string, string> = { match: "Coincide", missing: "Sin referencia", mismatch: "No coincide", currency_mismatch: "Moneda distinta" };
-          return (
-            <fieldset key={id} className="grid gap-2 rounded border border-border px-3 pb-3 pt-1 sm:grid-cols-2">
-              <legend className="px-1 font-medium">{name} ({currency})</legend>
-              {([["opening", "Apertura"], ["closing", "Fin de mes"]] as const).map(([which, label]) => (
-                <div key={which} className="grid gap-1">
-                  <label className="grid gap-1">
-                    {label}
-                    <input inputMode="decimal" autoComplete="off" value={(fields[id] ?? blank)[which]}
-                      aria-describedby={evidence ? `budget-close-${id}-${which}` : undefined}
-                      onChange={event => field(id, which, event.currentTarget.value)}
-                      className="min-h-11 min-w-0 rounded border border-border bg-background px-2" />
-                  </label>
-                  {evidence && <span id={`budget-close-${id}-${which}`} className="text-muted-foreground">{labels[evidence[which]]}</span>}
-                </div>
-              ))}
-            </fieldset>
-          );
-        })}
+        <p className="text-muted-foreground">Las tarjetas se revisan por resumen. Las cuentas de débito y las billeteras no se cierran: se usan los saldos registrados en Buckets. Para proteger ahorro, elegí las cuentas y sobres en el formulario de abajo.</p>
+        {cash.length > 0 && <details className="space-y-3">
+          <summary className="min-h-11 cursor-pointer content-center font-medium">Comparar saldos de caja (opcional)</summary>
+          <p className="text-muted-foreground">Si querés contrastar un extracto, ingresá los saldos en la moneda de esa cuenta. No hace falta completarlos y las diferencias no cambian ni bloquean la apertura.</p>
+          {cash.map(({ id, name, currency }) => {
+            const evidence = snapshot?.cashEvidence?.accounts.find(a => a.accountId === id);
+            const labels: Record<string, string> = { match: "Coincide", missing: "Sin referencia", mismatch: "No coincide", currency_mismatch: "Moneda distinta" };
+            return (
+              <fieldset key={id} className="grid gap-2 rounded border border-border px-3 pb-3 pt-1 sm:grid-cols-2">
+                <legend className="px-1 font-medium">{name} ({currency})</legend>
+                {([["opening", "Apertura"], ["closing", "Fin de mes"]] as const).map(([which, label]) => (
+                  <div key={which} className="grid gap-1">
+                    <label className="grid gap-1">
+                      {label}
+                      <input inputMode="decimal" autoComplete="off" value={(fields[id] ?? blank)[which]}
+                        aria-describedby={evidence ? `budget-close-${id}-${which}` : undefined}
+                        onChange={event => field(id, which, event.currentTarget.value)}
+                        className="min-h-11 min-w-0 rounded border border-border bg-background px-2" />
+                    </label>
+                    {evidence && <span id={`budget-close-${id}-${which}`} className="text-muted-foreground">{labels[evidence[which]]}</span>}
+                  </div>
+                ))}
+              </fieldset>
+            );
+          })}
+        </details>}
         <button type="submit" disabled={preview.isPending || confirmation.isPending}
           className="min-h-11 rounded border border-border px-3 disabled:opacity-50">Calcular apertura</button>
       </form>

@@ -30,10 +30,10 @@ export const budgetCloseCutoffToolDefinition = {
 
 export const budgetMonthCloseCandidateToolDefinition = {
   name: "preview_budget_month_close_candidate",
-  description: "Read-only preview, for the prior month only, of resetting ordinary envelope carry. Compares independently reported cash balances, keeps recorded next-month activity and protected envelopes, and shows one budget balance before and after with debts and reimbursements carried separately. This preview cannot apply a close, save information, or move money. When canApply is true, show the snapshot and request explicit approval before calling confirm_budget_month_close. Do not infer protected IDs or balances. Pass [] for accountAnchors if no independently obtained balances are available; missing evidence is explicit. Credit statements are not required for cash accounts.",
+  description: "Read-only preview, for the prior month only, of resetting ordinary envelope carry. Optionally compares independently reported cash balances, keeps recorded next-month activity and protected envelopes, and shows one budget balance before and after with debts and reimbursements carried separately. This preview cannot apply a close, save information, or move money. When canApply is true, show the snapshot and request explicit approval before calling confirm_budget_month_close. Do not infer protected IDs or balances. Omit accountAnchors unless independently obtained balances are available. Missing or mismatched cash references are diagnostic only and never modify account balances. Only credit cards have statement cycles.",
   inputSchema: {
     type: "object", additionalProperties: false,
-    required: ["month", "accountAnchors", "protectedAccountIds", "protectedBuckets"],
+    required: ["month", "protectedAccountIds", "protectedBuckets"],
     properties: {
       month: budgetCloseCutoffToolDefinition.inputSchema.properties.month,
       accountAnchors: { ...budgetCloseCutoffToolDefinition.inputSchema.properties.accountAnchors, minItems: 0 },
