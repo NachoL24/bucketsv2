@@ -240,7 +240,7 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
     bucket.id,
     bucket.currency,
     new Set(openingOffsets.map(row => row.openingMonth)),
-    openingOffsets.length ? user.timezone : undefined,
+    user.timezone,
   );
   const funding: Array<{ sourceCurrency: Currency; amount: string }> = [];
   if (firm.gt(0)) funding.push({ sourceCurrency: bucket.currency, amount: firm.toString() });

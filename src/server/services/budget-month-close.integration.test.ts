@@ -162,6 +162,9 @@ describe("monthly close receipts in PostgreSQL", () => {
     const protect = { protectedBuckets: [{ bucketId: emergency.id }], protectedAccountIds: [] };
     const before = await getOverview(db, user.id);
     expect(summarizeSpendableBudget(before, [], protect)).toMatchObject({ totalSpendableArs: "250", toAssignArs: "170" });
+    expect((await bucketDetailForUser(db, user.id, bucket.id)).history[0]).toMatchObject({
+      month: "2024-12-01", available: "80", spent: "20",
+    });
 
     const candidate = {
       currency: "ARS" as const, cutoff, blockers: [], stateFingerprint: "synthetic-only",
