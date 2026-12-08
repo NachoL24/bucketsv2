@@ -53,6 +53,34 @@ describe("contact receipts MCP", () => {
     await expect(confirmContactReceipt(db, userId, input, previewToken)).rejects.toMatchObject({ code: "CONFLICT" });
     expect(tx.contactSettlement.create).not.toHaveBeenCalled();
   });
+  it.each([
+    { code: "P2034" },
+    { code: "P2002", meta: { modelName: "ContactSettlement", target: ["user_id", "client_mutation_id"] } },
+  ])("restarts the transaction on $code and returns the committed receipt", async (error) => {
+    const { db, tx } = fixture();
+    vi.mocked(db.$transaction).mockRejectedValueOnce(error);
+    tx.contactSettlement.findUnique.mockResolvedValue({
+      id: id(10), request: { ...input, direction: "receive", netMutual: true },
+    });
+    expect((await confirmContactReceipt(db, userId, input, "a".repeat(64))).id).toBe(id(10));
+    expect(db.$transaction).toHaveBeenCalledTimes(2);
+    expect(tx.contactSettlement.create).not.toHaveBeenCalled();
+  });
+
+  it("does not retry unrelated uniqueness errors and bounds serialization retries", async () => {
+    const unrelated = fixture();
+    const conflict = { code: "P2002", meta: { modelName: "Movement", target: ["user_id", "client_mutation_id"] } };
+    vi.mocked(unrelated.db.$transaction).mockRejectedValue(conflict);
+    await expect(confirmContactReceipt(unrelated.db, userId, input, "a".repeat(64))).rejects.toBe(conflict);
+    expect(unrelated.db.$transaction).toHaveBeenCalledTimes(1);
+
+    const busy = fixture();
+    const serialization = { code: "P2034" };
+    vi.mocked(busy.db.$transaction).mockRejectedValue(serialization);
+    await expect(confirmContactReceipt(busy.db, userId, input, "a".repeat(64))).rejects.toBe(serialization);
+    expect(busy.db.$transaction).toHaveBeenCalledTimes(3);
+  });
+
   it("returns an identical retry without writing again", async () => {
     const { db, tx } = fixture();
     tx.contactSettlement.findUnique.mockResolvedValue({ id: id(10), request: { ...input, direction: "receive", netMutual: true } });

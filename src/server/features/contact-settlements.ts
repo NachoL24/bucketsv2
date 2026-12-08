@@ -364,9 +364,33 @@ export async function previewContactReceipt(db: PrismaClient, userId: string, in
   return db.$transaction((tx) => inspectContactReceipt(tx, userId, input), { isolationLevel: "RepeatableRead" });
 }
 
+function retryableReceiptConflict(error: unknown) {
+  if (typeof error !== "object" || error === null || !("code" in error)) return false;
+  if (error.code === "P2034") return true;
+  if (error.code !== "P2002" || !("meta" in error)) return false;
+  const meta = error.meta as { modelName?: string; target?: unknown } | undefined;
+  if (meta?.modelName && meta.modelName !== "ContactSettlement") return false;
+  const target = meta?.target;
+  const fields = Array.isArray(target) ? [...target].map(String).sort().join(",") : target;
+  return fields === "clientMutationId,userId" || fields === "client_mutation_id,user_id"
+    || fields === "contact_settlements_user_id_client_mutation_id_key";
+}
+
+async function settleReceiptWithRetry(db: PrismaClient, userId: string, input: ContactReceipt, previewToken: string) {
+  const request = { ...input, direction: "receive" as const, netMutual: true as const };
+  // A concurrent writer can commit while this transaction waits on the user lock.
+  // Start a new snapshot so idempotency and the preview token are checked again.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await settleContact(db, userId, request, { input, previewToken });
+    } catch (error) {
+      if (attempt >= 3 || !retryableReceiptConflict(error)) throw error;
+    }
+  }
+}
+
 export async function confirmContactReceipt(db: PrismaClient, userId: string, input: ContactReceipt, previewToken: string) {
-  const result = await settleContact(db, userId, { ...input, direction: "receive", netMutual: true },
-    { input, previewToken });
+  const result = await settleReceiptWithRetry(db, userId, input, previewToken);
   const settlement = await db.contactSettlement.findFirstOrThrow({
     where: { id: result.id, userId, contactId: input.contactId },
     select: { id: true, amount: true, currency: true, accountId: true, detail: true, reversedAt: true },

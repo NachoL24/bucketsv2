@@ -51,7 +51,11 @@ describe("MCP receipt persistence in PostgreSQL", () => {
       .rejects.toThrow("buckets:write");
     expect(await db.contactSettlement.count({ where: { userId: user.id } })).toBe(0);
 
-    const receipt = await handleToolCall(db, user.id, "confirm_contact_receipt", confirmation, write);
+    const [receipt, overlapping] = await Promise.all([
+      handleToolCall(db, user.id, "confirm_contact_receipt", confirmation, write),
+      handleToolCall(db, user.id, "confirm_contact_receipt", confirmation, write),
+    ]);
+    expect(overlapping).toEqual(receipt);
     expect(receipt).toMatchObject({ accountId: bank.id, amount: "45", currency: "ARS", reciprocalOffset: "20" });
     expect(await handleToolCall(db, user.id, "confirm_contact_receipt", confirmation, write)).toEqual(receipt);
     expect(await db.contactSettlement.count({ where: { userId: user.id } })).toBe(1);
