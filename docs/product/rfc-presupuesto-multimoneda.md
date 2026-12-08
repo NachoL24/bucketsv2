@@ -56,6 +56,8 @@ conciliar un mes anterior ni crea resúmenes para cuentas de débito.
   dentro del mes, no moverlo al inicio del mes ni reetiquetar las compras.
 - Excluir de ambos ajustes los sobres protegidos y los de pago de tarjeta.
   Preservar deuda bruta, recuperos confirmados, cuotas, efectivo y ahorros.
+  Si un sobre respalda cuotas pendientes, conservar lo que las cubre en su
+  moneda original; devolver únicamente el excedente.
   Una compra impaga no puede reducir el efectivo disponible dos veces.
 - Separar «simulación» y «confirmación». La confirmación tiene que usar un
   comprobante de la vista revisada, verificar la revisión del libro (también

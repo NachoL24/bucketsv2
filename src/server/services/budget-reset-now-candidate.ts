@@ -1,0 +1,47 @@
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { money } from "@/lib/money";
+import { budgetCloseProtectionInput } from "../features/budget-close-contracts";
+import { readBudgetInputs } from "../mcp/spendable-budget";
+import { computeBudgetHolds } from "./budget-holds";
+import { localBudgetMonths, previewBudgetClose } from "./budget-close-preview";
+import { planBudgetResetNow } from "./budget-reset-now-plan";
+import { keepInstallmentFunds } from "./budget-reset-now-reserves";
+import { getOverview } from "./overview";
+
+// Internal exact simulation. This interface cannot change the ledger.
+export async function readBudgetResetNowCandidate(
+  tx: Prisma.TransactionClient, userId: string, args: unknown, asOf: Date,
+) {
+  const protection = budgetCloseProtectionInput.parse(args);
+  const { defaultCurrency: currency, timezone: timeZone } = await tx.user.findUniqueOrThrow({
+    where: { id: userId }, select: { defaultCurrency: true, timezone: true },
+  });
+  const { currentMonth } = localBudgetMonths(asOf, timeZone);
+  const ledgerThrough = { instant: asOf, periodStart: new Date(`${currentMonth}-01T00:00:00.000Z`) };
+  const { overview, planned, confirmedCards, contactOffsets } =
+    await readBudgetInputs(tx, userId, [], true, asOf, undefined, ledgerThrough, true);
+  const before = previewBudgetClose(overview, planned, protection, { currency, timeZone }, asOf, confirmedCards, contactOffsets);
+  if (before.valuationIncomplete) return { status: "MISSING_BUDGET_REFERENCE" as const, before };
+  const { ordinary, plannedByCategory, rate } = computeBudgetHolds(overview, planned, protection, currency, confirmedCards, undefined, contactOffsets);
+  const protectedIds = new Set(protection.protectedBuckets.map(row => row.bucketId));
+  const retained = keepInstallmentFunds(ordinary, plannedByCategory, currency, rate);
+  const { offsets, nativeCashOffsets } = planBudgetResetNow(overview.buckets, overview.settledEnvelopePositions ?? [], protectedIds, retained);
+  const projected = await getOverview(tx, userId, { asOf, ledgerThrough, proposedOffsets: offsets });
+  const after = previewBudgetClose(projected, planned, protection, { currency, timeZone }, asOf, confirmedCards, contactOffsets);
+  const sameObligations = JSON.stringify(before.carried) === JSON.stringify(after.carried);
+  const sameAccounts = overview.accounts.every((account, i) => {
+    const other = projected.accounts[i];
+    return other?.id === account.id && other.balance === account.balance;
+  });
+  const sameSpendable = before.close.totalSpendableBefore === after.close.totalSpendableBefore;
+  const estimate = after.close.toAssignBefore;
+  const expected = before.close.toAssignAfter;
+  const matchesWithinCent = estimate !== null && expected !== null && money(estimate).minus(money(expected)).abs().lt("0.01");
+  const safe = !after.valuationIncomplete && sameObligations && sameAccounts && sameSpendable && matchesWithinCent;
+  return { status: safe ? "READY_FOR_REVIEW" as const : "DIFFERENCE_REQUIRES_REVIEW" as const,
+    before, after, offsets, nativeCashOffsets, retained: Object.fromEntries(retained) };
+}
+
+export function previewBudgetResetNow(db: PrismaClient, userId: string, args: unknown, asOf = new Date()) {
+  return db.$transaction(tx => readBudgetResetNowCandidate(tx, userId, args, asOf), { isolationLevel: "RepeatableRead" });
+}

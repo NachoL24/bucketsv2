@@ -15,15 +15,17 @@ export function planBudgetResetNow(
   buckets: readonly EnvelopePosition[],
   settledBuckets: readonly EnvelopePosition[],
   protectedBucketIds: ReadonlySet<string>,
+  retainedByBucket: ReadonlyMap<string, Record<string, string>> = new Map(),
 ) {
   const settledById = new Map(settledBuckets.map(row => [row.id, row]));
   const included = buckets.filter(row => !row.isPaymentBucket && !protectedBucketIds.has(row.id));
-  const offsets = included.flatMap(row => [
-    { bucketId: row.id, currency: row.currency, amount: money(row.firm).negated().toFixed() },
-    ...Object.entries(row.reserves).map(([currency, amount]) => ({
-      bucketId: row.id, currency, amount: money(amount).negated().toFixed(),
-    })),
-  ]).filter(({ amount }) => !money(amount).isZero()).sort((a, b) =>
+  const offsets = included.flatMap(row => {
+    const retained = retainedByBucket.get(row.id) ?? {};
+    const balance = { ...row.reserves, [row.currency]: row.firm };
+    return Object.entries(balance).map(([currency, current]) => ({
+      bucketId: row.id, currency, amount: money(retained[currency] ?? "0").minus(money(current)).toFixed(),
+    }));
+  }).filter(({ amount }) => !money(amount).isZero()).sort((a, b) =>
     a.bucketId.localeCompare(b.bucketId) || a.currency.localeCompare(b.currency));
   const nativeCashOffsets = planNativeCashCloseOffsets(offsets, included.map(row => {
     const settled = settledById.get(row.id);
