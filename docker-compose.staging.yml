@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: buckets-staging:latest
+    image: ${BUCKETS_STAGING_IMAGE:-buckets-staging:latest}
     env_file:
       - /opt/buckets/staging.env
     environment:

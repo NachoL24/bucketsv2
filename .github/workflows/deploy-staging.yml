@@ -95,6 +95,8 @@ jobs:
     concurrency:
       group: buckets-staging-host
       cancel-in-progress: false
+    env:
+      BUCKETS_STAGING_CANDIDATE: buckets-staging:candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -106,7 +108,8 @@ jobs:
 
       - name: Build Staging Image
         run: |
-          node scripts/measure-staging-deploy.mjs docker-build -- \
+          BUCKETS_STAGING_IMAGE="$BUCKETS_STAGING_CANDIDATE" \
+            node scripts/measure-staging-deploy.mjs docker-build -- \
             docker compose -f docker-compose.staging.yml build app
 
       - name: Run DB migrations
@@ -120,8 +123,9 @@ jobs:
             node:20-slim \
             npx --yes prisma@6.19.3 migrate deploy --schema=/prisma/schema.prisma
 
-      - name: Restart Staging Container
+      - name: Promote and Restart Staging Container
         run: |
+          docker image tag "$BUCKETS_STAGING_CANDIDATE" buckets-staging:latest
           node scripts/measure-staging-deploy.mjs docker-restart -- \
             docker compose -f docker-compose.staging.yml up -d --no-build
 
@@ -132,6 +136,13 @@ jobs:
             sleep 3
           done
           echo "health check failed" && exit 1
+
+      - name: Remove temporary staging image tag
+        if: always()
+        run: |
+          if docker image inspect "$BUCKETS_STAGING_CANDIDATE" >/dev/null 2>&1; then
+            docker image rm "$BUCKETS_STAGING_CANDIDATE"
+          fi
 
   publish-canary:
     name: Build and publish private staging image

@@ -99,7 +99,14 @@ assert.ok(validationJob.includes("needs.pr-proof.outputs.reusable != 'true'"));
 assert.ok(validationJob.includes("runs-on: [self-hosted, staging]"));
 assert.doesNotMatch(validationJob, /publish-validated-staging-image|smoke-staging-image|registry-canary|packages: write|docker build/);
 const dockerBuild = "docker compose -f docker-compose.staging.yml build app";
+const stageTag = 'BUCKETS_STAGING_IMAGE="$BUCKETS_STAGING_CANDIDATE"';
+const promoteTag = 'docker image tag "$BUCKETS_STAGING_CANDIDATE" buckets-staging:latest';
 const dockerRestart = "docker compose -f docker-compose.staging.yml up -d --no-build";
+assert.ok(compose.includes('image: ${BUCKETS_STAGING_IMAGE:-buckets-staging:latest}'));
+assert.ok(deployJob.includes('buckets-staging:candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}'));
+assert.ok(deployJob.includes(stageTag));
+assert.ok(deployJob.includes(promoteTag));
+assert.ok(deployJob.includes('docker image rm "$BUCKETS_STAGING_CANDIDATE"'));
 assert.ok(deployJob.includes(dockerBuild));
 assert.ok(deployJob.includes(dockerRestart));
 assert.doesNotMatch(deployJob, /up -d --build/);
@@ -126,8 +133,13 @@ const nodeSetupStep = deployJob.slice(
   nodeSetupEnd === -1 ? undefined : nodeSetupEnd,
 );
 const migrationStep = deployJob.indexOf("- name: Run DB migrations");
-assert.ok(deployJob.indexOf(dockerBuild) < migrationStep && migrationStep < deployJob.indexOf(dockerRestart),
-  "staging must build successfully before migrations, then restart without building again");
+assert.ok(deployJob.indexOf(stageTag) < deployJob.indexOf(dockerBuild) &&
+  deployJob.indexOf(dockerBuild) < migrationStep &&
+  migrationStep < deployJob.indexOf(promoteTag) &&
+  deployJob.indexOf(promoteTag) < deployJob.indexOf(dockerRestart),
+  "build under a temporary tag before migrations; only promote after they succeed");
+assert.doesNotMatch(deployJob.slice(migrationStep, deployJob.indexOf(promoteTag)), /continue-on-error|always\(\)/);
+
 assert.ok(
   nodeSetupStart >= 0 && migrationStep > nodeSetupStart,
   "self-hosted staging deploy must set up Node before the migration script",
