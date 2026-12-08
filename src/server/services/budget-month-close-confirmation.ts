@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Currency, Prisma, PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
+import { isPrismaTransactionConflict } from "./prisma-transaction-errors";
 
 export const budgetMonthCloseFormat = 1;
 type Input = { month: string; choiceKey: string; previewHash: string };
@@ -76,9 +77,7 @@ export async function persistBudgetMonthClose(
       }, { isolationLevel: "Serializable" });
     } catch (error) {
       const code = error && typeof error === "object" && "code" in error ? error.code : null;
-      const meta = error && typeof error === "object" && "meta" in error ? error.meta : null;
-      const sqlState = meta && typeof meta === "object" && "code" in meta ? meta.code : null;
-      if (code === "P2034" || (code === "P2010" && (sqlState === "40001" || sqlState === "40P01"))) {
+      if (isPrismaTransactionConflict(error)) {
         if (attempt < 3) continue;
         stale();
       }

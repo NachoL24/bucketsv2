@@ -1,3 +1,4 @@
+import { isPrismaTransactionConflict } from "../services/prisma-transaction-errors";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -366,7 +367,7 @@ export async function previewContactReceipt(db: PrismaClient, userId: string, in
 
 function retryableReceiptConflict(error: unknown) {
   if (typeof error !== "object" || error === null || !("code" in error)) return false;
-  if (error.code === "P2034") return true;
+  if (isPrismaTransactionConflict(error)) return true;
   if (error.code !== "P2002" || !("meta" in error)) return false;
   const meta = error.meta as { modelName?: string; target?: unknown } | undefined;
   if (meta?.modelName && meta.modelName !== "ContactSettlement") return false;
