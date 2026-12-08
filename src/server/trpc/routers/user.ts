@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { hashPassword } from "@/server/auth/password";
+import { registrationEnabled } from "@/server/auth/registration";
 import { positiveMoneyString } from "@/lib/validators";
 import { protectedProcedure, publicProcedure, router } from "../trpc";
 
@@ -15,6 +16,10 @@ export const userRouter = router({
   signup: publicProcedure
     .input(signupInput)
     .mutation(async ({ ctx, input }) => {
+      if (!registrationEnabled()) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "El registro está cerrado." });
+      }
+
       const existing = await ctx.db.user.findUnique({
         where: { email: input.email },
       });

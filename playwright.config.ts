@@ -11,6 +11,7 @@ export default defineConfig({
   },
   webServer: {
     command: "npm run dev",
+    env: { BUCKETS_ALLOW_PUBLIC_SIGNUP: "true" },
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

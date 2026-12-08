@@ -51,3 +51,11 @@ describe("password login OAuth continuation", () => {
     expect(screen.getByRole("button", { name: "Entrar" })).not.toBeDisabled();
   });
 });
+
+it("hides signup by default without hiding credentials login", () => {
+  const { rerender } = render(<LoginForm />);
+  expect(screen.queryByRole("link", { name: "Crear cuenta" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Entrar" })).toBeInTheDocument();
+  rerender(<LoginForm allowRegistration />);
+  expect(screen.getByRole("link", { name: "Crear cuenta" })).toHaveAttribute("href", "/signup");
+});
