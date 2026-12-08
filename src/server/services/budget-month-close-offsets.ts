@@ -6,6 +6,23 @@ type Projection = ReturnType<typeof projectHistoricalEnvelopeOpening>;
 type NativeSlice = { bucketId: string; currency: string; amount: string };
 type CloseBlocker = { bucketId: string; reason: "card_coverage" | "prior_deficit_funding" };
 
+/** Read-only what-if: leave recorded card coverage in place. These offsets
+ * are never the offsets used to confirm an unresolved historical close. */
+export function planRecordedCoverageScenario(projection: Projection, useMaxPriorCompensation: boolean): NativeSlice[] {
+  return projection.envelopes.flatMap(row => {
+    if (row.policy !== "ordinary") return [];
+    const { currency, closingLedger } = row;
+    const compensation = useMaxPriorCompensation ? row.priorDeficitFunding?.candidate : null;
+    const firm = money(closingLedger.firm).negated().minus(compensation?.firm ?? 0);
+    return [
+      { bucketId: row.id, currency, amount: firm.toFixed() },
+      ...Object.entries(closingLedger.reserves).map(([source, amount]) => ({
+        bucketId: row.id, currency: source, amount: money(amount).negated().minus(compensation?.reserves[source] ?? 0).toFixed(),
+      })),
+    ].filter(({ amount }) => !money(amount).isZero());
+  });
+}
+
 export function planBudgetMonthCloseOffsets(projection: Projection) {
   const blockers: CloseBlocker[] = [];
   const offsets: NativeSlice[] = [];
