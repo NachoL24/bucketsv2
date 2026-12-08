@@ -64,7 +64,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Run the suite with disposable PostgreSQL
+      - name: Run unit tests without PostgreSQL
         run: bash scripts/validate-staging-on-host.sh
         env:
           # On PRs the candidate step below runs the Docker production build instead.

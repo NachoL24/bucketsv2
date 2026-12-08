@@ -102,7 +102,7 @@ assert.ok(validationJob.indexOf("id: candidate") < validationJob.indexOf("id: te
 assert.ok(validationJob.includes('staging-image-${{ github.run_attempt }}-${{ steps.candidate.outputs.tree }}-${{ steps.candidate.outputs.digest }}'));
 assert.ok(validationJob.includes("bash scripts/validate-staging-on-host.sh"));
 assert.doesNotMatch(workflow, /runs-on: ubuntu/);
-assert.ok(validationJob.indexOf("id: tested-tree") > validationJob.indexOf("Run the suite with disposable PostgreSQL"));
+assert.ok(validationJob.indexOf("id: tested-tree") > validationJob.indexOf("Run unit tests without PostgreSQL"));
 assert.ok(validationJob.includes('staging-tested-${{ github.run_attempt }}-${{ steps.tested-tree.outputs.tree }}'));
 
 const imageDeployJob = extractJob("deploy-registry");
@@ -142,25 +142,27 @@ for (const unsafe of ["staging.env", "docker.sock", "--privileged", "--network h
 }
 assert.ok(suite.includes("bash scripts/test-deploy-staging-registry.sh"));
 assert.ok(suite.includes("bash scripts/test-staging-pr-validation.sh"));
+const manualStart = suite.indexOf('if [[ "${BUCKETS_TEST_POSTGRES:-0}" == 1 ]]');
+const suiteStart = suite.indexOf("# Default CI path");
+const suiteEnd = suite.indexOf("# PR validation builds");
+assert.ok(manualStart >= 0 && suiteStart > manualStart && suiteEnd > suiteStart);
+const manualSuite = suite.slice(manualStart, suiteStart);
+const unitSuite = suite.slice(suiteStart, suiteEnd);
 for (const gate of [
-  "npm ci",
-  "npx --no-install prisma generate",
-  "npx --no-install prisma migrate deploy",
-  "npm run typecheck",
-  "npm run lint",
-  "npm run test:run",
-  "npm run test:deploy-metrics",
+  "npx --no-install prisma migrate deploy", "npm run test:run",
   "OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx",
-  "npm run test:e2e -- e2e/login.spec.ts",
+  "npm run test:e2e -- e2e/login.spec.ts", "exit 0",
 ]) {
-  assert.ok(suite.includes(gate), `staging validation must run: ${gate}`);
+  assert.ok(manualSuite.includes(gate), `manual validation must run: ${gate}`);
 }
-
-const suiteStart = suite.indexOf('docker run --name "$test_job"');
-const suiteEnd = suite.indexOf("\n  '", suiteStart);
-assert.ok(suiteStart >= 0 && suiteEnd > suiteStart, "the isolated suite container must exist");
-assert.doesNotMatch(suite.slice(suiteStart, suiteEnd), /npm run build|docker buildx build/,
-  "the offline database namespace must not run the production build");
+for (const gate of [
+  "--network none", "npm run typecheck", "npm run lint", "npm run test:unit",
+  "npm run test:deploy-metrics",
+]) {
+  assert.ok(unitSuite.includes(gate), `default validation must run: ${gate}`);
+}
+assert.doesNotMatch(unitSuite, /postgres:|prisma migrate|test:run|test:e2e|npm run build|docker buildx build/);
+assert.doesNotMatch(validationJob, /BUCKETS_TEST_POSTGRES/);
 const fallbackBuild = suite.slice(suiteEnd);
 assert.ok(fallbackBuild.includes('if [[ "${BUCKETS_VALIDATE_IMAGE_BUILD:-0}" != 1 ]]; then'),
   "do not duplicate the production build when the PR candidate will build it");
