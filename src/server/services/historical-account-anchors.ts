@@ -50,3 +50,26 @@ export function compareHistoricalAccountAnchors(accounts: LedgerAccount[], ancho
     }),
   };
 }
+
+/** Readiness for the cash component of a budget close, not an issuer statement
+ * or permission to close. Evidence is supplied independently and compared in
+ * native currency. Card debt is checked through its separate statement flow. */
+export function assessHistoricalCashEvidence(
+  accounts: (LedgerAccount & { type: string; relevantAtCutoff: boolean })[],
+  comparison: ReturnType<typeof compareHistoricalAccountAnchors>,
+) {
+  const byId = new Map(comparison.accounts.map((row) => [row.accountId, row]));
+  const rows = accounts.filter((account) => account.type !== "credit_card" && account.relevantAtCutoff)
+    .map(({ id, currency }) => {
+      const evidence = byId.get(id);
+      return {
+        accountId: id, currency,
+        opening: evidence?.currencyMismatch ? "currency_mismatch" as const : evidence?.opening.status ?? "missing",
+        closing: evidence?.currencyMismatch ? "currency_mismatch" as const : evidence?.closing.status ?? "missing",
+      };
+    });
+  return {
+    accounts: rows,
+    allCashAnchorsMatch: rows.every((row) => row.opening === "match" && row.closing === "match"),
+  };
+}

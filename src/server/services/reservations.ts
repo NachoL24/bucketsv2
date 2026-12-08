@@ -2,7 +2,7 @@ import { withBudgetLock } from "./budget-lock";
 import { TRPCError } from "@trpc/server";
 import type { PrismaClient, Currency } from "@prisma/client";
 import { money } from "@/lib/money";
-import { currentPeriodStart } from "@/server/services/buckets";
+import { currentPeriodStartForUser } from "@/server/services/buckets";
 
 function badRequest(message: string): never {
   throw new TRPCError({ code: "BAD_REQUEST", message });
@@ -28,7 +28,8 @@ export async function convertReservation(db: PrismaClient, userId: string, input
     if (!bucket) throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
     if (input.sourceCurrency === bucket.currency) badRequest("No hay reserva en otra moneda para convertir.");
 
-    const periodStart = currentPeriodStart();
+    const occurredAt = new Date();
+    const periodStart = await currentPeriodStartForUser(tx, userId, occurredAt);
     const reserve = await tx.bucketPeriod.findUnique({
       where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency: input.sourceCurrency } },
     });
@@ -50,7 +51,7 @@ export async function convertReservation(db: PrismaClient, userId: string, input
       data: {
         userId,
         type: "exchange",
-        occurredAt: new Date(),
+        occurredAt,
         accountFromId: from.id,
         accountToId: to.id,
         amountFrom: amount.toString(),

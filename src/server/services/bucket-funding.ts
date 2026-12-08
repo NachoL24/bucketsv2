@@ -2,7 +2,7 @@ import Decimal from "decimal.js";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { money } from "@/lib/money";
-import { currentPeriodStart } from "./buckets";
+import { currentPeriodStartForUser } from "./buckets";
 import { bucketSlicesFor } from "./bucket-queries";
 import { withBudgetLock } from "./budget-lock";
 import { bucketFundInput, bucketReassignInput, bucketWithdrawInput } from "@/server/features/bucket-contracts";
@@ -25,7 +25,7 @@ export async function fundBucket(client: PrismaClient, userId: string, input: un
       if (isReservation && !parsed.indicativeRate) {
         badRequest("Reservar desde otra moneda necesita una cotización.");
       }
-      const periodStart = currentPeriodStart();
+      const periodStart = await currentPeriodStartForUser(db, userId);
       const where = {
         bucketId_periodStart_sourceCurrency: {
           bucketId: bucket.id,
@@ -61,7 +61,7 @@ export async function reassignBucket(client: PrismaClient, userId: string, input
       ]);
       if (!from || !to) throw new TRPCError({ code: "NOT_FOUND", message: "Bucket no encontrado." });
       if (from.currency !== to.currency) badRequest("Reasignar es entre buckets de la misma moneda.");
-      const periodStart = currentPeriodStart();
+      const periodStart = await currentPeriodStartForUser(db, userId);
       const amount = money(parsed.amount);
       await (async (tx: Prisma.TransactionClient) => {
         for (const [bucketId, signed, sourceCurrency] of [
@@ -108,7 +108,7 @@ export async function withdrawBucket(client: PrismaClient, userId: string, input
           : "";
         badRequest(`No podés sacar más del saldo disponible (${available.toString()} ${parsed.sourceCurrency}).${hint}`);
       }
-      const periodStart = currentPeriodStart();
+      const periodStart = await currentPeriodStartForUser(db, userId);
       const where = {
         bucketId_periodStart_sourceCurrency: {
           bucketId: bucket.id,

@@ -1,0 +1,111 @@
+"use client";
+
+import { useState } from "react";
+import { api } from "@/trpc/react";
+import { formatNativeCurrency } from "@/lib/format-native-currency";
+
+type Account = { id: string; name: string; currency: string; type: string; relevantAtCutoff: boolean };
+type Protection = { protectedAccountIds: string[]; protectedBuckets: { bucketId: string; backingAccountId?: string }[] };
+type BalanceFields = { opening: string; closing: string };
+const blank: BalanceFields = { opening: "", closing: "" };
+const normalize = (part: string) => part.trim().replace(",", ".") || undefined;
+const notices: Record<string, string> = {
+  ALREADY_CLOSED: "Este mes ya se cerró. El saldo actual ya incluye esa apertura.",
+  CASH_ANCHORS_UNVERIFIED: "Faltan saldos de extracto o hay diferencias de caja.",
+  NEXT_MONTH_IS_NOT_CURRENT: "Esta apertura no corresponde al mes actual.",
+  ENVELOPE_RECALCULATION_REQUIRED: "Hay fondeos o reservas de tarjeta que requieren revisión.",
+  MISSING_BUDGET_REFERENCE: "Falta la cotización de referencia para expresar todo en una moneda.",
+  ARCHIVED_ENVELOPE_REVIEW: "Hay un sobre archivado con saldo que requiere revisión.",
+  CARRY_CHANGED: "Hay una diferencia en las reservas que no se debe aplicar automáticamente.",
+  INSTALLMENT_LINK_REVIEW: "Hay cuotas y cargos por el mismo importe: primero verificá si son el mismo movimiento.",
+};
+
+export function HistoricalBudgetProjection({ month, accounts, protection }: {
+  month: string; accounts: Account[]; protection: Protection;
+}) {
+  const preview = api.overview.previewBudgetMonthCloseCandidate.useMutation();
+  const [fields, setFields] = useState<Record<string, BalanceFields>>({});
+  const [submitted, setSubmitted] = useState<string | null>(null);
+  const key = JSON.stringify({ month, fields, protection });
+  const visible = submitted === key;
+  const snapshot = visible && !preview.isPending && !preview.isError ? preview.data?.snapshot : undefined;
+  const budget = snapshot?.currentBudget;
+  const cash = accounts.filter(a => a.type !== "credit_card" && a.relevantAtCutoff);
+  const number = (value: string | null) => value === null || !budget
+    ? "Sin estimar" : formatNativeCurrency(value, budget.currency);
+  const field = (id: string, which: keyof BalanceFields, value: string) => setFields(previous => ({
+    ...previous, [id]: { ...(previous[id] ?? blank), [which]: value },
+  }));
+  return (
+    <details className="space-y-3 rounded-md border border-border px-3 py-2">
+      <summary className="min-h-11 cursor-pointer content-center font-medium">Comparar extractos y ver la apertura</summary>
+      <form className="space-y-3" onSubmit={(event) => {
+        event.preventDefault();
+        const accountAnchors = cash.flatMap<{ accountId: string; currency: "ARS" | "USD"; opening?: string; closing?: string }>(({ id, currency }) => {
+          if (currency !== "ARS" && currency !== "USD") return [];
+          const { opening, closing } = fields[id] ?? blank;
+          if (!normalize(opening) && !normalize(closing)) return [];
+          return [{ accountId: id, currency, opening: normalize(opening), closing: normalize(closing) }];
+        });
+        preview.reset();
+        setSubmitted(key);
+        preview.mutate({ month, accountAnchors, ...protection });
+      }}>
+        <p className="text-muted-foreground">Cargá los saldos de caja al inicio y al final del mes, en la moneda de la cuenta. Para proteger ahorro, elegí las cuentas y sobres en el formulario de abajo. Las tarjetas se revisan por resumen.</p>
+        {cash.map(({ id, name, currency }) => {
+          const evidence = snapshot?.cashEvidence?.accounts.find(a => a.accountId === id);
+          const labels: Record<string, string> = { match: "Coincide", missing: "Sin referencia", mismatch: "No coincide", currency_mismatch: "Moneda distinta" };
+          return (
+            <fieldset key={id} className="grid gap-2 rounded border border-border px-3 pb-3 pt-1 sm:grid-cols-2">
+              <legend className="px-1 font-medium">{name} ({currency})</legend>
+              {([["opening", "Apertura"], ["closing", "Fin de mes"]] as const).map(([which, label]) => (
+                <div key={which} className="grid gap-1">
+                  <label className="grid gap-1">
+                    {label}
+                    <input inputMode="decimal" autoComplete="off" value={(fields[id] ?? blank)[which]}
+                      aria-describedby={evidence ? `budget-close-${id}-${which}` : undefined}
+                      onChange={event => field(id, which, event.currentTarget.value)}
+                      className="min-h-11 min-w-0 rounded border border-border bg-background px-2" />
+                  </label>
+                  {evidence && <span id={`budget-close-${id}-${which}`} className="text-muted-foreground">{labels[evidence[which]]}</span>}
+                </div>
+              ))}
+            </fieldset>
+          );
+        })}
+        <button type="submit" disabled={preview.isPending}
+          className="min-h-11 rounded border border-border px-3 disabled:opacity-50">Calcular apertura</button>
+      </form>
+      {visible && preview.isPending && <p role="status">Calculando apertura…</p>}
+      {visible && preview.isError && <p role="alert">No pude calcular la apertura. Revisá los saldos y el mes que elegiste.</p>}
+      {visible && budget && (
+        <div className="space-y-2" aria-live="polite">
+          <h3 className="font-semibold">Para asignar ({budget.currency})</h3>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-1 tabular-nums">
+            <dt>Sin cambiar el mes</dt><dd>{number(budget.toAssignBefore)}</dd>
+            <dt>Con la apertura simulada</dt><dd>{number(budget.toAssignAfter)}</dd>
+            <dt>Total disponible para gastar</dt><dd>{number(budget.totalSpendable)}</dd>
+          </dl>
+          {preview.data?.blockers.some(code => notices[code]) && <ul className="list-disc space-y-1 pl-5">
+            {preview.data.blockers.flatMap(code => notices[code] ? [<li key={code}>{notices[code]}</li>] : [])}
+          </ul>}
+          <details>
+            <summary className="min-h-11 cursor-pointer content-center font-medium">Qué se conserva</summary>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 tabular-nums">
+              <dt>Ahorro protegido</dt><dd>{number(budget.carried.protected)}</dd>
+              <dt>Deuda de tarjeta registrada</dt><dd>{number(budget.carried.postedCardDebt)}</dd>
+              <dt>Reintegros de tarjeta confirmados</dt><dd>{number(budget.carried.confirmedCardCoverage)}</dd>
+              <dt>Cuotas todavía no registradas</dt><dd>{number(budget.carried.plannedInstallments)}</dd>
+              <dt>Lo que debés a personas</dt><dd>{number(budget.carried.contactPayables)}</dd>
+            </dl>
+            <p className="mt-2 text-muted-foreground">{snapshot?.installments.posted.length ?? 0} cuotas ya registradas en este período; no se vuelven a sumar como futuras.</p>
+            {snapshot?.installments.possibleOverlaps.length ? <ul className="mt-2 list-disc pl-4">
+              {snapshot.installments.possibleOverlaps.map(item => <li key={item.id}>{formatNativeCurrency(item.amount, item.currency)} · {item.dueOn}. Encontré {item.charges.length} cargo(s) por el mismo importe.</li>)}
+            </ul> : null}
+          </details>
+          <p className="text-muted-foreground">Es una simulación. No se cambiaron saldos, sobres ni movimientos.</p>
+        </div>
+      )}
+    </details>
+  );
+}

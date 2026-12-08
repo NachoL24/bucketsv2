@@ -765,7 +765,10 @@ export function BucketDetail({ id }: { id: string }) {
               <tbody>
                 {d.history.map((row) => (
                   <tr key={row.month} className="border-t">
-                    <td className="px-3 py-2">{row.month.slice(0, 7)}</td>
+                    <td className="px-3 py-2">
+                      {row.month.slice(0, 7)}
+                      {row.openingAdjustment !== undefined && <span className="block text-xs text-muted-foreground">Apertura con cierre</span>}
+                    </td>
                     <td className="px-3 py-2 text-right tabular-nums">
                       {formatCurrency(row.allocated, d.currency)}
                     </td>

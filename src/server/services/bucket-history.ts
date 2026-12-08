@@ -1,10 +1,9 @@
 import Decimal from "decimal.js";
-import { toZonedTime, format } from "date-fns-tz";
 
 import { money, fxConvert } from "@/lib/money";
 import { hasCategorySliceBreakdown } from "./balances";
 
-const TZ = "America/Argentina/Buenos_Aires";
+import { bucketPeriodKey, DEFAULT_BUCKET_TIME_ZONE } from "./buckets";
 
 interface PeriodRow {
   periodStart: string;
@@ -36,10 +35,7 @@ export interface HistoryRow {
   spent: string;
   transferred: string;
   available: string;
-}
-
-function monthKey(d: string | Date): string {
-  return format(toZonedTime(new Date(d), TZ), "yyyy-MM-01");
+  openingAdjustment?: string;
 }
 
 // Gasto del bucket como categoría, en la moneda del sobre. Marcado: |bucketDelta|
@@ -71,6 +67,8 @@ export function bucketHistory(
   movements: MovementRow[],
   bucketId: string,
   bucketCurrency?: string,
+  openingResets: ReadonlySet<string> = new Set(),
+  timeZone = DEFAULT_BUCKET_TIME_ZONE,
 ): HistoryRow[] {
   // Puede haber VARIAS filas por mes (firme + reservas en otra moneda): se acumulan,
   // convirtiendo las reservas a la moneda del sobre por su cotización (igual que
@@ -94,7 +92,7 @@ export function bucketHistory(
   const spentByMonth = new Map<string, Decimal>();
   const transferredByMonth = new Map<string, Decimal>();
   for (const m of movements) {
-    const key = monthKey(m.occurredAt);
+    const key = bucketPeriodKey(m.occurredAt, timeZone);
     if (m.type === "bucket_exchange") {
       let transfer = new Decimal(0);
       const from = money(String(m.amountFrom ?? "0")), to = money(String(m.amountTo ?? "0"));
@@ -114,7 +112,7 @@ export function bucketHistory(
   }
 
   const months = Array.from(
-    new Set([...allocByMonth.keys(), ...spentByMonth.keys(), ...transferredByMonth.keys()]),
+    new Set([...allocByMonth.keys(), ...spentByMonth.keys(), ...transferredByMonth.keys(), ...openingResets]),
   ).sort();
 
   let running = new Decimal(0);
@@ -122,6 +120,10 @@ export function bucketHistory(
     const allocated = allocByMonth.get(month) ?? new Decimal(0);
     const spent = spentByMonth.get(month) ?? new Decimal(0);
     const transferred = transferredByMonth.get(month) ?? new Decimal(0);
+    // A close does not reclassify past spending, funding or bank activity.
+    // Clear carry on the opening row, not in the previous month's history.
+    const openingAdjustment = openingResets.has(month) ? running.neg().toFixed() : undefined;
+    if (openingAdjustment !== undefined) running = new Decimal(0);
     running = running.plus(allocated).minus(spent).plus(transferred);
     return {
       month,
@@ -129,6 +131,7 @@ export function bucketHistory(
       spent: spent.toString(),
       transferred: transferred.toString(),
       available: running.toString(),
+      ...(openingAdjustment !== undefined ? { openingAdjustment } : {}),
     };
   });
 

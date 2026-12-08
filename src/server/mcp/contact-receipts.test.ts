@@ -55,6 +55,7 @@ describe("contact receipts MCP", () => {
   });
   it.each([
     { code: "P2034" },
+    { code: "P2010", meta: { code: "40001" } },
     { code: "P2002", meta: { modelName: "ContactSettlement", target: ["user_id", "client_mutation_id"] } },
   ])("restarts the transaction on $code and returns the committed receipt", async (error) => {
     const { db, tx } = fixture();

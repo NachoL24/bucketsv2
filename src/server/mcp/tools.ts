@@ -3,7 +3,8 @@ import { reimbursementConfirmationTools, handleReimbursementConfirmationTool } f
 import { cardStatementTools, handleCardStatementTool } from "./card-statements";
 import { contactBudgetOffsetToolDefinitions, handleContactBudgetOffsetTool } from "./contact-budget-offsets";
 import { contactReceiptTools, handleContactReceiptTool } from "./contact-receipts";
-import { budgetCloseCutoffToolDefinition } from "./budget-close-cutoff";
+import { budgetCloseCutoffToolDefinition, budgetMonthCloseCandidateToolDefinition } from "./budget-close-cutoff";
+import { previewBudgetMonthCloseCandidate } from "../services/budget-month-close-candidate";
 import { getBudgetCloseCutoff } from "../services/budget-close-cutoff";
 import { budgetCloseDraftToolDefinitions } from "./budget-close-draft";
 import { getBudgetCloseDraft, saveBudgetCloseDraft } from "../services/budget-close-draft";
@@ -27,9 +28,8 @@ import { getSpendableBudget, spendableBudgetToolDefinition } from "./spendable-b
 import { getOverview } from "../services/overview";
 import { createCreditCard } from "../services/credit-cards";
 import { adjustmentMovementData, CreateMovementInput, createMovement } from "../services/movements";
-import { currentPeriodStart } from "../services/buckets";
-import { bucketHistory } from "../services/bucket-history";
-import { bucketSliceEffects, bucketAvailableFromSlices, combineSlices, LEG_SELECT, toLeg } from "../services/balances";
+import { currentPeriodStartForUser } from "../services/buckets";
+import { bucketDetailForUser } from "../services/details";
 import { accountBalanceFor, bucketSlicesFor } from "../services/bucket-queries";
 import { convertReservation } from "../services/reservations";
 import { convertPaymentSlice, paymentReleaseForeignSlice, paymentWithdrawExcess, paymentCover } from "../services/payment-bucket";
@@ -49,6 +49,7 @@ export const toolDefinitions = [
   ...contactBudgetOffsetToolDefinitions,
   ...contactReceiptTools,
   budgetCloseCutoffToolDefinition,
+  budgetMonthCloseCandidateToolDefinition,
   ...installmentToolDefinitions,
   spendableBudgetToolDefinition,
   ...cardPaymentToolDefinitions,
@@ -602,6 +603,7 @@ export async function handleToolCall(
     case "preview_budget_reimbursements": return previewBudgetReimbursements(db, userId, args);
     case "preview_budget_close": return getBudgetClosePreview(db, userId, args);
     case "get_budget_close_cutoff": return getBudgetCloseCutoff(db, userId, args);
+    case "preview_budget_month_close_candidate": return previewBudgetMonthCloseCandidate(db, userId, args);
     case "get_budget_close_draft": return getBudgetCloseDraft(db, userId);
     case "save_budget_close_draft": return saveBudgetCloseDraft(db, userId, args);
     case "convert_expense_to_installments":
@@ -817,115 +819,8 @@ export async function handleToolCall(
       return { success: true, id: args.id };
     }
 
-    case "get_bucket_detail": {
-      const bucket = await db.bucket.findFirst({
-        where: { id: args.id, userId },
-      });
-      if (!bucket) throw new Error("Bucket no encontrado.");
-
-      const user = await db.user.findUniqueOrThrow({
-        where: { id: userId },
-        select: { fxRateUsdArs: true },
-      });
-      const fxRef = user.fxRateUsdArs?.toString() ?? null;
-
-      const [periods, movements, card] = await Promise.all([
-        db.bucketPeriod.findMany({
-          where: { bucketId: bucket.id },
-          select: { periodStart: true, allocated: true, sourceCurrency: true, indicativeRate: true },
-        }),
-        db.movement.findMany({
-          where: { OR: [{ bucketId: bucket.id }, { bucketFromId: bucket.id }, { bucketToId: bucket.id }] },
-          orderBy: { occurredAt: "desc" },
-          select: {
-            ...LEG_SELECT,
-            id: true,
-            description: true,
-            occurredAt: true,
-            accountFrom: { select: { name: true } },
-            accountTo: { select: { name: true } },
-            bucketFrom: { select: { name: true } },
-            bucketTo: { select: { name: true } },
-          },
-        }),
-        db.account.findFirst({ where: { userId, paymentBucketId: bucket.id }, select: { id: true } }),
-      ]);
-
-      const debt = card ? (await accountBalanceFor(db, card.id)).toString() : null;
-      const mappedPeriods = periods.map((p) => ({
-        periodStart: p.periodStart.toISOString().slice(0, 10),
-        allocated: p.allocated.toString(),
-        sourceCurrency: p.sourceCurrency as Currency,
-        indicativeRate: p.indicativeRate?.toString() ?? null,
-      }));
-      const effects = bucketSliceEffects(movements.map(toLeg), bucket.id, bucket.currency);
-      const { firm, reserves } = combineSlices(bucket.currency, mappedPeriods, effects);
-      const available = bucketAvailableFromSlices(bucket.currency, mappedPeriods, effects, fxRef);
-      const history = bucketHistory(
-        mappedPeriods,
-        movements.map((m) => ({
-          type: m.type,
-          source: m.source,
-          bucketId: m.bucketId,
-          amountFrom: m.amountFrom?.toString() ?? null,
-          amountTo: m.amountTo?.toString() ?? null,
-          occurredAt: m.occurredAt.toISOString(),
-          bucketDelta: m.bucketDelta?.toString() ?? null,
-          bucketCoveredDelta: m.bucketCoveredDelta?.toString() ?? null,
-          reserveDelta: m.reserveDelta?.toString() ?? null,
-          reserveCurrency: m.reserveCurrency,
-          fxRate: m.fxRate?.toString() ?? null,
-        })),
-        bucket.id,
-        bucket.currency,
-      );
-
-      const funding: Array<{ sourceCurrency: string; amount: string }> = [];
-      if (firm.gt(0)) {
-        funding.push({ sourceCurrency: bucket.currency, amount: firm.toString() });
-      }
-      for (const [curr, amt] of Object.entries(reserves)) {
-        if (amt.gt(0)) {
-          funding.push({ sourceCurrency: curr, amount: amt.toString() });
-        }
-      }
-
-      return {
-        id: bucket.id,
-        name: bucket.name,
-        currency: bucket.currency,
-        monthlyTarget: bucket.monthlyTarget?.toString() ?? null,
-        goalTarget: bucket.goalTarget?.toString() ?? null,
-        available: available.toString(),
-        isPaymentBucket: card !== null,
-        funding,
-        history,
-        firm: firm.toString(),
-        slices: Object.entries(reserves)
-          .filter(([, v]) => !v.isZero())
-          .map(([curr, v]) => ({ currency: curr, amount: v.toString() })),
-        debt,
-        fxRateUsdArs: fxRef,
-        movements: movements.map((m) => {
-          let firmDelta: string | null = null;
-          if (m.bucketDelta !== null) {
-            const raw = money(m.bucketDelta.toString());
-            firmDelta = raw.isZero() && m.reserveDelta !== null ? null : (m.type === "bucket_transfer" ? (m.bucketToId === bucket.id ? raw : raw.neg()) : raw).toString();
-          }
-          return {
-            id: m.id,
-            type: m.type,
-            occurredAt: m.occurredAt.toISOString(),
-            description: m.description,
-            firmDelta,
-            reserveDelta: m.reserveDelta?.toString() ?? null,
-            reserveCurrency: m.reserveCurrency,
-            counterpartAccountName: m.accountFrom?.name ?? m.accountTo?.name ?? null,
-            counterpartBucketName: m.bucketToId === bucket.id ? (m.bucketFrom?.name ?? null) : (m.bucketTo?.name ?? null),
-          };
-        }),
-      };
-    }
+    case "get_bucket_detail":
+      return bucketDetailForUser(db, userId, args.id);
 
     case "fund_bucket": {
       const bucket = await db.bucket.findFirst({
@@ -940,7 +835,7 @@ export async function handleToolCall(
       }
 
       const indicativeRate = isReservation ? args.indicativeRate : null;
-      const periodStart = currentPeriodStart();
+      const periodStart = await currentPeriodStartForUser(db, userId);
       const existing = await db.bucketPeriod.findUnique({
         where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency } },
       });
@@ -966,7 +861,7 @@ export async function handleToolCall(
       if (!from || !to) throw new Error("Bucket no encontrado.");
       if (from.currency !== to.currency) throw new Error("Reasignar debe ser entre buckets de la misma moneda.");
 
-      const periodStart = currentPeriodStart();
+      const periodStart = await currentPeriodStartForUser(db, userId);
       const amt = money(args.amount);
 
       await db.$transaction(async (tx) => {
@@ -1017,7 +912,7 @@ export async function handleToolCall(
         throw new Error(`No podés sacar más del saldo disponible (${availableInCurrency.toString()} ${sourceCurrency}).${hint}`);
       }
 
-      const periodStart = currentPeriodStart();
+      const periodStart = await currentPeriodStartForUser(db, userId);
       const row = await db.bucketPeriod.findUnique({
         where: { bucketId_periodStart_sourceCurrency: { bucketId: bucket.id, periodStart, sourceCurrency } },
       });

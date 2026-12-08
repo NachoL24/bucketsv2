@@ -28,7 +28,7 @@ it("registers the MCP tool with read scope and fetches one coherent user snapsho
   await expect(handleToolCall(db, "user-x", tool, protection, ["buckets:read"])).resolves
     .toMatchObject({ totalSpendableArs: "0", toAssignArs: "0", buckets: [] });
   expect(transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "RepeatableRead" });
-  expect(getOverview).toHaveBeenCalledWith(tx, "user-x");
+  expect(getOverview).toHaveBeenCalledWith(tx, "user-x", { asOf: expect.any(Date) });
   expect(getInstallments).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: "user-x", status: "planned", movementId: null } }));
 });
 

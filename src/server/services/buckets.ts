@@ -1,11 +1,20 @@
+import type { Prisma } from "@prisma/client";
 import { toZonedTime, format } from "date-fns-tz";
 
-const TZ = "America/Argentina/Buenos_Aires";
+export const DEFAULT_BUCKET_TIME_ZONE = "America/Argentina/Buenos_Aires";
 
-// Primer día del mes actual en TZ AR, como Date a medianoche UTC del YYYY-MM-01.
-// Se guarda en bucket_periods.period_start (columna DATE). Alinea con monthKey()
-// de bucket-history (mismo TZ), así fondeo y gasto del mismo mes caen en la misma fila.
-export function currentPeriodStart(now: Date = new Date()): Date {
-  const ym = format(toZonedTime(now, TZ), "yyyy-MM");
-  return new Date(`${ym}-01T00:00:00.000Z`);
+export function bucketPeriodKey(instant: Date | string, timeZone: string): string {
+  return format(toZonedTime(new Date(instant), timeZone), "yyyy-MM-01");
+}
+
+// Store a local calendar month as a DATE, represented by midnight UTC.
+export function currentPeriodStart(now: Date = new Date(), timeZone = DEFAULT_BUCKET_TIME_ZONE): Date {
+  return new Date(`${bucketPeriodKey(now, timeZone)}T00:00:00.000Z`);
+}
+
+export async function currentPeriodStartForUser(
+  db: Pick<Prisma.TransactionClient, "user">, userId: string, now = new Date(),
+): Promise<Date> {
+  const { timezone } = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
+  return currentPeriodStart(now, timezone);
 }

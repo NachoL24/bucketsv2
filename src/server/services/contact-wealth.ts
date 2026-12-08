@@ -164,9 +164,11 @@ export function projectContactBudgetPositions(
   return contactBudgetPositions([...updated, ...syntheticReceipts]);
 }
 
-export function readContactBudgetLedger(db: PrismaClient | Prisma.TransactionClient, userId: string) {
+export function readContactBudgetLedger(db: PrismaClient | Prisma.TransactionClient, userId: string, through?: Date) {
   return db.contactLedgerEntry.findMany({
-    where: { userId },
+    where: { userId, ...(through ? { createdAt: { lte: through }, OR: [
+      { sourceMovementId: null }, { sourceMovement: { occurredAt: { lte: through } } },
+    ] } : {}) },
     select: {
       contactId: true,
       contact: { select: { name: true } },
@@ -185,11 +187,11 @@ export function readContactBudgetLedger(db: PrismaClient | Prisma.TransactionCli
 }
 
 /** Wealth positions reuse contact-workspace classification and legacy lineage rules. */
-export async function getContactWealthPositions(db: PrismaClient | Prisma.TransactionClient, userId: string) {
+export async function getContactWealthPositions(db: PrismaClient | Prisma.TransactionClient, userId: string, through?: Date) {
   const [ledgerEntries, legacyMovements] = await Promise.all([
-    readContactBudgetLedger(db, userId),
+    readContactBudgetLedger(db, userId, through),
     db.movement.findMany({
-      where: { userId, aRecuperar: { gt: 0 }, contactLedgerEntries: { none: {} } },
+      where: { userId, aRecuperar: { gt: 0 }, contactLedgerEntries: { none: {} }, ...(through ? { occurredAt: { lte: through } } : {}) },
       select: {
         currencyFrom: true,
         currencyTo: true,

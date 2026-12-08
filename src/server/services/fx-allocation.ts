@@ -6,6 +6,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { money } from "@/lib/money";
 import { fxBudgetMonthSchema, planFxAllocation, type FxSelection } from "@/lib/fx-allocation";
 import { bucketSlicesFor } from "./bucket-queries";
+import { applyBudgetMonthCloseOffsets, readBudgetMonthCloseOffsets } from "./budget-month-close-balances";
 import { getOverview } from "./overview";
 import { bucketSliceEffects, combineSlices, LEG_SELECT, toLeg } from "./balances";
 
@@ -84,13 +85,14 @@ async function monthImpact(db: Db, userId: string, buckets: Bucket[], plan: Plan
   if (!ids.length) return [];
   // Evaluate every affected closing balance that can change, plus the current month.
   // A reservation made after the chosen month cannot finance its historical close.
-  const [periods, movements] = await Promise.all([
+  const [periods, movements, offsets] = await Promise.all([
     db.bucketPeriod.findMany({ where: { bucketId: { in: ids }, bucket: { userId } } }),
     db.movement.findMany({
       where: { userId, OR: [{ bucketId: { in: ids } }, { bucketFromId: { in: ids } }, { bucketToId: { in: ids } }],
         occurredAt: { lt: fromZonedTime(`${nextMonth(currentMonth)}-01T00:00:00`, timezone) } },
       select: { ...LEG_SELECT, occurredAt: true },
     }),
+    readBudgetMonthCloseOffsets(db, userId, fromZonedTime(`${nextMonth(currentMonth)}-01T00:00:00`, timezone)),
   ]);
   const datedPeriods = periods.map(p => ({ ...p, month: p.periodStart.toISOString().slice(0, 7) }));
   const datedMovements = movements.map(m => ({ month: formatInTimeZone(m.occurredAt, timezone, "yyyy-MM"), leg: toLeg(m) }));
@@ -98,12 +100,23 @@ async function monthImpact(db: Db, userId: string, buckets: Bucket[], plan: Plan
   for (const { month: eventMonth } of [...datedPeriods, ...datedMovements]) {
     if (eventMonth >= month && eventMonth <= currentMonth) months.add(eventMonth);
   }
+  for (const id of ids) {
+    for (const offset of offsets.get(id) ?? []) {
+      const eventMonth = formatInTimeZone(offset.cutoff, timezone, "yyyy-MM");
+      if (eventMonth >= month && eventMonth <= currentMonth) months.add(eventMonth);
+    }
+  }
   return [...months].sort().map(period => {
+    const end = fromZonedTime(`${nextMonth(period)}-01T00:00:00`, timezone);
     const legs = datedMovements.filter(m => m.month <= period).map(m => m.leg);
     return {
       month: period,
       buckets: buckets.filter(b => ids.includes(b.id)).sort((a, b) => a.id.localeCompare(b.id)).map(bucket => {
-        const slices = combineSlices(bucket.currency, datedPeriods.filter(p => p.bucketId === bucket.id && p.month <= period), bucketSliceEffects(legs, bucket.id, bucket.currency));
+        const slices = applyBudgetMonthCloseOffsets(
+          combineSlices(bucket.currency, datedPeriods.filter(p => p.bucketId === bucket.id && p.month <= period),
+            bucketSliceEffects(legs, bucket.id, bucket.currency)),
+          bucket.currency, (offsets.get(bucket.id) ?? []).filter(offset => offset.cutoff < end),
+        );
         const source = plan.rows.find(r => r.bucketFromId === bucket.id);
         const destinations = plan.rows.filter(r => r.bucketToId === bucket.id);
         const currencies = [...new Set([...(source ? [currencyFrom] : []), ...(destinations.length ? [currencyTo] : [])])];
@@ -133,6 +146,9 @@ export async function previewExchangeAllocation(db: Db, userId: string, input: A
   if (input.budgetMonth !== undefined && (!fxBudgetMonthSchema.safeParse(budgetMonth).success || budgetMonth < exchangeMonth || budgetMonth > currentMonth)) {
     fail("Elegí un mes entre el cambio registrado y el mes actual.");
   }
+  if (budgetMonth < currentMonth && await db.budgetMonthClose.findFirst({
+    where: { userId, month: { gte: budgetMonth } }, select: { month: true },
+  })) fail("Ese mes ya quedó incluido en un cierre. Aplicá el cambio en el mes actual.");
   let plan;
   try { plan = planFxAllocation({ ...data.exchange, selections: input.selections, buckets: data.buckets }); }
   catch (error) { return fail(error instanceof Error ? error.message : "Selección inválida."); }

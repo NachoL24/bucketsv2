@@ -109,6 +109,7 @@ model User {
   installmentSeries InstallmentSeries[]
   categorizationRules CategorizationRule[]
   budgetCloseDrafts    BudgetCloseDraft[]
+  budgetMonthCloses    BudgetMonthClose[]
 
   @@map("users")
 }
@@ -752,6 +753,23 @@ model BudgetCloseDraft {
 
   @@id([userId, month], map: "budget_close_drafts_pkey")
   @@map("budget_close_drafts")
+}
+
+// Versioned close receipt. Never a bank movement or a card statement.
+model BudgetMonthClose {
+  userId         String   @map("user_id") @db.Uuid
+  month          String   @db.VarChar(7)
+  cutoff         DateTime @db.Timestamptz
+  currency       Currency
+  formatVersion  Int      @map("format_version")
+  previewHash    String   @map("preview_hash") @db.VarChar(64)
+  snapshot       Json
+  confirmedAt    DateTime @default(now()) @map("confirmed_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, month], map: "budget_month_closes_pkey")
+  @@map("budget_month_closes")
 }
 
 model ContactBudgetOffset {

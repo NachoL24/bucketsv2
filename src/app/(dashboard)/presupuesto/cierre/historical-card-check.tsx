@@ -7,7 +7,7 @@ import { formatNativeCurrency } from "@/lib/format-native-currency";
 type Account = { id: string; name: string; currency: string };
 type Anchor = { accountId: string; currency: "ARS" | "USD"; opening?: string; closing?: string };
 
-export function HistoricalAccountCheck({ month, accounts }: { month: string; accounts: Account[] }) {
+export function HistoricalCardCheck({ month, accounts }: { month: string; accounts: Account[] }) {
   const [accountId, setAccountId] = useState("");
   const [opening, setOpening] = useState("");
   const [closing, setClosing] = useState("");
@@ -17,9 +17,9 @@ export function HistoricalAccountCheck({ month, accounts }: { month: string; acc
   const reset = () => check.reset();
   return (
     <details className="space-y-2">
-      <summary className="cursor-pointer font-medium">Comparar con un extracto</summary>
+      <summary className="cursor-pointer font-medium">Comparar el saldo de una tarjeta</summary>
       <p className="text-muted-foreground">
-        Ingresá el saldo en la misma moneda al inicio o al cierre del mes. No se guarda ni habilita el cierre.
+        Compará importes de la tarjeta por separado. No se guardan ni cuentan como evidencia de caja.
       </p>
       <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
         event.preventDefault();
@@ -32,14 +32,14 @@ export function HistoricalAccountCheck({ month, accounts }: { month: string; acc
         if (!candidate.opening && !candidate.closing) return;
         check.mutate({ month, accountAnchors: [candidate] });
       }}>
-        <label className="grid gap-1">Cuenta
+        <label className="grid gap-1">Tarjeta
           <select required value={accountId} onChange={(event) => {
             setAccountId(event.currentTarget.value);
             setOpening("");
             setClosing("");
             reset();
           }} className="rounded border bg-background px-2 py-1">
-            <option value="">Elegí una cuenta</option>
+            <option value="">Elegí una tarjeta</option>
             {accounts.filter(({ currency }) => currency === "ARS" || currency === "USD").map((row) =>
               <option key={row.id} value={row.id}>{row.name} ({row.currency})</option>)}
           </select>

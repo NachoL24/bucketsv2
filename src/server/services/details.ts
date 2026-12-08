@@ -1,3 +1,4 @@
+import { applyBudgetMonthCloseOffsets, readBudgetMonthCloseOffsets } from "./budget-month-close-balances";
 import type { Currency, Prisma, PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { money } from "@/lib/money";
@@ -156,10 +157,10 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
   }
   const user = await db.user.findUniqueOrThrow({
     where: { id: userId },
-    select: { fxRateUsdArs: true },
+    select: { fxRateUsdArs: true, timezone: true },
   });
   const fxRef = user.fxRateUsdArs?.toString() ?? null;
-  const [periods, movements, card] = await Promise.all([
+  const [periods, movements, card, offsets] = await Promise.all([
     db.bucketPeriod.findMany({
       where: { bucketId: bucket.id, bucket: { is: { userId } } },
       select: { periodStart: true, allocated: true, sourceCurrency: true, indicativeRate: true },
@@ -201,6 +202,7 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
       where: { userId, paymentBucketId: bucket.id },
       select: { id: true },
     }),
+    readBudgetMonthCloseOffsets(db, userId),
   ]);
   const debt = card ? (await accountBalanceFor(db, card.id, userId)).toString() : null;
   const mappedPeriods = periods.map((period) => ({
@@ -209,7 +211,11 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
     sourceCurrency: period.sourceCurrency,
     indicativeRate: period.indicativeRate?.toString() ?? null,
   }));
-  const effects = bucketSliceEffects(movements.map(toLeg), bucket.id, bucket.currency);
+  const openingOffsets = card ? [] : offsets.get(bucket.id) ?? [];
+  const effects = applyBudgetMonthCloseOffsets(
+    bucketSliceEffects(movements.map(toLeg), bucket.id, bucket.currency), bucket.currency,
+    openingOffsets,
+  );
   const { firm, reserves } = combineSlices(bucket.currency, mappedPeriods, effects);
   const available = bucketAvailableFromSlices(bucket.currency, mappedPeriods, effects, fxRef);
   const history = bucketHistory(
@@ -233,6 +239,8 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
     })),
     bucket.id,
     bucket.currency,
+    new Set(openingOffsets.map(row => row.openingMonth)),
+    user.timezone,
   );
   const funding: Array<{ sourceCurrency: Currency; amount: string }> = [];
   if (firm.gt(0)) funding.push({ sourceCurrency: bucket.currency, amount: firm.toString() });

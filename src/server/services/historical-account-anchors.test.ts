@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { budgetCloseCutoffInput, budgetCloseCutoffQueryInput } from "./budget-close-cutoff";
-import { compareHistoricalAccountAnchors } from "./historical-account-anchors";
+import { assessHistoricalCashEvidence, compareHistoricalAccountAnchors } from "./historical-account-anchors";
 
 const ars = "00000000-0000-4000-8000-000000000001";
 const usd = "00000000-0000-4000-8000-000000000002";
@@ -49,5 +49,32 @@ describe("historical account evidence", () => {
     ], [{ ...entry, opening: "1.23456" }], [{ ...entry, opening: 0 }]]) {
       expect(budgetCloseCutoffInput.safeParse({ month, accountAnchors }).success).toBe(false);
     }
+  });
+});
+
+describe("budget-close cash evidence", () => {
+  const scoped = [
+    { ...accounts[0], type: "bank", relevantAtCutoff: true },
+    { ...accounts[1], type: "wallet", relevantAtCutoff: false },
+    { id: "card", currency: "ARS", openingLedger: "10", closingLedger: "20", type: "credit_card", relevantAtCutoff: true },
+  ];
+
+  it("requires both native cash anchors; separates credit and accounts created after the cut", () => {
+    const assess = (anchors: Parameters<typeof compareHistoricalAccountAnchors>[1]) =>
+      assessHistoricalCashEvidence(scoped, compareHistoricalAccountAnchors(scoped, anchors));
+    const complete = { accountId: ars, currency: "ARS" as const, opening: "0", closing: "99999999999999.9949" };
+    expect(assess([complete])).toEqual({
+      allCashAnchorsMatch: true,
+      accounts: [{ accountId: ars, currency: "ARS", opening: "match", closing: "match" }],
+    });
+    expect(assess([{ ...complete, opening: undefined }])).toMatchObject({
+      allCashAnchorsMatch: false, accounts: [{ opening: "missing", closing: "match" }],
+    });
+    expect(assess([{ ...complete, currency: "USD" }])).toMatchObject({
+      allCashAnchorsMatch: false, accounts: [{ opening: "currency_mismatch", closing: "currency_mismatch" }],
+    });
+    expect(assess([{ ...complete, closing: "99999999999999.9948" }])).toMatchObject({
+      allCashAnchorsMatch: false, accounts: [{ closing: "mismatch" }],
+    });
   });
 });

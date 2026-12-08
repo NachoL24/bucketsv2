@@ -107,10 +107,11 @@ it("reconstructs native balances across the local boundary without consuming nex
     user: { findUniqueOrThrow: vi.fn().mockResolvedValue({ timezone: "America/Argentina/Buenos_Aires" }) },
     movement: { count: vi.fn().mockResolvedValue(0), findMany },
     bucketPeriod: { findMany: periods },
+    budgetMonthClose: { findMany: vi.fn().mockResolvedValue([]) },
     budgetCloseDraft: { findUnique: vi.fn().mockResolvedValue(null) },
     account: { findMany: vi.fn().mockResolvedValue([
-      { id: "bank", name: "Bank", currency: "ARS", type: "bank", paymentBucketId: null },
-      { id: "visa", name: "Visa", currency: "ARS", type: "credit_card", paymentBucketId: "pay" },
+      { id: "bank", name: "Bank", currency: "ARS", type: "bank", paymentBucketId: null, createdAt: initial },
+      { id: "visa", name: "Visa", currency: "ARS", type: "credit_card", paymentBucketId: "pay", createdAt: initial },
     ]) },
     bucket: { findMany: vi.fn().mockResolvedValue([
       { id: "super", name: "Super", currency: "ARS" }, { id: "pay", name: "Payment", currency: "ARS" },
@@ -128,6 +129,9 @@ it("reconstructs native balances across the local boundary without consuming nex
   }));
   expect(result).toMatchObject({
     outcome: { historicalAmountsAvailable: false, canApply: false },
+    cashEvidence: { allCashAnchorsMatch: false, accounts: [
+      { accountId: "bank", currency: "ARS", opening: "missing", closing: "missing" },
+    ] },
     reconstruction: {
       reconciled: false, canApply: false,
       accounts: [

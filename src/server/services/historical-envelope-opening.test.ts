@@ -70,7 +70,7 @@ describe("historical envelope opening projection", () => {
     const reconstruction = reconstructCurrentLedgerAtClose({
       start: november, cutoff: december, followingEnd: new Date("2027-01-01"),
       asOf: new Date("2026-12-06"), periodStart: november, followingPeriodStart: december,
-      accounts: [{ id: "visa", name: "Visa", type: "credit_card", currency: "ARS", paymentBucketId: "payment" }],
+      accounts: [{ id: "visa", name: "Visa", type: "credit_card", currency: "ARS", paymentBucketId: "payment", createdAt: new Date("2026-10-01") }],
       envelopes: ["food", "payment", "other"].map(id => ({ id, name: id, currency: "ARS" })),
       periods: [
         { bucketId: "food", sourceCurrency: currency, periodStart: november, allocated: "10" },
@@ -117,7 +117,7 @@ describe("historical envelope opening projection", () => {
     const reconstruction = reconstructCurrentLedgerAtClose({
       start: november, cutoff: december, followingEnd: new Date("2027-01-01"),
       asOf: new Date("2026-12-06"), periodStart: november, followingPeriodStart: december,
-      accounts: [{ id: "visa", name: "Visa", type: "credit_card", currency: "ARS", paymentBucketId: "payment" }],
+      accounts: [{ id: "visa", name: "Visa", type: "credit_card", currency: "ARS", paymentBucketId: "payment", createdAt: new Date("2026-10-01") }],
       envelopes: ["food", "payment"].map(id => ({ id, name: id, currency: "ARS" })),
       periods: [
         { bucketId: "food", sourceCurrency: currency, periodStart: november, allocated: "-100" },
