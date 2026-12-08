@@ -25,8 +25,10 @@ import {
 // como STRING (no Prisma.Decimal): el tipo del cliente coincide con el runtime.
 // Calcula todo con UNA query de movimientos + una de períodos + reducers en memoria.
 export async function getOverview(db: PrismaClient | Prisma.TransactionClient, userId: string,
-  options?: { asOf?: Date; proposedOffsets?: readonly { bucketId: string; currency: string; amount: string }[] },
+  options?: { asOf?: Date; ledgerThrough?: { instant: Date; periodStart: Date }; proposedOffsets?: readonly { bucketId: string; currency: string; amount: string }[] },
 ) {
+  const through = options?.ledgerThrough;
+  const movementFilter = { userId, ...(through ? { occurredAt: { lte: through.instant } } : {}) };
   const [accounts, buckets, movementsRaw, periodsRaw, user, recoveryGroups, recentMovements, contactPositions, closeOffsets, nativeCashOffsets] = await Promise.all([
     db.account.findMany({
       where: { userId, archivedAt: null },
@@ -36,21 +38,21 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
       where: { userId, archivedAt: null },
       orderBy: { createdAt: "asc" },
     }),
-    db.movement.findMany({ where: { userId }, select: LEG_SELECT }),
+    db.movement.findMany({ where: movementFilter, select: LEG_SELECT }),
     db.bucketPeriod.findMany({
-      where: { bucket: { userId } },
+      where: { bucket: { userId }, ...(through ? { periodStart: { lte: through.periodStart } } : {}) },
       select: { bucketId: true, allocated: true, sourceCurrency: true, indicativeRate: true },
     }),
     db.user.findUniqueOrThrow({ where: { id: userId }, select: { fxRateUsdArs: true } }),
     db.recovery.groupBy({
-      by: ["currency"], where: { userId, status: "open" },
+      by: ["currency"], where: { userId, status: "open", ...(through ? { movement: movementFilter } : {}) },
       _sum: { amount: true }, _count: { _all: true },
     }),
     db.movement.findMany({
-      where: { userId }, take: 6, orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
+      where: movementFilter, take: 6, orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
       select: { id: true, type: true, description: true, occurredAt: true, currencyFrom: true, currencyTo: true, amountFrom: true, amountTo: true },
     }),
-    getContactWealthPositions(db, userId),
+    getContactWealthPositions(db, userId, through?.instant),
     readBudgetMonthCloseOffsets(db, userId, options?.asOf),
     readBudgetMonthCloseOffsets(db, userId, options?.asOf, "nativeCashOffsets"),
   ]);

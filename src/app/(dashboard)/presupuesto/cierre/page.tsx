@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { HistoricalEnvelopeOpening } from "./historical-envelope-opening";
+import { HistoricalCardCheck } from "./historical-card-check";
 import { HistoricalBudgetProjection } from "./historical-budget-projection";
 import { formatNativeCurrency } from "@/lib/format-native-currency";
 import { api } from "@/trpc/react";
@@ -95,6 +96,8 @@ export default function BudgetClosePage() {
               accounts={historical.accounts}
               protection={protection}
             />}
+            {history.data && historical.cardActivity.length > 0 && <HistoricalCardCheck key={`card-${history.data.month}`}
+              month={history.data.month} accounts={historical.accounts.filter(({ type }) => type === "credit_card")} />}
             {history.data && <HistoricalEnvelopeOpening key={history.data.month} month={history.data.month}
               nextMonth={history.data.nextMonth} envelopes={historical.envelopes} />}
             <div className="space-y-2">

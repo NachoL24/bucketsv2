@@ -57,6 +57,10 @@ describe("monthly close receipts in PostgreSQL", () => {
       description: "Synthetic installment", total: "50", count: 1,
       items: { create: { number: 1, dueDate: new Date("2024-12-23T00:00Z"), amount: "50" } },
     } });
+    await createMovement(db, user.id, { type: "income", accountToId: account.id, amountTo: "1000",
+      occurredAt: "2024-12-09T12:00:00.000Z" });
+    await db.bucketPeriod.create({ data: { bucketId: bucket.id, allocated: "200",
+      periodStart: new Date("2025-01-01T00:00Z") } });
     const read = () => db.$transaction(tx => readBudgetMonthCloseCandidate(tx, user.id, {
       month: "2024-11", accountAnchors: [{ accountId: account.id, currency: "ARS", opening: "0", closing: "500" }],
       protectedAccountIds: [], protectedBuckets: [{ bucketId: emergency.id }],
@@ -197,6 +201,8 @@ describe("monthly close receipts in PostgreSQL", () => {
       () => db.movement.create({ data: { userId: user.id, type: "income", accountToId: account.id, amountTo: "1",
         currencyTo: "ARS", occurredAt: new Date("2024-11-29T00:00Z") } }),
       () => db.bucketPeriod.updateMany({ where: { bucketId: bucket.id, periodStart }, data: { allocated: "90" } }),
+      // No movement FK protects this funded bucket; cascading must fail anyway.
+      () => db.bucket.delete({ where: { id: emergency.id } }),
     ]) {
       await expect(operation()).rejects.toThrow(/período ya cerrado|budget_month_close_history_guard/);
     }

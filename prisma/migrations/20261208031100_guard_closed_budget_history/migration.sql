@@ -68,3 +68,22 @@ $$;
 CREATE TRIGGER guard_closed_budget_funding_trigger
 BEFORE INSERT OR UPDATE OR DELETE ON bucket_periods
 FOR EACH ROW EXECUTE FUNCTION guard_closed_budget_funding();
+
+-- A cascading delete cannot identify the owner from a bucket that's gone.
+-- Check the earliest period while the parent and its owner still exist.
+CREATE FUNCTION guard_closed_budget_bucket_delete()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE
+  first_funding DATE;
+BEGIN
+  SELECT min(period_start) INTO first_funding FROM bucket_periods WHERE bucket_id = OLD.id;
+  IF first_funding IS NOT NULL THEN
+    PERFORM guard_budget_history(OLD.user_id, NULL, first_funding);
+  END IF;
+  RETURN OLD;
+END;
+$$;
+
+CREATE TRIGGER guard_closed_budget_bucket_delete_trigger
+BEFORE DELETE ON buckets
+FOR EACH ROW EXECUTE FUNCTION guard_closed_budget_bucket_delete();

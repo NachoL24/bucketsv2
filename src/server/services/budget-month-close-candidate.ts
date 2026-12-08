@@ -93,7 +93,9 @@ export async function readBudgetMonthCloseCandidate(
   const user = await tx.user.findUniqueOrThrow({
     where: { id: userId }, select: { defaultCurrency: true, fxRateUsdArs: true },
   });
-  const { overview, planned, confirmedCards, contactOffsets } = await readBudgetInputs(tx, userId, [], true, asOf);
+  const currentMonth = cutoffCalendar(data.timeZone).monthOf(asOf);
+  const ledgerThrough = { instant: asOf, periodStart: new Date(`${currentMonth}-01T00:00:00.000Z`) };
+  const { overview, planned, confirmedCards, contactOffsets } = await readBudgetInputs(tx, userId, [], true, asOf, undefined, ledgerThrough);
   const nativeAccounts = new Set(overview.accounts.filter(({ type }) => type !== "credit_card").map(({ id }) => id));
   const ordinaryBuckets = new Set(overview.buckets.filter(({ isPaymentBucket }) => !isPaymentBucket).map(({ id }) => id));
   if (input.protectedAccountIds.some(id => !nativeAccounts.has(id)) ||
@@ -106,10 +108,10 @@ export async function readBudgetMonthCloseCandidate(
   const nativeCashOffsets = planNativeCashCloseOffsets(plan.offsets, data.reconstruction.envelopes);
   const blockers: string[] = [];
   if (!data.cashEvidence?.allCashAnchorsMatch) blockers.push("CASH_ANCHORS_UNVERIFIED");
-  if (cutoffCalendar(data.timeZone).monthOf(asOf) !== data.nextMonth) blockers.push("NEXT_MONTH_IS_NOT_CURRENT");
+  if (currentMonth !== data.nextMonth) blockers.push("NEXT_MONTH_IS_NOT_CURRENT");
   if (plan.blockers.length) blockers.push("ENVELOPE_RECALCULATION_REQUIRED");
   const projected = plan.offsets.length
-    ? await getOverview(tx, userId, { asOf, proposedOffsets: plan.offsets })
+    ? await getOverview(tx, userId, { asOf, ledgerThrough, proposedOffsets: plan.offsets })
     : overview;
   const projection = (state: typeof overview) => previewBudgetClose(state, planned, input,
     { currency: user.defaultCurrency, timeZone: data.timeZone }, asOf, confirmedCards, contactOffsets);
