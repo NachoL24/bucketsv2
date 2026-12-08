@@ -57,3 +57,9 @@ En la misma pantalla, **Revisar un mes anterior** consulta `get_budget_close_cut
 ## Comparar saldos con un extracto
 
 Desde la vista histórica se puede comparar la apertura y/o el cierre de una cuenta con importes externos en moneda nativa. En MCP, `get_budget_close_cutoff` admite `accountAnchors`: una lista de objetos con `accountId`, `currency` y al menos `opening` o `closing` como texto decimal. El resultado distingue coincidencia, diferencia exacta (libro menos extracto), ausencia de referencia y moneda incompatible. Nunca cambia el libro, guarda la referencia ni habilita «Aplicar»; comparar una cuenta no concilia el mes.
+
+Cuando se pide reconstrucción, `cashEvidence` resume qué saldos de caja al inicio y al
+final del mes coinciden en su moneda original. Sin referencia no se presume que el
+saldo sea cero. Si una cuenta se creó después del corte, se considera relevante solo
+si tiene movimientos al corte. Las tarjetas conservan su verificación por resumen;
+esta comprobación de caja no las concilia ni habilita un cierre.

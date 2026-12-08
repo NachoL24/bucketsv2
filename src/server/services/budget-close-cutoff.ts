@@ -2,7 +2,7 @@ import type { PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
-import { compareHistoricalAccountAnchors, historicalAccountAnchorInput } from "./historical-account-anchors";
+import { assessHistoricalCashEvidence, compareHistoricalAccountAnchors, historicalAccountAnchorInput } from "./historical-account-anchors";
 import { projectHistoricalEnvelopeOpening } from "./historical-envelope-opening";
 import { readBudgetCloseReconstruction } from "./budget-close-reconstruction";
 import { budgetCloseMonth } from "../features/budget-close-contracts";
@@ -115,6 +115,9 @@ export async function getBudgetCloseCutoff(db: PrismaClient, userId: string, arg
       if (openingPlan.protectedBucketIds.some((id) => !ids.has(id)))
         throw new TRPCError({ code: "BAD_REQUEST", message: "Hay un sobre protegido que no pertenece a este diagnóstico." });
     }
+    const accountComparison = reconstruction
+      ? compareHistoricalAccountAnchors(reconstruction.accounts, accountAnchors ?? [])
+      : null;
     return {
       mode: "read_only" as const,
       month, nextMonth, timeZone: timezone,
@@ -127,7 +130,10 @@ export async function getBudgetCloseCutoff(db: PrismaClient, userId: string, arg
       },
       draft: draft ? { savedAt: draft.updatedAt.toISOString(), revision: draft.revision, isHistoricalSnapshot: false as const } : null,
       ...(reconstruction ? { reconstruction } : {}),
-      ...(reconstruction && accountAnchors ? { accountComparison: compareHistoricalAccountAnchors(reconstruction.accounts, accountAnchors) } : {}),
+      ...(accountAnchors && accountComparison ? { accountComparison } : {}),
+      ...(reconstruction && accountComparison ? {
+        cashEvidence: assessHistoricalCashEvidence(reconstruction.accounts, accountComparison),
+      } : {}),
       ...(reconstruction && openingPlan ? { envelopeOpening: projectHistoricalEnvelopeOpening(
         reconstruction.envelopes, openingPlan.protectedBucketIds,
       ) } : {}),

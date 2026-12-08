@@ -5,7 +5,7 @@ import { money } from "@/lib/money";
 import { possiblePriorDeficitFunding } from "./historical-envelope-opening";
 import { accountBalance, bucketSliceEffects, combineSlices, hasCategorySliceBreakdown, isCreditBudgetEffect, LEG_SELECT, toLeg, type MovementLeg } from "./balances";
 
-type AccountRow = { id: string; name: string; currency: string; type: string; paymentBucketId: string | null };
+type AccountRow = { id: string; name: string; currency: string; type: string; paymentBucketId: string | null; createdAt: Date };
 type EnvelopeRow = { id: string; name: string; currency: string };
 type DatedLeg = MovementLeg & { occurredAt: Date };
 type FundingRow = {
@@ -30,6 +30,8 @@ export function reconstructCurrentLedgerAtClose(input: {
   const opening = visible.filter(({ occurredAt }) => occurredAt < input.start);
   const closing = visible.filter(({ occurredAt }) => occurredAt < input.cutoff);
   const following = visible.filter(({ occurredAt }) => occurredAt >= input.cutoff);
+  const touchedByCutoff = new Set(closing.flatMap(({ accountFromId, accountToId }) =>
+    [accountFromId, accountToId].filter((id): id is string => id !== null)));
   const paymentEnvelopeIds = new Set(input.accounts.flatMap((account) => account.paymentBucketId ? [account.paymentBucketId] : []));
   const coverageBySource = new Map<string, DatedLeg[]>();
   for (const leg of following) {
@@ -42,8 +44,10 @@ export function reconstructCurrentLedgerAtClose(input: {
     basis: "current_records_by_occurrence_not_a_frozen_snapshot" as const,
     reconciled: false as const,
     canApply: false as const,
-    accounts: input.accounts.map(({ id, name, currency, type }) => ({
+    accounts: input.accounts.map(({ id, name, currency, type, createdAt }) => ({
       id, name, currency, type,
+      // A newly created account can still contain imported movements dated before the cut.
+      relevantAtCutoff: createdAt < input.cutoff || touchedByCutoff.has(id),
       openingLedger: accountBalance(opening, id).toFixed(),
       closingLedger: accountBalance(closing, id).toFixed(),
       followingMonthLedgerDelta: accountBalance(following, id).toFixed(),
@@ -113,7 +117,7 @@ export async function readBudgetCloseReconstruction(
     }),
     // Include currently archived entities so they don't erase historical balances.
     tx.account.findMany({ where: { userId, createdAt: { lte: boundaries.asOf } },
-      select: { id: true, name: true, type: true, currency: true, paymentBucketId: true },
+      select: { id: true, name: true, type: true, currency: true, paymentBucketId: true, createdAt: true },
       orderBy: { id: "asc" }, take: maxEntities + 1 }),
     tx.bucket.findMany({ where: { userId, createdAt: { lte: boundaries.asOf } },
       select: { id: true, name: true, currency: true }, orderBy: { id: "asc" }, take: maxEntities + 1 }),
