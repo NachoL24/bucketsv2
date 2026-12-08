@@ -131,6 +131,7 @@ assert.ok(
 );
 
 const suite = readFileSync(new URL("./validate-staging-on-host.sh", import.meta.url), "utf8");
+assert.ok(suite.includes('mktemp -d -- "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/buckets-ci.XXXXXXXX"'));
 assert.ok(suite.includes("--network none"));
 const dependencies = suite.match(/docker run --name "\$install_job"[\s\S]*?prisma generate/)?.[0] ?? "";
 assert.ok(dependencies.includes('DATABASE_URL=$test_db_url'));
