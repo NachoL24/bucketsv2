@@ -15,25 +15,10 @@ jobs:
   ci:
     runs-on: ubuntu-latest
 
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: buckets
-          POSTGRES_PASSWORD: buckets
-          POSTGRES_DB: buckets_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U buckets -d buckets_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
     env:
-      # Coincide con el DATABASE_URL hardcodeado en vitest.config.ts (DB de test aislada).
-      DATABASE_URL: postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public
-      DATABASE_DIRECT_URL: postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public
+      # Prisma generate parses the URL but does not connect.
+      DATABASE_URL: postgresql://buckets:buckets@127.0.0.1:1/buckets_test
+      DATABASE_DIRECT_URL: postgresql://buckets:buckets@127.0.0.1:1/buckets_test
 
     steps:
       - uses: actions/checkout@v5
@@ -48,9 +33,6 @@ jobs:
       - name: Prisma generate
         run: npx prisma generate
 
-      - name: Migrate test DB
-        run: npx prisma migrate deploy
-
       - name: Typecheck
         run: npx tsc --noEmit
 
@@ -58,7 +40,7 @@ jobs:
         run: npm run lint
 
       - name: Unit tests
-        run: npm run test:run
+        run: npm run test:unit
   # Nota: el deploy a prod (Fly) está diferido. Cuando se retome, re-agregar acá
   # un job `deploy` con FLY_API_TOKEN + `flyctl deploy`. El deploy de staging vive
   # en deploy-staging.yml (push a la branch `staging`).

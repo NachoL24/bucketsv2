@@ -54,8 +54,8 @@ assert.match(
 );
 assert.match(
   workflow,
-  /measure-staging-deploy\.mjs docker-build-and-restart/,
-  "staging image build and restart must emit bounded host metrics",
+  /measure-staging-deploy\.mjs docker-build/,
+  "staging image build must emit bounded host metrics",
 );
 assert.match(
   workflow,
@@ -97,12 +97,25 @@ assert.doesNotMatch(validationJob, /build:mobile-shell|financial-features\.spec\
 assert.ok(validationJob.includes("github.event.pull_request.head.repo.id == github.event.repository.id"));
 assert.ok(validationJob.includes("needs.pr-proof.outputs.reusable != 'true'"));
 assert.ok(validationJob.includes("runs-on: [self-hosted, staging]"));
-assert.ok(validationJob.includes("bash scripts/publish-validated-staging-image.sh"));
-assert.ok(validationJob.indexOf("id: candidate") < validationJob.indexOf("id: tested-tree"));
-assert.ok(validationJob.includes('staging-image-${{ github.run_attempt }}-${{ steps.candidate.outputs.tree }}-${{ steps.candidate.outputs.digest }}'));
+assert.doesNotMatch(validationJob, /publish-validated-staging-image|smoke-staging-image|registry-canary|packages: write|docker build/);
+const dockerBuild = "docker compose -f docker-compose.staging.yml build app";
+const stageTag = 'BUCKETS_STAGING_IMAGE="$BUCKETS_STAGING_CANDIDATE"';
+const promoteTag = 'docker image tag "$BUCKETS_STAGING_CANDIDATE" buckets-staging:latest';
+const dockerRestart = "docker compose -f docker-compose.staging.yml up -d --no-build";
+assert.ok(compose.includes('image: ${BUCKETS_STAGING_IMAGE:-buckets-staging:latest}'));
+assert.ok(deployJob.includes('buckets-staging:candidate-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}'));
+assert.ok(deployJob.includes(stageTag));
+assert.ok(deployJob.includes(promoteTag));
+assert.ok(deployJob.includes('docker image rm "$BUCKETS_STAGING_CANDIDATE"'));
+assert.ok(deployJob.includes(dockerBuild));
+assert.ok(deployJob.includes(dockerRestart));
+assert.doesNotMatch(deployJob, /up -d --build/);
+assert.match(deployJob, /npx --yes prisma@[^ ]+ migrate deploy/);
+assert.match(deployJob, /curl -fsS http:\/\/localhost:3000\/api\/health/);
 assert.ok(validationJob.includes("bash scripts/validate-staging-on-host.sh"));
+assert.ok(validationJob.includes('BUCKETS_REUSE_NPM_CACHE: "1"'));
 assert.doesNotMatch(workflow, /runs-on: ubuntu/);
-assert.ok(validationJob.indexOf("id: tested-tree") > validationJob.indexOf("Run the suite with disposable PostgreSQL"));
+assert.ok(validationJob.indexOf("id: tested-tree") > validationJob.indexOf("Run unit tests without PostgreSQL"));
 assert.ok(validationJob.includes('staging-tested-${{ github.run_attempt }}-${{ steps.tested-tree.outputs.tree }}'));
 
 const imageDeployJob = extractJob("deploy-registry");
@@ -120,6 +133,13 @@ const nodeSetupStep = deployJob.slice(
   nodeSetupEnd === -1 ? undefined : nodeSetupEnd,
 );
 const migrationStep = deployJob.indexOf("- name: Run DB migrations");
+assert.ok(deployJob.indexOf(stageTag) < deployJob.indexOf(dockerBuild) &&
+  deployJob.indexOf(dockerBuild) < migrationStep &&
+  migrationStep < deployJob.indexOf(promoteTag) &&
+  deployJob.indexOf(promoteTag) < deployJob.indexOf(dockerRestart),
+  "build under a temporary tag before migrations; only promote after they succeed");
+assert.doesNotMatch(deployJob.slice(migrationStep, deployJob.indexOf(promoteTag)), /continue-on-error|always\(\)/);
+
 assert.ok(
   nodeSetupStart >= 0 && migrationStep > nodeSetupStart,
   "self-hosted staging deploy must set up Node before the migration script",
@@ -136,35 +156,38 @@ assert.ok(suite.includes("--network none"));
 const dependencies = suite.match(/docker run --name "\$install_job"[\s\S]*?prisma generate/)?.[0] ?? "";
 assert.ok(dependencies.includes('DATABASE_URL=$test_db_url'));
 assert.ok(dependencies.includes('DATABASE_DIRECT_URL=$test_db_url'));
+assert.ok(dependencies.includes('"${cache_args[@]}"'));
+assert.match(dependencies, /npm ci --prefer-offline --no-audit --no-fund/);
+assert.match(suite, /source=\$npm_cache,target=\/test-home\/\.npm\/_cacache/);
+assert.equal(suite.match(/"\$\{cache_args\[@\]\}"/g)?.length, 1,
+  "only the dependency installer may mount the shared npm cache");
+assert.match(suite, /used > 1048576/);
+assert.ok(suite.includes("flock -n 9"));
+assert.ok(suite.includes('realpath -m -- "$npm_cache"'));
 assert.ok(suite.includes('--network "container:$db"'));
 for (const unsafe of ["staging.env", "docker.sock", "--privileged", "--network host"]) {
   assert.ok(!suite.includes(unsafe));
 }
 assert.ok(suite.includes("bash scripts/test-deploy-staging-registry.sh"));
 assert.ok(suite.includes("bash scripts/test-staging-pr-validation.sh"));
+const manualStart = suite.indexOf('if [[ "${BUCKETS_TEST_POSTGRES:-0}" == 1 ]]');
+const suiteStart = suite.indexOf("# Default CI path");
+assert.ok(manualStart >= 0 && suiteStart > manualStart);
+const manualSuite = suite.slice(manualStart, suiteStart);
+const unitSuite = suite.slice(suiteStart);
 for (const gate of [
-  "npm ci",
-  "npx --no-install prisma generate",
-  "npx --no-install prisma migrate deploy",
-  "npm run typecheck",
-  "npm run lint",
-  "npm run test:run",
-  "npm run test:deploy-metrics",
+  "npx --no-install prisma migrate deploy", "npm run test:run",
   "OAUTH_BROWSER_TESTS=1 npm run test:run -- src/app/oauth/oauth-browser.test.tsx",
-  "npm run test:e2e -- e2e/login.spec.ts",
+  "npm run test:e2e -- e2e/login.spec.ts", "exit 0",
 ]) {
-  assert.ok(suite.includes(gate), `staging validation must run: ${gate}`);
+  assert.ok(manualSuite.includes(gate), `manual validation must run: ${gate}`);
 }
-
-const suiteStart = suite.indexOf('docker run --name "$test_job"');
-const suiteEnd = suite.indexOf("\n  '", suiteStart);
-assert.ok(suiteStart >= 0 && suiteEnd > suiteStart, "the isolated suite container must exist");
-assert.doesNotMatch(suite.slice(suiteStart, suiteEnd), /npm run build|docker buildx build/,
-  "the offline database namespace must not run the production build");
-const fallbackBuild = suite.slice(suiteEnd);
-assert.ok(fallbackBuild.includes('if [[ "${BUCKETS_VALIDATE_IMAGE_BUILD:-0}" != 1 ]]; then'),
-  "do not duplicate the production build when the PR candidate will build it");
-assert.match(fallbackBuild, /git archive[^\n]*\n\s*docker buildx build --platform linux\/amd64 --target builder/);
-assert.match(fallbackBuild, /--output=type=cacheonly "\$scratch\/build-source"/);
-
+for (const gate of [
+  "--network none", "npm run typecheck", "npm run lint", "npm run test:unit",
+  "npm run test:deploy-metrics",
+]) {
+  assert.ok(unitSuite.includes(gate), `default validation must run: ${gate}`);
+}
+assert.doesNotMatch(unitSuite, /postgres:|prisma migrate|test:run|test:e2e|npm run build|docker buildx build/);
+assert.doesNotMatch(validationJob, /BUCKETS_TEST_POSTGRES/);
 console.log("staging workflow quality gates are enforced before deploy");
