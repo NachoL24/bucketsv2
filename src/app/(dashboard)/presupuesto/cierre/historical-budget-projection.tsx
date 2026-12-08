@@ -10,6 +10,7 @@ type BalanceFields = { opening: string; closing: string };
 const blank: BalanceFields = { opening: "", closing: "" };
 const normalize = (part: string) => part.trim().replace(",", ".") || undefined;
 const notices: Record<string, string> = {
+  ALREADY_CLOSED: "Este mes ya se cerró. El saldo actual ya incluye esa apertura.",
   CASH_ANCHORS_UNVERIFIED: "Faltan saldos de extracto o hay diferencias de caja.",
   NEXT_MONTH_IS_NOT_CURRENT: "Esta apertura no corresponde al mes actual.",
   ENVELOPE_RECALCULATION_REQUIRED: "Hay fondeos o reservas de tarjeta que requieren revisión.",

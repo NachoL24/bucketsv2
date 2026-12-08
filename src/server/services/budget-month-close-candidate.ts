@@ -104,9 +104,13 @@ export async function readBudgetMonthCloseCandidate(
   }
 
   const effectiveCutoff = new Date(data.cutoffExclusive);
-  const plan = planBudgetMonthCloseOffsets(data.envelopeOpening);
+  const previousClose = await tx.budgetMonthClose.findUnique({
+    where: { userId_month: { userId, month: input.month } }, select: { confirmedAt: true },
+  });
+  const plan = previousClose ? { offsets: [], blockers: [] } : planBudgetMonthCloseOffsets(data.envelopeOpening);
   const nativeCashOffsets = planNativeCashCloseOffsets(plan.offsets, data.reconstruction.envelopes);
   const blockers: string[] = [];
+  if (previousClose) blockers.push("ALREADY_CLOSED");
   if (!data.cashEvidence?.allCashAnchorsMatch) blockers.push("CASH_ANCHORS_UNVERIFIED");
   if (currentMonth !== data.nextMonth) blockers.push("NEXT_MONTH_IS_NOT_CURRENT");
   if (plan.blockers.length) blockers.push("ENVELOPE_RECALCULATION_REQUIRED");
@@ -141,7 +145,8 @@ export async function readBudgetMonthCloseCandidate(
       cashEvidence: data.cashEvidence ?? null,
       openingBlockers: plan.blockers,
       offsets: plan.offsets, nativeCashOffsets,
-      opening: data.envelopeOpening,
+      opening: previousClose ? null : data.envelopeOpening,
+      alreadyClosedAt: previousClose?.confirmedAt.toISOString() ?? null,
       // Store null rather than relying on JSON's behavior for undefined.
       accountComparison: data.accountComparison ?? null,
       cardActivity: data.reconstruction.cardActivity,

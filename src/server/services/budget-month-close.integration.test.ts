@@ -188,6 +188,16 @@ describe("monthly close receipts in PostgreSQL", () => {
     expect((await bucketSlicesFor(db, bucket.id, user.id)).firm.toFixed()).toBe("-20");
     const webDetail = await bucketDetailForUser(db, user.id, bucket.id);
     expect(webDetail.available).toBe("-20");
+    expect(webDetail.history).toMatchObject([
+      { month: "2024-12-01", available: "-20", spent: "20", openingAdjustment: "-100" },
+      { month: "2024-11-01", available: "100", spent: "0" },
+    ]);
+    const reOpened = await db.$transaction(tx => readBudgetMonthCloseCandidate(tx, user.id, {
+      month, accountAnchors: [], protectedAccountIds: [], protectedBuckets: [],
+    }, new Date("2024-12-08T12:00Z")));
+    expect(reOpened.blockers).toContain("ALREADY_CLOSED");
+    expect(reOpened.snapshot.offsets).toEqual([]);
+    expect(reOpened.snapshot.currentBudget.toAssignBefore).toBe(reOpened.snapshot.currentBudget.toAssignAfter);
     expect(await handleToolCall(db, user.id, "get_bucket_detail", { id: bucket.id }, ["buckets:read"])).toEqual(webDetail);
     expect(summarizeSpendableBudget(after, [], protect)).toMatchObject({
       totalSpendableArs: "250", toAssignArs: "250",

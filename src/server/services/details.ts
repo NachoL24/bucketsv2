@@ -157,7 +157,7 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
   }
   const user = await db.user.findUniqueOrThrow({
     where: { id: userId },
-    select: { fxRateUsdArs: true },
+    select: { fxRateUsdArs: true, timezone: true },
   });
   const fxRef = user.fxRateUsdArs?.toString() ?? null;
   const [periods, movements, card, offsets] = await Promise.all([
@@ -211,9 +211,10 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
     sourceCurrency: period.sourceCurrency,
     indicativeRate: period.indicativeRate?.toString() ?? null,
   }));
+  const openingOffsets = card ? [] : offsets.get(bucket.id) ?? [];
   const effects = applyBudgetMonthCloseOffsets(
     bucketSliceEffects(movements.map(toLeg), bucket.id, bucket.currency), bucket.currency,
-    card ? [] : offsets.get(bucket.id) ?? [],
+    openingOffsets,
   );
   const { firm, reserves } = combineSlices(bucket.currency, mappedPeriods, effects);
   const available = bucketAvailableFromSlices(bucket.currency, mappedPeriods, effects, fxRef);
@@ -238,6 +239,8 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
     })),
     bucket.id,
     bucket.currency,
+    new Set(openingOffsets.map(row => row.openingMonth)),
+    openingOffsets.length ? user.timezone : undefined,
   );
   const funding: Array<{ sourceCurrency: Currency; amount: string }> = [];
   if (firm.gt(0)) funding.push({ sourceCurrency: bucket.currency, amount: firm.toString() });

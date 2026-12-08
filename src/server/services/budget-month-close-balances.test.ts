@@ -5,7 +5,7 @@ import { applyBudgetMonthCloseOffsets, decodeBudgetMonthCloseOffsets, readBudget
 
 const bucketId = "00000000-0000-4000-8000-000000000001";
 const cutoff = new Date("2026-12-01T03:00:00Z");
-const row = { formatVersion: 1, cutoff, snapshot: { offsets: [
+const row = { formatVersion: 1, month: "2026-11", cutoff, snapshot: { offsets: [
   { bucketId, currency: "ARS", amount: "-15" },
   { bucketId, currency: "USD", amount: "0.1" },
 ] } };
@@ -25,7 +25,7 @@ describe("effective month-close slices", () => {
     const db = { budgetMonthClose: { findMany } } as unknown as PrismaClient;
     const offsets = await readBudgetMonthCloseOffsets(db, "owner", cutoff);
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: "owner", cutoff: { lte: cutoff } } }));
-    expect(offsets.get(bucketId)).toEqual(row.snapshot.offsets.map((offset) => ({ ...offset, cutoff })));
+    expect(offsets.get(bucketId)).toEqual(row.snapshot.offsets.map((offset) => ({ ...offset, cutoff, openingMonth: "2026-12-01" })));
   });
 
   it("never silently drops an unsupported or duplicated correction", () => {

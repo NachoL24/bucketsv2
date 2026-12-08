@@ -43,13 +43,16 @@ export async function readBudgetMonthCloseOffsets(
 ) {
   const rows = await db.budgetMonthClose.findMany({
     where: { userId, cutoff: { lte: asOf } }, orderBy: [{ cutoff: "asc" }, { month: "asc" }],
-    select: { formatVersion: true, snapshot: true, cutoff: true },
+    select: { formatVersion: true, snapshot: true, cutoff: true, month: true },
   });
-  const offsets = new Map<string, Array<Rows[number] & { cutoff: Date }>>();
+  const offsets = new Map<string, Array<Rows[number] & { cutoff: Date; openingMonth: string }>>();
   for (const row of rows) {
+    // A stored calendar label keeps UTC and Buenos Aires openings distinct.
+    const [year, month] = row.month.split("-").map(Number);
+    const openingMonth = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
     for (const offset of decodeBudgetMonthCloseOffsets(row, component)) {
       const existing = offsets.get(offset.bucketId) ?? [];
-      existing.push({ ...offset, cutoff: row.cutoff });
+      existing.push({ ...offset, cutoff: row.cutoff, openingMonth });
       offsets.set(offset.bucketId, existing);
     }
   }
