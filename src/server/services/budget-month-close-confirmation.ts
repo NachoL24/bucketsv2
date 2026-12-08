@@ -53,6 +53,9 @@ export async function persistBudgetMonthClose(
   for (let attempt = 1; ; attempt++) {
     try {
       return await db.$transaction(async (tx) => {
+        // Same owner's row as the history guard. The actual row version also
+        // fences writers whose Repeatable Read snapshot predates this close.
+        await tx.$executeRaw`UPDATE users SET updated_at = updated_at WHERE id = ${userId}::uuid`;
         const existing = await tx.budgetMonthClose.findUnique({ where: key });
         if (existing) {
           const snapshot = existing.snapshot;
@@ -73,7 +76,9 @@ export async function persistBudgetMonthClose(
       }, { isolationLevel: "Serializable" });
     } catch (error) {
       const code = error && typeof error === "object" && "code" in error ? error.code : null;
-      if (code === "P2034") {
+      const meta = error && typeof error === "object" && "meta" in error ? error.meta : null;
+      const sqlState = meta && typeof meta === "object" && "code" in meta ? meta.code : null;
+      if (code === "P2034" || (code === "P2010" && (sqlState === "40001" || sqlState === "40P01"))) {
         if (attempt < 3) continue;
         stale();
       }

@@ -16,7 +16,7 @@ function fake() {
   let saved: { confirmedAt: Date } | null = null;
   const create = vi.fn(async ({ data }) => saved = { ...data, confirmedAt: new Date("2026-12-06T00:00Z") });
   const findUnique = vi.fn(async () => saved);
-  const tx = { budgetMonthClose: { create, findUnique } };
+  const tx = { budgetMonthClose: { create, findUnique }, $executeRaw: vi.fn(async () => 1) };
   const run = vi.fn(async (callback) => callback(tx));
   return { db: { $transaction: run } as unknown as PrismaClient, run, create, findUnique };
 }
@@ -57,10 +57,11 @@ describe("persist a confirmed close receipt", () => {
   it("rechecks snapshot and token on a serialization retry", async () => {
     const { db, create, run } = fake();
     run.mockRejectedValueOnce({ code: "P2034" });
+    run.mockRejectedValueOnce({ code: "P2010", meta: { code: "40001" } });
     await expect(persistBudgetMonthClose(db, userId, input, vi.fn().mockResolvedValue(candidate))).resolves.toEqual({
       month, currency: "ARS", cutoff: "2026-12-01T03:00:00.000Z", formatVersion: 1, confirmedAt: "2026-12-06T00:00:00.000Z",
     });
-    expect(run).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenCalledTimes(3);
     expect(create).toHaveBeenCalledTimes(1);
   });
 });

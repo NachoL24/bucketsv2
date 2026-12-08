@@ -84,6 +84,42 @@ describe("monthly close receipts in PostgreSQL", () => {
     expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
   });
 
+  it("rejects a stale confirmation when a concurrent earlier movement wins the owner lock", async () => {
+    const user = await db.user.create({ data: { email: "concurrency@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
+    const account = await db.account.create({ data: { userId: user.id, name: "Bank", type: "bank", currency: "ARS" } });
+    const month = "2024-11";
+    const cutoff = new Date("2024-12-01T00:00Z");
+    const choiceKey = "synthetic-lock-race";
+    const evaluate = async (tx: Parameters<typeof readBudgetMonthCloseLedgerRevision>[0], userId: string) => ({
+      currency: "ARS" as const, cutoff, blockers: [], snapshot: { offsets: [] },
+      stateFingerprint: await readBudgetMonthCloseLedgerRevision(tx, userId, "2024-12", new Date("2025-01-01T00:00Z")),
+    });
+    const initial = await db.$transaction(tx => evaluate(tx, user.id));
+    const input = { month, choiceKey, previewHash: budgetMonthCloseRevision(user.id, month, choiceKey, initial) };
+    let markWritten!: () => void;
+    let release!: () => void;
+    const written = new Promise<void>(resolve => { markWritten = resolve; });
+    const released = new Promise<void>(resolve => { release = resolve; });
+    const writer = db.$transaction(async tx => {
+      await tx.movement.create({ data: {
+        userId: user.id, type: "income", accountToId: account.id, amountTo: "1", currencyTo: "ARS",
+        occurredAt: new Date("2024-11-29T23:55:00Z"),
+      } });
+      markWritten();
+      await released;
+    });
+    await Promise.race([written, writer]);
+    try {
+      const closing = persistBudgetMonthClose(db, user.id, input, evaluate);
+      release();
+      await expect(closing).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
+    } finally {
+      release();
+      await writer;
+    }
+  });
+
   it("moves the carried budget allocation once without rewriting cash or new-month spending", async () => {
     const user = await db.user.create({ data: { email: `${randomUUID()}@test.invalid`, passwordHash: "synthetic", timezone: "UTC" } });
     const account = await db.account.create({ data: { userId: user.id, name: "Test bank", type: "bank", currency: "ARS" } });
@@ -96,7 +132,7 @@ describe("monthly close receipts in PostgreSQL", () => {
       { bucketId: bucket.id, periodStart, allocated: "100" },
       { bucketId: emergency.id, periodStart, allocated: "30" },
     ] });
-    await createMovement(db, user.id, {
+    const income = await createMovement(db, user.id, {
       type: "income", accountToId: account.id, amountTo: "300", occurredAt: "2024-11-05T12:00:00.000Z",
     });
     await createMovement(db, user.id, {
@@ -128,5 +164,23 @@ describe("monthly close receipts in PostgreSQL", () => {
     expect(summarizeSpendableBudget(after, [], protect)).toMatchObject({
       totalSpendableArs: "250", toAssignArs: "250",
     });
+    // Once closed, every historical writer hits the same DB constraint, even
+    // when it bypasses createMovement. Labels and new-month writes still work.
+    await db.movement.update({ where: { id: income.id }, data: { description: "Updated label" } });
+    for (const operation of [
+      () => db.movement.update({ where: { id: income.id }, data: { amountTo: "301" } }),
+      () => db.movement.delete({ where: { id: income.id } }),
+      () => db.movement.create({ data: { userId: user.id, type: "income", accountToId: account.id, amountTo: "1",
+        currencyTo: "ARS", occurredAt: new Date("2024-11-29T00:00Z") } }),
+      () => db.bucketPeriod.updateMany({ where: { bucketId: bucket.id, periodStart }, data: { allocated: "90" } }),
+    ]) {
+      await expect(operation()).rejects.toThrow(/período ya cerrado|budget_month_close_history_guard/);
+    }
+    expect((await getOverview(db, user.id)).accounts).toEqual(before.accounts);
+    await createMovement(db, user.id, {
+      type: "income", accountToId: account.id, amountTo: "1", occurredAt: cutoff.toISOString(),
+    });
+    expect((await getOverview(db, user.id)).accounts[0].balance).toBe("281");
+
   });
 });
