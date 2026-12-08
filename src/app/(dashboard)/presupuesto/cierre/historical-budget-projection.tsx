@@ -38,6 +38,10 @@ export function HistoricalBudgetProjection({ month, accounts, protection }: {
   const approved = approvedKey === key;
   const snapshot = visible && !preview.isPending && !preview.isError ? preview.data?.snapshot : undefined;
   const budget = snapshot?.currentBudget;
+  const fundingReview = snapshot?.fundingReview;
+  const newFundingByEnvelope = new Map(fundingReview?.ifNewFunding?.remainingByEnvelope.map(row => [row.bucketId, row.remaining]));
+  const compensationByEnvelope = new Map(fundingReview?.ifPriorDeficitCompensation?.remainingByEnvelope.map(row => [row.bucketId, row.remaining]));
+  const disputedEnvelopes = snapshot?.opening?.envelopes.filter(row => row.priorDeficitFunding) ?? [];
   const cash = accounts.filter(a => a.type !== "credit_card" && a.relevantAtCutoff);
   const number = (value: string | null) => value === null || !budget
     ? "Sin estimar" : formatNativeCurrency(value, budget.currency);
@@ -105,6 +109,27 @@ export function HistoricalBudgetProjection({ month, accounts, protection }: {
           {preview.data?.blockers.some(code => notices[code]) && <ul className="list-disc space-y-1 pl-5">
             {preview.data.blockers.flatMap(code => notices[code] ? [<li key={code}>{notices[code]}</li>] : [])}
           </ul>}
+          {fundingReview?.ifNewFunding && <details open>
+            <summary className="min-h-11 cursor-pointer content-center font-medium">Cómo cambia según el destino del fondeo</summary>
+            <p className="text-muted-foreground">Son escenarios, no saldos confirmados. Conservan la cobertura ya registrada en las tarjetas. Solo cambia qué parte del fondeo queda en los sobres del mes abierto.</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 tabular-nums">
+              <dt>Para asignar si todo fue fondeo nuevo</dt><dd>{number(fundingReview.ifNewFunding.toAssign)}</dd>
+              {fundingReview.ifPriorDeficitCompensation && <>
+                <dt>Para asignar si se cubrió el máximo del negativo anterior</dt>
+                <dd>{number(fundingReview.ifPriorDeficitCompensation.toAssign)}</dd>
+              </>}
+            </dl>
+            {fundingReview.ifPriorDeficitCompensation && disputedEnvelopes.length > 0 && <ul className="space-y-1">
+              {disputedEnvelopes.map(row => <li key={row.id}>
+                <strong>{row.name}:</strong> {number(newFundingByEnvelope.get(row.id) ?? null)} con fondeo nuevo;
+                {" "}{number(compensationByEnvelope.get(row.id) ?? null)} si se compensó el máximo anterior.
+              </li>)}
+            </ul>}
+            {fundingReview.ifNewFunding.planCoverageGap !== null && fundingReview.ifNewFunding.planCoverageGap !== "0" &&
+              <p>Falta cubrir {number(fundingReview.ifNewFunding.planCoverageGap)} del plan si todo fue fondeo nuevo.</p>}
+            {fundingReview.ifPriorDeficitCompensation?.planCoverageGap && fundingReview.ifPriorDeficitCompensation.planCoverageGap !== "0" &&
+              <p>Falta cubrir {number(fundingReview.ifPriorDeficitCompensation.planCoverageGap)} del plan si se compensó el máximo del negativo anterior.</p>}
+          </details>}
           <details>
             <summary className="min-h-11 cursor-pointer content-center font-medium">Qué se conserva</summary>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-1 tabular-nums">

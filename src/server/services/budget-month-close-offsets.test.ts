@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { money } from "@/lib/money";
-import { planBudgetMonthCloseOffsets, planNativeCashCloseOffsets } from "./budget-month-close-offsets";
+import { planBudgetMonthCloseOffsets, planNativeCashCloseOffsets, planRecordedCoverageScenario } from "./budget-month-close-offsets";
 import { projectHistoricalEnvelopeOpening } from "./historical-envelope-opening";
 
 type Envelope = Parameters<typeof projectHistoricalEnvelopeOpening>[0][number];
@@ -49,6 +49,24 @@ describe("plan budget month-close offsets", () => {
       { bucketId: "visa", reason: "card_coverage" },
     ]);
   });
+});
+
+it("models native funding alternatives without adjusting payment or protected envelopes", () => {
+  const mixed = row({
+    closingLedger: { firm: "-120", reserves: { USD: "-3" } },
+    followingMonthAllocations: { firm: "70", reserves: { USD: "5" } },
+    carryRiskPaymentEnvelopeIds: ["visa"],
+  });
+  const opening = projectHistoricalEnvelopeOpening([mixed, row({ id: "visa", paymentEnvelope: true }),
+    row({ id: "emergency" })], ["emergency"]);
+  expect(planRecordedCoverageScenario(opening, false)).toEqual([
+    { bucketId: "super", currency: "ARS", amount: "120" },
+    { bucketId: "super", currency: "USD", amount: "3" },
+  ]);
+  expect(planRecordedCoverageScenario(opening, true)).toEqual([
+    { bucketId: "super", currency: "ARS", amount: "50" },
+  ]);
+  expect(planBudgetMonthCloseOffsets(opening).offsets).toEqual([]);
 });
 
 describe("native cash reconciliation at monthly opening", () => {

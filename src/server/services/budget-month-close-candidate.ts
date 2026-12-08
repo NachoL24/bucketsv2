@@ -12,7 +12,7 @@ import { previewBudgetClose } from "./budget-close-preview";
 import { budgetCloseMonth, budgetCloseProtectionInput } from "../features/budget-close-contracts";
 import { historicalAccountAnchorInput } from "./historical-account-anchors";
 import { LEG_SELECT } from "./balances";
-import { planBudgetMonthCloseOffsets, planNativeCashCloseOffsets } from "./budget-month-close-offsets";
+import { planBudgetMonthCloseOffsets, planNativeCashCloseOffsets, planRecordedCoverageScenario } from "./budget-month-close-offsets";
 
 export const budgetMonthCloseInput = budgetCloseProtectionInput.extend({
   month: budgetCloseMonth,
@@ -97,7 +97,8 @@ export async function readBudgetMonthCloseCandidate(
     accountAnchors: input.accountAnchors.length ? input.accountAnchors : undefined,
     openingPlan: { protectedBucketIds: input.protectedBuckets.map(({ bucketId }) => bucketId) },
   }), asOf);
-  if (!data.reconstruction || !data.envelopeOpening) throw new Error("Missing close reconstruction.");
+  const opening = data.envelopeOpening;
+  if (!data.reconstruction || !opening) throw new Error("Missing close reconstruction.");
   const user = await tx.user.findUniqueOrThrow({
     where: { id: userId }, select: { defaultCurrency: true, fxRateUsdArs: true },
   });
@@ -118,7 +119,7 @@ export async function readBudgetMonthCloseCandidate(
   const nextMonthReset = await tx.budgetReset.findUnique({
     where: { userId_month: { userId, month: data.nextMonth } }, select: { confirmedAt: true },
   });
-  const plan = previousClose || nextMonthReset ? { offsets: [], blockers: [] } : planBudgetMonthCloseOffsets(data.envelopeOpening);
+  const plan = previousClose || nextMonthReset ? { offsets: [], blockers: [] } : planBudgetMonthCloseOffsets(opening);
   const nativeCashOffsets = planNativeCashCloseOffsets(plan.offsets, data.reconstruction.envelopes);
   const blockers: string[] = [];
   if (previousClose) blockers.push("ALREADY_CLOSED");
@@ -148,6 +149,32 @@ export async function readBudgetMonthCloseCandidate(
   if (plan.offsets.some(offset => !ordinaryBuckets.has(offset.bucketId))) blockers.push("ARCHIVED_ENVELOPE_REVIEW");
   const installments = await readBudgetMonthCloseInstallments(tx, userId, new Date(data.startInclusive), asOf, data.nextMonth);
   if (installments.possibleOverlaps.length) blockers.push("INSTALLMENT_LINK_REVIEW");
+  const requiresOpeningReview = plan.blockers.length > 0 && blockers.length === 1;
+  const matchesRecordedObligations = (proposal: typeof before) =>
+    !proposal.valuationIncomplete &&
+    before.close.totalSpendableBefore === proposal.close.totalSpendableBefore &&
+    JSON.stringify(before.carried) === JSON.stringify(proposal.carried);
+  // Neither scenario invents allocation timing or changes recorded card legs.
+  // Keep them separate from the confirmation path and hide an unsafe estimate.
+  const estimate = async (useMaxPriorCompensation: boolean) => {
+    const proposedOffsets = planRecordedCoverageScenario(opening, useMaxPriorCompensation);
+    if (proposedOffsets.some(({ bucketId }) => !ordinaryBuckets.has(bucketId))) return null;
+    const state = proposedOffsets.length
+      ? await getOverview(tx, userId, { asOf, ledgerThrough, proposedOffsets })
+      : overview;
+    const proposal = projection(state);
+    return matchesRecordedObligations(proposal) ? {
+      toAssign: proposal.close.toAssignBefore,
+      planCoverageGap: proposal.close.planCoverageGapBefore,
+      remainingByEnvelope: proposal.close.envelopes.map(({ bucketId, remainingBefore }) => ({ bucketId, remaining: remainingBefore })),
+    } : null;
+  };
+  const fundingReview = requiresOpeningReview ? {
+    basis: "recorded_card_coverage_unchanged" as const,
+    ifNewFunding: await estimate(false),
+    ifPriorDeficitCompensation: plan.blockers.some(({ reason }) => reason === "prior_deficit_funding")
+      ? await estimate(true) : null,
+  } : null;
   const [year, month] = data.nextMonth.split("-").map(Number);
   const afterNextMonth = month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
   const ledgerRevision = await readBudgetMonthCloseLedgerRevision(tx, userId, data.nextMonth,
@@ -164,8 +191,9 @@ export async function readBudgetMonthCloseCandidate(
     snapshot: {
       cashEvidence: data.cashEvidence ?? null,
       openingBlockers: plan.blockers,
+      fundingReview,
       offsets: plan.offsets, nativeCashOffsets,
-      opening: previousClose || nextMonthReset ? null : data.envelopeOpening,
+      opening: previousClose || nextMonthReset ? null : opening,
       alreadyClosedAt: previousClose?.confirmedAt.toISOString() ?? null,
       // Store null rather than relying on JSON's behavior for undefined.
       accountComparison: data.accountComparison ?? null,
@@ -175,8 +203,8 @@ export async function readBudgetMonthCloseCandidate(
         currency: user.defaultCurrency,
         totalSpendable: after.close.totalSpendableBefore,
         toAssignBefore: before.close.toAssignBefore,
-        toAssignAfter: after.close.toAssignBefore,
-        planCoverageGapAfter: after.close.planCoverageGapBefore,
+        toAssignAfter: plan.blockers.length ? null : after.close.toAssignBefore,
+        planCoverageGapAfter: plan.blockers.length ? null : after.close.planCoverageGapBefore,
         realObligationShortfall: after.close.realObligationShortfall,
         carried: after.carried,
       },
