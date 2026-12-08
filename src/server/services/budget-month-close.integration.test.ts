@@ -57,15 +57,31 @@ describe("monthly close receipts in PostgreSQL", () => {
       description: "Synthetic installment", total: "50", count: 1,
       items: { create: { number: 1, dueDate: new Date("2024-12-23T00:00Z"), amount: "50" } },
     } });
-    const candidate = await db.$transaction(tx => readBudgetMonthCloseCandidate(tx, user.id, {
+    const read = () => db.$transaction(tx => readBudgetMonthCloseCandidate(tx, user.id, {
       month: "2024-11", accountAnchors: [{ accountId: account.id, currency: "ARS", opening: "0", closing: "500" }],
       protectedAccountIds: [], protectedBuckets: [{ bucketId: emergency.id }],
     }, new Date("2024-12-08T12:00Z")));
+    const candidate = await read();
     expect(candidate.snapshot.currentBudget).toMatchObject({
       currency: "ARS", totalSpendable: "380", toAssignBefore: "330", toAssignAfter: "380",
       carried: { protected: "30", postedCardDebt: "40", plannedInstallments: "50" },
     });
-    expect(candidate.blockers).toContain("OBLIGATION_AND_BALANCE_INTEGRATION_REQUIRED");
+    expect(candidate.blockers).toEqual([]);
+    const charge = await db.movement.create({ data: {
+      userId: user.id, type: "credit_expense", accountToId: card.id,
+      currencyTo: "ARS", amountTo: "50", occurredAt: new Date("2024-12-03T00:00Z"),
+    } });
+    const ambiguous = await read();
+    expect(ambiguous.blockers).toEqual(["INSTALLMENT_LINK_REVIEW"]);
+    const pending = ambiguous.snapshot.installments.pending[0];
+    expect(ambiguous.snapshot.installments.possibleOverlaps[0]).toMatchObject({
+      id: pending.id, charges: [{ movementId: charge.id }],
+    });
+    await db.installment.update({ where: { id: pending.id }, data: { movementId: charge.id, status: "confirmed" } });
+    const linked = await read();
+    expect(linked.blockers).toEqual([]);
+    expect(linked.snapshot.installments.posted).toMatchObject([{ movementId: charge.id, amount: "50" }]);
+    expect(linked.snapshot.currentBudget.carried).toMatchObject({ postedCardDebt: "90", plannedInstallments: "0" });
     expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
   });
 
@@ -80,7 +96,7 @@ describe("monthly close receipts in PostgreSQL", () => {
     const mcp = await handleToolCall(db, user.id, "preview_budget_month_close_candidate", input, ["buckets:read"]);
     expect(mcp).toEqual(web);
     expect(web).toMatchObject({ mode: "read_only", canApply: false,
-      blockers: ["OBLIGATION_AND_BALANCE_INTEGRATION_REQUIRED"] });
+      blockers: [] });
     expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
   });
 

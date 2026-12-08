@@ -5,6 +5,7 @@ import { z } from "zod";
 import { budgetCloseCutoffInput, cutoffCalendar, readBudgetCloseCutoff } from "./budget-close-cutoff";
 import { readBudgetInputs } from "../mcp/spendable-budget";
 import { getOverview } from "./overview";
+import { readBudgetMonthCloseInstallments } from "./budget-month-close-installments";
 import { previewBudgetClose } from "./budget-close-preview";
 import { budgetCloseMonth, budgetCloseProtectionInput } from "../features/budget-close-contracts";
 import { historicalAccountAnchorInput } from "./historical-account-anchors";
@@ -114,8 +115,12 @@ export async function readBudgetMonthCloseCandidate(
   const before = projection(overview);
   const after = projection(projected);
   if (before.valuationIncomplete || after.valuationIncomplete) blockers.push("MISSING_BUDGET_REFERENCE");
-  // No export or UI should suggest this partial candidate is ready to apply.
-  blockers.push("OBLIGATION_AND_BALANCE_INTEGRATION_REQUIRED");
+  if (JSON.stringify(before.carried) !== JSON.stringify(after.carried) ||
+    before.close.totalSpendableBefore !== after.close.totalSpendableBefore) blockers.push("CARRY_CHANGED");
+  if (plan.offsets.some(offset => !ordinaryBuckets.has(offset.bucketId))) blockers.push("ARCHIVED_ENVELOPE_REVIEW");
+  const installments = await readBudgetMonthCloseInstallments(tx, userId, new Date(data.startInclusive), asOf, data.nextMonth);
+  if (installments.possibleOverlaps.length) blockers.push("INSTALLMENT_LINK_REVIEW");
+  // This entry point remains read-only even if all evidence checks pass.
   const [year, month] = data.nextMonth.split("-").map(Number);
   const afterNextMonth = month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
   const ledgerRevision = await readBudgetMonthCloseLedgerRevision(tx, userId, data.nextMonth,
@@ -137,6 +142,7 @@ export async function readBudgetMonthCloseCandidate(
       // Store null rather than relying on JSON's behavior for undefined.
       accountComparison: data.accountComparison ?? null,
       cardActivity: data.reconstruction.cardActivity,
+      installments,
       currentBudget: {
         currency: user.defaultCurrency,
         totalSpendable: after.close.totalSpendableBefore,

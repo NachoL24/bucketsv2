@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { HistoricalEnvelopeOpening } from "./historical-envelope-opening";
-import { HistoricalAccountCheck } from "./historical-account-check";
+import { HistoricalBudgetProjection } from "./historical-budget-projection";
 import { formatNativeCurrency } from "@/lib/format-native-currency";
 import { api } from "@/trpc/react";
 import type { BudgetPlan } from "@/server/services/budget-close-preview";
@@ -40,6 +40,11 @@ export default function BudgetClosePage() {
   const result = request ? query.data : undefined;
   const cash = overview.data?.accounts.filter((a) => a.type !== "credit_card") ?? [];
   const selectedCash = cash.filter((a) => accounts.includes(a.id));
+  const protection: Protection = {
+    protectedAccountIds: accounts,
+    protectedBuckets: Object.entries(buckets).map(([bucketId, backingAccountId]) =>
+      backingAccountId ? { bucketId, backingAccountId } : { bucketId }),
+  };
   const clearPreview = () => { setRequest(null); setFixedPlan(undefined); setScenario(undefined); setScenarioDraft(""); };
   const format = (value: string | null) => value === null ? "Sin estimar"
     : new Intl.NumberFormat("es-AR", { style: "currency", currency: result?.currency ?? "ARS", currencyDisplay: "code" }).format(Number(value));
@@ -84,7 +89,12 @@ export default function BudgetClosePage() {
                 ))}
               </ul>
             </details>
-            {history.data && <HistoricalAccountCheck key={history.data.month} month={history.data.month} accounts={historical.accounts} />}
+            {history.data && <HistoricalBudgetProjection
+              key={history.data.month}
+              month={history.data.month}
+              accounts={historical.accounts}
+              protection={protection}
+            />}
             {history.data && <HistoricalEnvelopeOpening key={history.data.month} month={history.data.month}
               nextMonth={history.data.nextMonth} envelopes={historical.envelopes} />}
             <div className="space-y-2">
