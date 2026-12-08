@@ -20,5 +20,8 @@ export const contactRouter = router({
       description: z.string().trim().max(500).optional(),
       sourceMovementId: z.string().uuid().optional(),
     }))
-    .mutation(({ ctx, input }) => appendContactLedgerEntry(ctx.db, ctx.session.user.id, input)),
+    .mutation(async ({ ctx, input }) => {
+      const { id } = await appendContactLedgerEntry(ctx.db, ctx.session.user.id, input);
+      return { id };
+    }),
 });
