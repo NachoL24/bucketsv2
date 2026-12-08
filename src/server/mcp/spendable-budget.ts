@@ -49,7 +49,11 @@ export async function readBudgetInputs(tx: Prisma.TransactionClient, userId: str
   includeSettledEnvelopePositions = false,
 ) {
   const [overview, planned, saved, contactOffset, savedContactOffsets] = await Promise.all([
-    getOverview(tx, userId, { asOf, ledgerThrough, includeSettledEnvelopePositions }),
+    getOverview(tx, userId, {
+      asOf,
+      ...(ledgerThrough ? { ledgerThrough } : {}),
+      ...(includeSettledEnvelopePositions ? { includeSettledEnvelopePositions: true } : {}),
+    }),
     tx.installment.findMany({
       where: { userId, status: "planned", movementId: null },
       select: { amount: true, series: { select: { cardId: true, bucketId: true, currency: true, sourceMovementId: true } } },
