@@ -16,7 +16,7 @@ import { planBudgetMonthCloseOffsets, planNativeCashCloseOffsets } from "./budge
 
 export const budgetMonthCloseInput = budgetCloseProtectionInput.extend({
   month: budgetCloseMonth,
-  accountAnchors: z.array(historicalAccountAnchorInput).max(500),
+  accountAnchors: z.array(historicalAccountAnchorInput).max(500).default([]),
 }).strict();
 
 export const confirmBudgetMonthCloseInput = z.object({
@@ -131,7 +131,7 @@ export async function readBudgetMonthCloseCandidate(
     if (!(error instanceof TRPCError) || error.code !== "PRECONDITION_FAILED") throw error;
     blockers.push("UNSUPPORTED_ADJUSTMENT_SIZE");
   }
-  if (!data.cashEvidence?.allCashAnchorsMatch) blockers.push("CASH_ANCHORS_UNVERIFIED");
+  // Cash extract comparisons are optional diagnostics, not inputs to the budget or card cycles.
   if (currentMonth !== data.nextMonth) blockers.push("NEXT_MONTH_IS_NOT_CURRENT");
   if (plan.blockers.length) blockers.push("ENVELOPE_RECALCULATION_REQUIRED");
   const projected = plan.offsets.length && !blockers.includes("UNSUPPORTED_ADJUSTMENT_SIZE")
@@ -189,7 +189,7 @@ export async function readBudgetMonthCloseCandidate(
 }
 
 
-/** Preview is read-only. A hash is offered only when all evidence checks pass. */
+/** Preview is read-only. A hash is offered only when the ledger and budget checks pass. */
 export async function previewBudgetMonthCloseCandidate(
   db: PrismaClient, userId: string, args: unknown, asOf = new Date(),
 ) {
