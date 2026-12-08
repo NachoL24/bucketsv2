@@ -63,5 +63,9 @@ conciliar un mes anterior ni crea resúmenes para cuentas de débito.
   comprobante de la vista revisada, verificar la revisión del libro (también
   ante cambios de cotización, fondeos y pagos) e impedir el doble reinicio
   por reintentos. Sin ejecutar el reinicio cuando cambia el presupuesto.
+- Para preservar la apertura confirmada, un sobre reiniciado no admite
+  movimientos monetarios con fecha anterior al corte ni cambios a su fondeo
+  de meses anteriores. Las correcciones se registran después del corte.
+  Las cuentas de débito, los sobres protegidos y el fondeo actual siguen abiertos.
 - Validar aplicación, idempotencia y paridad de web y MCP con datos sintéticos
   antes de ofrecer una confirmación con saldos reales.

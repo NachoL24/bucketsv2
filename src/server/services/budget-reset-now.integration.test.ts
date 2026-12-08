@@ -91,6 +91,17 @@ describe("exact budget restart preview", () => {
     expect(fresh.status === "READY_FOR_REVIEW" && fresh.nativeCash.after).toEqual(applied.toAssign);
     expect((await bucketSlicesFor(db, bucket.id, user.id)).firm.toFixed()).toBe("0");
 
+    await expect(createMovement(db, user.id, {
+      type: "expense", accountFromId: account.id, bucketId: bucket.id, amountFrom: "10",
+      occurredAt: new Date(+confirmAt - 1).toISOString(),
+    })).rejects.toThrow(/anterior al reinicio|budget_reset_history_guard/);
+    await expect(db.bucketPeriod.create({
+      data: { bucketId: bucket.id, periodStart: new Date("2024-11-01T00:00Z"), allocated: "1" },
+    })).rejects.toThrow(/anterior al reinicio|budget_reset_history_guard/);
+    // It isn't a bank/account closure; unrelated imported deposits still work.
+    await createMovement(db, user.id, {
+      type: "income", accountToId: account.id, amountTo: "1", occurredAt: before.toISOString(),
+    });
     await db.bucketPeriod.updateMany({ where: { bucketId: bucket.id }, data: { allocated: "120" } });
     await createMovement(db, user.id, { type: "expense", accountFromId: account.id, bucketId: bucket.id, amountFrom: "3",
       occurredAt: new Date(+confirmAt + 1000).toISOString() });

@@ -64,7 +64,7 @@ export const budgetResetNowToolDefinitions = [
   },
   {
     name: "confirm_budget_reset_now",
-    description: "Writes a permanent dated budget adjustment, at most once per local month, without changing real balances or payments. Only after the user explicitly approves the specific preview, pass the same protection, quotedAt and revision and confirm=true. An expired or changed quote requires a fresh preview and approval; do not retry with a different quote on your own.",
+    description: "Writes a permanent dated budget adjustment, at most once per local month, without changing real balances or payments. Only after the user explicitly approves the specific preview, explain that corrections to restarted envelopes must be dated after the reset, and pass the same protection, quotedAt and revision and confirm=true. An expired or changed quote requires a fresh preview and approval; do not retry with a different quote on your own.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["protection", "quotedAt", "revision", "confirm"],
       properties: {

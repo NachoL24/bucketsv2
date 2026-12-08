@@ -23,7 +23,7 @@ export function BudgetRestart({ protection }: { protection: Protection }) {
     <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-label="Reinicio del presupuesto">
       <h2 className="font-semibold">Reiniciar sobres desde hoy</h2>
       <p className="text-sm text-muted-foreground">
-        Marcá arriba los ahorros e inversiones que querés proteger. El reinicio devuelve sobrantes, conserva el respaldo de las cuotas y no borra gastos ni cierra meses anteriores.
+        Marcá arriba los ahorros e inversiones que querés proteger. El reinicio devuelve sobrantes, conserva el respaldo de las cuotas y no borra gastos ni cierra meses anteriores. En los sobres reiniciados, los ajustes a gastos previos se registran con fecha posterior al reinicio.
       </p>
       <button type="button" className="rounded-lg border border-border px-3 py-2 text-sm" disabled={quote.isPending || apply.isPending}
         onClick={() => { setApproved(false); apply.reset(); quote.mutate(protection); }}>

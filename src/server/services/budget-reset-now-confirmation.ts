@@ -84,6 +84,7 @@ export async function confirmBudgetResetNow(db: PrismaClient, userId: string, ar
           userId, month, cutoff: now, confirmedAt: now, currency: candidate.before.currency, formatVersion: 1, previewHash: revision,
           snapshot: { offsets: candidate.offsets, nativeCashOffsets: candidate.nativeCashOffsets,
             referenceRate: candidate.before.reference.arsPerUsd, retained: candidate.retained,
+            envelopeIds: candidate.before.close.envelopes.map(row => row.bucketId),
             choiceHash, quotedAt: input.quotedAt },
         } });
         return receipt(stored);
