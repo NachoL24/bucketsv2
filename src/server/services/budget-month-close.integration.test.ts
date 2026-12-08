@@ -151,7 +151,7 @@ describe("monthly close receipts in PostgreSQL", () => {
     expect(await db.movement.count({ where: { userId: user.id } })).toBe(0);
   });
 
-  it("compares funding intent without reopening card coverage or enabling a close", async () => {
+  it("requires a complete reviewed funding plan and preserves recorded card coverage", async () => {
     const historical = new Date("2024-11-15T12:00Z");
     const asOf = new Date("2024-12-08T12:00Z");
     const user = await db.user.create({ data: { email: "intent@test.invalid", passwordHash: "synthetic", timezone: "UTC", fxRateUsdArs: "10" } });
@@ -163,6 +163,7 @@ describe("monthly close receipts in PostgreSQL", () => {
     const { account: card } = await createCreditCard(db, user.id, {
       name: "Synthetic card", currency: "ARS",
     });
+    await db.account.update({ where: { id: card.id }, data: { createdAt: historical } });
     const bucket = await db.bucket.create({ data: { userId: user.id, name: "Synthetic shopping", currency: "ARS", createdAt: historical } });
     await db.bucketPeriod.createMany({ data: [
       { bucketId: bucket.id, periodStart: new Date("2024-11-01T00:00:00Z"), sourceCurrency: "USD", allocated: "10", indicativeRate: "10" },
@@ -199,6 +200,48 @@ describe("monthly close receipts in PostgreSQL", () => {
       });
       expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
       expect(await db.movement.count({ where: { userId: user.id } })).toBe(4);
+      const resolution = {
+        preservePostedCardCoverage: true,
+        allocations: [{ bucketId: bucket.id, use: "prior_deficit" as const }],
+      };
+      const api = appRouter.createCaller(ctx).overview;
+      const incomplete = await api.previewBudgetMonthCloseCandidate({ ...input, fundingResolution: { ...resolution, allocations: [] } });
+      expect(incomplete).toMatchObject({ canApply: false, previewHash: null });
+      const missingCoverage = await api.previewBudgetMonthCloseCandidate({ ...input,
+        fundingResolution: { ...resolution, preservePostedCardCoverage: false } });
+      expect(missingCoverage).toMatchObject({ canApply: false, previewHash: null });
+      const unknown = await api.previewBudgetMonthCloseCandidate({ ...input,
+        fundingResolution: { ...resolution, allocations: [{ bucketId: randomUUID(), use: "prior_deficit" }] } });
+      expect(unknown.blockers).toContain("STALE_FUNDING_CHOICES");
+
+      const plan = { ...input, fundingResolution: resolution };
+      const resolved = await api.previewBudgetMonthCloseCandidate(plan);
+      expect(await handleToolCall(db, user.id, "preview_budget_month_close_candidate", plan, ["buckets:read"])).toEqual(resolved);
+      expect(resolved).toMatchObject({
+        canApply: true,
+        blockers: [],
+        snapshot: {
+          currentBudget: { totalSpendable: "1150", toAssignAfter: "1150", carried: { postedCardDebt: "50" } },
+          fundingResolution: {
+            releasedFunding: [{ bucketId: bucket.id, currency: "ARS", amount: "100" }],
+            remainingByEnvelope: [{ bucketId: bucket.id, remaining: "-50" }],
+          },
+        },
+      });
+      const before = await getOverview(db, user.id);
+      const confirmation = { plan, previewHash: resolved.previewHash!, confirm: true as const };
+      await expect(api.confirmBudgetMonthClose({ ...confirmation, plan: { ...plan, fundingResolution: {
+        ...resolution, allocations: [{ bucketId: bucket.id, use: "new_funding" }],
+      } } })).rejects.toThrow(/vista previa/);
+      const receipt = await api.confirmBudgetMonthClose(confirmation);
+      expect(await handleToolCall(db, user.id, "confirm_budget_month_close", confirmation, ["buckets:write"])).toEqual(receipt);
+      const after = await getOverview(db, user.id);
+      expect(after.accounts).toEqual(before.accounts);
+      expect(after.buckets.find(row => row.isPaymentBucket)).toEqual(before.buckets.find(row => row.isPaymentBucket));
+      expect(after.buckets.find(row => row.id === bucket.id)).toMatchObject({ firm: "0", reserves: { USD: "-5" } });
+      expect(await db.movement.count({ where: { userId: user.id } })).toBe(4);
+      expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(1);
+
     } finally {
       vi.useRealTimers();
     }

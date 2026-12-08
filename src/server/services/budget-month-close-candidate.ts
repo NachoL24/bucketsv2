@@ -12,11 +12,18 @@ import { previewBudgetClose } from "./budget-close-preview";
 import { budgetCloseMonth, budgetCloseProtectionInput } from "../features/budget-close-contracts";
 import { historicalAccountAnchorInput } from "./historical-account-anchors";
 import { LEG_SELECT } from "./balances";
-import { planBudgetMonthCloseOffsets, planNativeCashCloseOffsets, planRecordedCoverageScenario } from "./budget-month-close-offsets";
+import { planBudgetMonthCloseOffsets, planNativeCashCloseOffsets, planRecordedCoverageScenario, resolveCloseFunding } from "./budget-month-close-offsets";
 
 export const budgetMonthCloseInput = budgetCloseProtectionInput.extend({
   month: budgetCloseMonth,
   accountAnchors: z.array(historicalAccountAnchorInput).max(500).default([]),
+  fundingResolution: z.object({
+    preservePostedCardCoverage: z.boolean(),
+    allocations: z.array(z.object({
+      bucketId: z.string().uuid(),
+      use: z.enum(["new_funding", "prior_deficit"]),
+    }).strict()).max(500),
+  }).strict().optional(),
 }).strict();
 
 export const confirmBudgetMonthCloseInput = z.object({
@@ -29,6 +36,10 @@ export function normalizeBudgetMonthCloseInput(args: unknown) {
   const input = budgetMonthCloseInput.parse(args);
   const sorted = {
     month: input.month,
+    ...(input.fundingResolution ? { fundingResolution: {
+      preservePostedCardCoverage: input.fundingResolution.preservePostedCardCoverage,
+      allocations: [...input.fundingResolution.allocations].sort((a, b) => a.bucketId.localeCompare(b.bucketId)),
+    } } : {}),
     accountAnchors: input.accountAnchors.map(({ accountId, currency, opening, closing }) => (
       { accountId, currency, opening, closing }
     )).sort((a, b) => a.accountId.localeCompare(b.accountId)),
@@ -39,6 +50,7 @@ export function normalizeBudgetMonthCloseInput(args: unknown) {
   };
   const duplicated = (values: string[]) => new Set(values).size !== values.length;
   if (duplicated(sorted.accountAnchors.map(({ accountId }) => accountId)) ||
+    duplicated(sorted.fundingResolution?.allocations.map(({ bucketId }) => bucketId) ?? []) ||
     duplicated(sorted.protectedAccountIds) || duplicated(sorted.protectedBuckets.map(({ bucketId }) => bucketId)) ||
     sorted.protectedBuckets.some(({ backingAccountId }) => backingAccountId && !sorted.protectedAccountIds.includes(backingAccountId))) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "No repitas cuentas ni sobres y verificá el respaldo protegido." });
@@ -119,8 +131,13 @@ export async function readBudgetMonthCloseCandidate(
   const nextMonthReset = await tx.budgetReset.findUnique({
     where: { userId_month: { userId, month: data.nextMonth } }, select: { confirmedAt: true },
   });
-  const plan = previousClose || nextMonthReset ? { offsets: [], blockers: [] } : planBudgetMonthCloseOffsets(opening);
-  const nativeCashOffsets = planNativeCashCloseOffsets(plan.offsets, data.reconstruction.envelopes);
+  const resolutions = input.fundingResolution && !previousClose && !nextMonthReset
+    ? resolveCloseFunding(opening, data.reconstruction.envelopes, input.fundingResolution.allocations,
+      input.fundingResolution.preservePostedCardCoverage)
+    : undefined;
+  const plan = previousClose || nextMonthReset ? { offsets: [], blockers: [] }
+    : resolutions ?? planBudgetMonthCloseOffsets(opening);
+  const nativeCashOffsets = resolutions?.nativeCashOffsets ?? planNativeCashCloseOffsets(plan.offsets, data.reconstruction.envelopes);
   const blockers: string[] = [];
   if (previousClose) blockers.push("ALREADY_CLOSED");
   if (nextMonthReset) blockers.push("NEXT_MONTH_ALREADY_RESET");
@@ -135,6 +152,7 @@ export async function readBudgetMonthCloseCandidate(
   // Cash extract comparisons are optional diagnostics, not inputs to the budget or card cycles.
   if (currentMonth !== data.nextMonth) blockers.push("NEXT_MONTH_IS_NOT_CURRENT");
   if (plan.blockers.length) blockers.push("ENVELOPE_RECALCULATION_REQUIRED");
+  if (resolutions === null) blockers.push("STALE_FUNDING_CHOICES");
   const projected = plan.offsets.length && !blockers.includes("UNSUPPORTED_ADJUSTMENT_SIZE")
     ? await getOverview(tx, userId, { asOf, ledgerThrough, proposedOffsets: plan.offsets,
       proposedNativeCashOffsets: nativeCashOffsets })
@@ -146,7 +164,7 @@ export async function readBudgetMonthCloseCandidate(
   if (before.valuationIncomplete || after.valuationIncomplete) blockers.push("MISSING_BUDGET_REFERENCE");
   if (JSON.stringify(before.carried) !== JSON.stringify(after.carried) ||
     before.close.totalSpendableBefore !== after.close.totalSpendableBefore) blockers.push("CARRY_CHANGED");
-  if (plan.offsets.some(offset => !ordinaryBuckets.has(offset.bucketId))) blockers.push("ARCHIVED_ENVELOPE_REVIEW");
+  if ([...plan.offsets, ...nativeCashOffsets].some(offset => !ordinaryBuckets.has(offset.bucketId))) blockers.push("ARCHIVED_ENVELOPE_REVIEW");
   const installments = await readBudgetMonthCloseInstallments(tx, userId, new Date(data.startInclusive), asOf, data.nextMonth);
   if (installments.possibleOverlaps.length) blockers.push("INSTALLMENT_LINK_REVIEW");
   const requiresOpeningReview = plan.blockers.length > 0 && blockers.length === 1;
@@ -192,6 +210,11 @@ export async function readBudgetMonthCloseCandidate(
       cashEvidence: data.cashEvidence ?? null,
       openingBlockers: plan.blockers,
       fundingReview,
+      fundingResolution: resolutions && !plan.blockers.length && input.fundingResolution ? {
+        ...input.fundingResolution,
+        releasedFunding: resolutions.releasedFunding,
+        remainingByEnvelope: after.close.envelopes.map(({ bucketId, remainingBefore }) => ({ bucketId, remaining: remainingBefore })),
+      } : null,
       offsets: plan.offsets, nativeCashOffsets,
       opening: previousClose || nextMonthReset ? null : opening,
       alreadyClosedAt: previousClose?.confirmedAt.toISOString() ?? null,

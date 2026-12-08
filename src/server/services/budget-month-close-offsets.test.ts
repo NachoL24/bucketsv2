@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { money } from "@/lib/money";
-import { planBudgetMonthCloseOffsets, planNativeCashCloseOffsets, planRecordedCoverageScenario } from "./budget-month-close-offsets";
+import { planBudgetMonthCloseOffsets, planNativeCashCloseOffsets, planRecordedCoverageScenario, resolveCloseFunding } from "./budget-month-close-offsets";
 import { projectHistoricalEnvelopeOpening } from "./historical-envelope-opening";
 
 type Envelope = Parameters<typeof projectHistoricalEnvelopeOpening>[0][number];
@@ -67,6 +67,33 @@ it("models native funding alternatives without adjusting payment or protected en
     { bucketId: "super", currency: "ARS", amount: "50" },
   ]);
   expect(planBudgetMonthCloseOffsets(opening).offsets).toEqual([]);
+});
+
+it("releases only allocations that covered a prior deficit, even if that deficit was credit", () => {
+  const old = row({ id: "old", closingLedger: { firm: "-100", reserves: { USD: "-2" } },
+    followingMonthAllocations: { firm: "120", reserves: { USD: "1" } } });
+  const current = row({ id: "new", closingLedger: { firm: "-60", reserves: {} },
+    followingMonthAllocations: { firm: "60", reserves: {} } });
+  const opening = projectHistoricalEnvelopeOpening([old, current], []);
+  const settled = [old, current].map(({ id, currency }) => ({ id, currency, closingSettledLedger: { firm: "0", reserves: {} } }));
+  const resolved = resolveCloseFunding(opening, settled, [
+    { bucketId: "old", use: "prior_deficit" }, { bucketId: "new", use: "new_funding" },
+  ], true);
+  expect(resolved).toEqual({
+    blockers: [],
+    offsets: [
+      { bucketId: "new", currency: "ARS", amount: "60" },
+      { bucketId: "old", currency: "USD", amount: "1" },
+    ],
+    nativeCashOffsets: [
+      { bucketId: "old", currency: "ARS", amount: "-100" },
+      { bucketId: "old", currency: "USD", amount: "-1" },
+    ],
+    releasedFunding: [
+      { bucketId: "old", currency: "ARS", amount: "100" },
+      { bucketId: "old", currency: "USD", amount: "1" },
+    ],
+  });
 });
 
 describe("native cash reconciliation at monthly opening", () => {

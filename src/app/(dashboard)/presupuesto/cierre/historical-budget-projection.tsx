@@ -16,6 +16,7 @@ const notices: Record<string, string> = {
   UNSUPPORTED_ADJUSTMENT_SIZE: "Hay un ajuste que no se puede guardar con la precisión admitida.",
   NEXT_MONTH_IS_NOT_CURRENT: "Esta apertura no corresponde al mes actual.",
   ENVELOPE_RECALCULATION_REQUIRED: "Hay fondeos o reservas de tarjeta que requieren revisión.",
+  STALE_FUNDING_CHOICES: "Cambió el historial de fondeos. Volvé a calcular la apertura y revisá las opciones.",
   MISSING_BUDGET_REFERENCE: "Falta la cotización de referencia para expresar todo en una moneda.",
   ARCHIVED_ENVELOPE_REVIEW: "Hay un sobre archivado con saldo que requiere revisión.",
   CARRY_CHANGED: "Hay una diferencia en las reservas que no se debe aplicar automáticamente.",
@@ -32,16 +33,22 @@ export function HistoricalBudgetProjection({ month, accounts, protection }: {
   });
   const [fields, setFields] = useState<Record<string, BalanceFields>>({});
   const [submitted, setSubmitted] = useState<{ key: string; plan: Parameters<typeof preview.mutate>[0] } | null>(null);
+  const [fundingChoices, setFundingChoices] = useState<Record<string, "new_funding" | "prior_deficit">>({});
+  const [keepCoverage, setKeepCoverage] = useState(false);
   const [approvedKey, setApprovedKey] = useState<string | null>(null);
   const key = JSON.stringify({ month, fields, protection });
   const visible = submitted?.key === key;
-  const approved = approvedKey === key;
+  const fundingResolutionKey = JSON.stringify({ fundingChoices, keepCoverage });
+  const [submittedFundingKey, setSubmittedFundingKey] = useState<string | null>(null);
+  const fundingUnchanged = submittedFundingKey === null || submittedFundingKey === fundingResolutionKey;
+  const approved = approvedKey === key && fundingUnchanged;
   const snapshot = visible && !preview.isPending && !preview.isError ? preview.data?.snapshot : undefined;
   const budget = snapshot?.currentBudget;
   const fundingReview = snapshot?.fundingReview;
   const newFundingByEnvelope = new Map(fundingReview?.ifNewFunding?.remainingByEnvelope.map(row => [row.bucketId, row.remaining]));
   const compensationByEnvelope = new Map(fundingReview?.ifPriorDeficitCompensation?.remainingByEnvelope.map(row => [row.bucketId, row.remaining]));
   const disputedEnvelopes = snapshot?.opening?.envelopes.filter(row => row.priorDeficitFunding) ?? [];
+  const hasCardReview = snapshot?.opening?.envelopes.some(row => row.needsCoverageRecalculation) ?? false;
   const cash = accounts.filter(a => a.type !== "credit_card" && a.relevantAtCutoff);
   const number = (value: string | null) => value === null || !budget
     ? "Sin estimar" : formatNativeCurrency(value, budget.currency);
@@ -63,6 +70,9 @@ export function HistoricalBudgetProjection({ month, accounts, protection }: {
         preview.reset();
         confirmation.reset();
         setApprovedKey(null);
+        setFundingChoices({});
+        setKeepCoverage(false);
+        setSubmittedFundingKey(null);
         const plan = { month, accountAnchors, ...protection };
         setSubmitted({ key, plan });
         preview.mutate(plan);
@@ -130,6 +140,62 @@ export function HistoricalBudgetProjection({ month, accounts, protection }: {
             {fundingReview.ifPriorDeficitCompensation?.planCoverageGap && fundingReview.ifPriorDeficitCompensation.planCoverageGap !== "0" &&
               <p>Falta cubrir {number(fundingReview.ifPriorDeficitCompensation.planCoverageGap)} del plan si se compensó el máximo del negativo anterior.</p>}
           </details>}
+          {(disputedEnvelopes.length > 0 || hasCardReview) && <fieldset className="space-y-2" disabled={confirmation.isPending}>
+            <legend className="font-medium">Revisar el destino de los fondeos</legend>
+            {disputedEnvelopes.map(row => <label key={row.id} className="grid gap-1">
+              {row.name}
+              <select className="min-h-11 rounded border border-border bg-background px-2"
+                value={fundingChoices[row.id] ?? ""}
+                onChange={event => {
+                  const value = event.currentTarget.value;
+                  setApprovedKey(null);
+                  setFundingChoices(previous => {
+                    const next = { ...previous };
+                    if (value === "new_funding" || value === "prior_deficit") next[row.id] = value;
+                    else delete next[row.id];
+                    return next;
+                  });
+                }}>
+                <option value="">Elegí qué pasó</option>
+                <option value="prior_deficit">Tapó el negativo anterior hasta donde alcanzaba</option>
+                <option value="new_funding">Se asignó para el mes nuevo</option>
+              </select>
+            </label>)}
+            {hasCardReview && <label className="flex items-center gap-2">
+              <input type="checkbox" checked={keepCoverage} onChange={event => {
+                setApprovedKey(null);
+                setKeepCoverage(event.currentTarget.checked);
+              }} />
+              Mantener las reservas de tarjeta ya registradas, sin recalcular compras pasadas.
+            </label>}
+            <button type="button" className="min-h-11 rounded border border-border px-3 disabled:opacity-50"
+              disabled={!submitted || (hasCardReview && !keepCoverage) || disputedEnvelopes.some(row => !fundingChoices[row.id])}
+              onClick={() => {
+                if (!submitted) return;
+                const plan = { ...submitted.plan, fundingResolution: {
+                  preservePostedCardCoverage: keepCoverage,
+                  allocations: disputedEnvelopes.map(row => ({ bucketId: row.id, use: fundingChoices[row.id]! })),
+                } };
+                setApprovedKey(null);
+                confirmation.reset();
+                setSubmittedFundingKey(fundingResolutionKey);
+                setSubmitted({ key, plan });
+                preview.mutate(plan);
+              }}>Recalcular con estas decisiones</button>
+          </fieldset>}
+          {fundingUnchanged && snapshot?.fundingResolution && <div className="space-y-1">
+            <p>Los fondeos revisados ya están incluidos en esta simulación. No se editaron los cargos ni los pagos.</p>
+            {disputedEnvelopes.length > 0 && <ul className="space-y-1">
+              {disputedEnvelopes.map(row => {
+                const plan = snapshot.fundingResolution;
+                const remaining = plan?.remainingByEnvelope.find(item => item.bucketId === row.id)?.remaining;
+                const released = plan?.releasedFunding.filter(item => item.bucketId === row.id) ?? [];
+                return <li key={row.id}><strong>{row.name}:</strong> {number(remaining ?? null)} después de gastos y cuotas.
+                  {released.length > 0 && <> Fondeo que no se arrastra: {released.map(item => formatNativeCurrency(item.amount, item.currency)).join(" + ")}.</>}
+                </li>;
+              })}
+            </ul>}
+          </div>}
           <details>
             <summary className="min-h-11 cursor-pointer content-center font-medium">Qué se conserva</summary>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-1 tabular-nums">
@@ -146,7 +212,7 @@ export function HistoricalBudgetProjection({ month, accounts, protection }: {
           </details>
           {confirmation.isSuccess ? <p role="status">Cierre guardado para {confirmation.data.month}. No se movió plata.</p>
             : <p className="text-muted-foreground">Es una simulación. No se cambiaron saldos, sobres ni movimientos.</p>}
-          {!confirmation.isSuccess && preview.data?.canApply && preview.data.previewHash && submitted && (
+          {!confirmation.isSuccess && fundingUnchanged && preview.data?.canApply && preview.data.previewHash && submitted && (
             <div className="space-y-2">
               <p className="text-muted-foreground">Una vez cerrado, no se pueden agregar ni editar movimientos monetarios anteriores al corte ni el fondeo del período cerrado. Anotá cualquier corrección antes de aplicar.</p>
               <label className="flex items-center gap-2">
