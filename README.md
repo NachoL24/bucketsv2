@@ -65,6 +65,11 @@ npm run dev
 Abrí `http://localhost:3000`. El compose local usa PostgreSQL 16; CI y staging usan
 17. Prisma lee `.env.local`; no hace falta duplicar variables en `.env`.
 
+El registro está cerrado por defecto. Para crear la primera cuenta de una instalación
+nueva en un entorno controlado, configurá `BUCKETS_ALLOW_PUBLIC_SIGNUP=true` en
+el servidor, reiniciá la app, creá la cuenta en `/signup` y volvé a desactivar
+la variable con otro reinicio. Las cuentas existentes pueden iniciar sesión igual.
+
 ## Verificaciones
 
 Las pruebas de integración usan una base **separada**, `buckets_test`, en el mismo

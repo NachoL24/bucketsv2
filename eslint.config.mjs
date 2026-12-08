@@ -10,7 +10,7 @@ const compat = new FlatCompat({ baseDirectory: __dirname });
 const eslintConfig = [
   ...compat.extends("next/core-web-vitals", "next/typescript"),
   {
-    ignores: [".next/**", "out/**", "build/**", "dist/**", "android/app/src/main/assets/public/**", "next-env.d.ts", ".worktrees/**"],
+    ignores: [".next/**", ".next-e2e/**", "out/**", "build/**", "dist/**", "android/app/src/main/assets/public/**", "next-env.d.ts", ".worktrees/**"],
   },
 ];
 

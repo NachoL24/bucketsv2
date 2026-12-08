@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { safeOAuthLoginReturn } from "@/app/oauth/login-return";
 
-export default function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
+export default function LoginForm({ callbackUrl, allowRegistration = false }: { callbackUrl?: string; allowRegistration?: boolean }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -64,9 +64,11 @@ export default function LoginForm({ callbackUrl }: { callbackUrl?: string }) {
           {pending ? "Entrando..." : "Entrar"}
         </button>
         {error && <p className="text-sm text-destructive">{error}</p>}
-        <a className="text-sm text-muted-foreground underline" href="/signup">
-          Crear cuenta
-        </a>
+        {allowRegistration && (
+          <a className="text-sm text-muted-foreground underline" href="/signup">
+            Crear cuenta
+          </a>
+        )}
       </form>
     </main>
   );
