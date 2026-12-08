@@ -5,6 +5,12 @@ también se comprueba la imagen antes de publicarla; esa comprobación
 breve de arranque y migraciones no ejecuta la suite de integración.
 No hay otro check automático de integración ni un segundo build en el modo normal de PR.
 
+En el homeserver se reutilizan las descargas de npm entre PRs desde una
+carpeta propia del runner. Solo se comparte `_cacache`; `npm ci` respeta el
+lockfile e instala un `node_modules` nuevo cada vez. Los faltantes se descargan
+normalmente. Las pruebas y la construcción de la imagen no montan esa caché.
+El log separa los tiempos de npm, Prisma, tipos, lint y unitarios.
+
 Las pruebas nuevas que requieren base de datos deben llamarse
 `*.integration.test.ts` (o `*.integration.test.tsx`). Los nombres
 históricos excluidos están en `scripts/postgres-vitest-files.txt`.

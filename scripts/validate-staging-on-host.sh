@@ -43,9 +43,25 @@ common=(--user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileg
 # Prisma parses the config during generate even though it never connects.
 # Use the same synthetic loopback URLs throughout; no real database credentials.
 test_db_url='postgresql://buckets:buckets@localhost:5432/buckets_test?schema=public'
+# Only npm's integrity-checked package cache persists. The workspace, HOME,
+# npm logs and node_modules are per run; tests and builds cannot mount this cache.
+cache_args=()
+if [[ "${BUCKETS_REUSE_NPM_CACHE:-0}" == 1 ]]; then
+  npm_cache="$HOME/.cache/buckets-ci/npm-v1/_cacache"
+  (umask 077; mkdir -p -- "$npm_cache" "$scratch/home/.npm/_cacache")
+  cache_args+=(--mount "type=bind,source=$npm_cache,target=/test-home/.npm/_cacache")
+fi
 install_job="buckets-ci-deps-$run_id"
-docker run --name "$install_job" "${common[@]}" \
-  -e "DATABASE_URL=$test_db_url" -e "DATABASE_DIRECT_URL=$test_db_url" "$image" bash -ec 'npm ci --no-audit --no-fund; npx --no-install prisma generate'
+docker run --name "$install_job" "${common[@]}" "${cache_args[@]}" \
+  -e "DATABASE_URL=$test_db_url" -e "DATABASE_DIRECT_URL=$test_db_url" \
+  -e NPM_CONFIG_CACHE=/test-home/.npm "$image" bash -ec '
+    start=$SECONDS
+    npm ci --prefer-offline --no-audit --no-fund
+    printf "npm ci: %ss\n" "$(( SECONDS - start ))"
+    start=$SECONDS
+    npx --no-install prisma generate
+    printf "Prisma generate: %ss\n" "$(( SECONDS - start ))"
+  '
 docker rm -v "$install_job" >/dev/null
 install_job=
 if [[ "${BUCKETS_TEST_POSTGRES:-0}" == 1 ]]; then
@@ -83,9 +99,15 @@ docker run --name "$test_job" "${common[@]}" --network none \
     command -v jq >/dev/null
     bash scripts/test-deploy-staging-registry.sh
     bash scripts/test-staging-pr-validation.sh
-    npm run typecheck
-    npm run lint
-    npm run test:unit
+    run_timed() {
+      local start=$SECONDS label=$1
+      shift
+      "$@"
+      printf "%s: %ss\n" "$label" "$(( SECONDS - start ))"
+    }
+    run_timed "Typecheck" npm run typecheck
+    run_timed "Lint" npm run lint
+    run_timed "Unit tests" npm run test:unit
     node scripts/verify-staging-workflow.mjs
     npm run test:deploy-metrics
   '

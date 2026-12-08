@@ -101,6 +101,7 @@ assert.ok(validationJob.includes("bash scripts/publish-validated-staging-image.s
 assert.ok(validationJob.indexOf("id: candidate") < validationJob.indexOf("id: tested-tree"));
 assert.ok(validationJob.includes('staging-image-${{ github.run_attempt }}-${{ steps.candidate.outputs.tree }}-${{ steps.candidate.outputs.digest }}'));
 assert.ok(validationJob.includes("bash scripts/validate-staging-on-host.sh"));
+assert.ok(validationJob.includes('BUCKETS_REUSE_NPM_CACHE: "1"'));
 assert.doesNotMatch(workflow, /runs-on: ubuntu/);
 assert.ok(validationJob.indexOf("id: tested-tree") > validationJob.indexOf("Run unit tests without PostgreSQL"));
 assert.ok(validationJob.includes('staging-tested-${{ github.run_attempt }}-${{ steps.tested-tree.outputs.tree }}'));
@@ -136,6 +137,11 @@ assert.ok(suite.includes("--network none"));
 const dependencies = suite.match(/docker run --name "\$install_job"[\s\S]*?prisma generate/)?.[0] ?? "";
 assert.ok(dependencies.includes('DATABASE_URL=$test_db_url'));
 assert.ok(dependencies.includes('DATABASE_DIRECT_URL=$test_db_url'));
+assert.ok(dependencies.includes('"${cache_args[@]}"'));
+assert.match(dependencies, /npm ci --prefer-offline --no-audit --no-fund/);
+assert.match(suite, /source=\$npm_cache,target=\/test-home\/\.npm\/_cacache/);
+assert.equal(suite.match(/"\$\{cache_args\[@\]\}"/g)?.length, 1,
+  "only the dependency installer may mount the shared npm cache");
 assert.ok(suite.includes('--network "container:$db"'));
 for (const unsafe of ["staging.env", "docker.sock", "--privileged", "--network host"]) {
   assert.ok(!suite.includes(unsafe));

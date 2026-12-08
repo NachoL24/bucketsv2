@@ -68,6 +68,7 @@ jobs:
         run: bash scripts/validate-staging-on-host.sh
         env:
           # On PRs the candidate step below runs the Docker production build instead.
+          BUCKETS_REUSE_NPM_CACHE: "1"
           BUCKETS_VALIDATE_IMAGE_BUILD: ${{ github.event_name == 'pull_request' && '1' || '0' }}
 
       - id: candidate
