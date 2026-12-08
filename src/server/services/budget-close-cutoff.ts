@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { assessHistoricalCashEvidence, compareHistoricalAccountAnchors, historicalAccountAnchorInput } from "./historical-account-anchors";
 import { projectHistoricalEnvelopeOpening } from "./historical-envelope-opening";
+import { planBudgetMonthCloseOffsets } from "./budget-month-close-offsets";
 import { readBudgetCloseReconstruction } from "./budget-close-reconstruction";
 import { budgetCloseMonth } from "../features/budget-close-contracts";
 
@@ -118,6 +119,9 @@ export async function getBudgetCloseCutoff(db: PrismaClient, userId: string, arg
     const accountComparison = reconstruction
       ? compareHistoricalAccountAnchors(reconstruction.accounts, accountAnchors ?? [])
       : null;
+    const envelopeOpening = reconstruction && openingPlan
+      ? projectHistoricalEnvelopeOpening(reconstruction.envelopes, openingPlan.protectedBucketIds)
+      : null;
     return {
       mode: "read_only" as const,
       month, nextMonth, timeZone: timezone,
@@ -134,9 +138,10 @@ export async function getBudgetCloseCutoff(db: PrismaClient, userId: string, arg
       ...(reconstruction && accountComparison ? {
         cashEvidence: assessHistoricalCashEvidence(reconstruction.accounts, accountComparison),
       } : {}),
-      ...(reconstruction && openingPlan ? { envelopeOpening: projectHistoricalEnvelopeOpening(
-        reconstruction.envelopes, openingPlan.protectedBucketIds,
-      ) } : {}),
+      ...(envelopeOpening ? {
+        envelopeOpening,
+        openingBlockers: planBudgetMonthCloseOffsets(envelopeOpening).blockers,
+      } : {}),
       outcome: {
         historicalAmountsAvailable: false as const,
         canApply: false as const,

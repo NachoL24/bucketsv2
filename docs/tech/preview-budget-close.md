@@ -63,3 +63,7 @@ final del mes coinciden en su moneda original. Sin referencia no se presume que 
 saldo sea cero. Si una cuenta se creó después del corte, se considera relevante solo
 si tiene movimientos al corte. Las tarjetas conservan su verificación por resumen;
 esta comprobación de caja no las concilia ni habilita un cierre.
+
+Con `openingPlan`, `openingBlockers` reúne saldos cuyo reinicio podría alterar la
+cobertura de un consumo de tarjeta o reinterpretar fondeo del mes nuevo. El
+diagnóstico no hace un cierre parcial ni crea movimientos de corrección.
