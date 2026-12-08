@@ -101,7 +101,7 @@ export async function readBudgetMonthCloseCandidate(
     throw new TRPCError({ code: "BAD_REQUEST", message: "Una cuenta o sobre protegido no pertenece a este presupuesto." });
   }
 
-  const nextEnd = cutoffCalendar(data.timeZone).firstLocalInstant(data.nextMonth);
+  const effectiveCutoff = new Date(data.cutoffExclusive);
   const plan = planBudgetMonthCloseOffsets(data.envelopeOpening);
   const nativeCashOffsets = planNativeCashCloseOffsets(plan.offsets, data.reconstruction.envelopes);
   const blockers: string[] = [];
@@ -132,7 +132,7 @@ export async function readBudgetMonthCloseCandidate(
   return {
     choiceKey: JSON.stringify(input),
     currency: user.defaultCurrency,
-    cutoff: nextEnd,
+    cutoff: effectiveCutoff,
     stateFingerprint,
     blockers,
     snapshot: {

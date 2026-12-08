@@ -67,6 +67,7 @@ describe("monthly close receipts in PostgreSQL", () => {
       carried: { protected: "30", postedCardDebt: "40", plannedInstallments: "50" },
     });
     expect(candidate.blockers).toEqual([]);
+    expect(candidate.cutoff.toISOString()).toBe("2024-12-01T00:00:00.000Z");
     const charge = await db.movement.create({ data: {
       userId: user.id, type: "credit_expense", accountToId: card.id,
       currencyTo: "ARS", amountTo: "50", occurredAt: new Date("2024-12-03T00:00Z"),
@@ -181,7 +182,9 @@ describe("monthly close receipts in PostgreSQL", () => {
       expect.objectContaining({ id: bucket.id, available: "-20" }),
     ]));
     expect((await bucketSlicesFor(db, bucket.id, user.id)).firm.toFixed()).toBe("-20");
-    expect((await bucketDetailForUser(db, user.id, bucket.id)).available).toBe("-20");
+    const webDetail = await bucketDetailForUser(db, user.id, bucket.id);
+    expect(webDetail.available).toBe("-20");
+    expect(await handleToolCall(db, user.id, "get_bucket_detail", { id: bucket.id }, ["buckets:read"])).toEqual(webDetail);
     expect(summarizeSpendableBudget(after, [], protect)).toMatchObject({
       totalSpendableArs: "250", toAssignArs: "250",
     });

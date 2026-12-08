@@ -29,8 +29,7 @@ import { getOverview } from "../services/overview";
 import { createCreditCard } from "../services/credit-cards";
 import { adjustmentMovementData, CreateMovementInput, createMovement } from "../services/movements";
 import { currentPeriodStart } from "../services/buckets";
-import { bucketHistory } from "../services/bucket-history";
-import { bucketSliceEffects, bucketAvailableFromSlices, combineSlices, LEG_SELECT, toLeg } from "../services/balances";
+import { bucketDetailForUser } from "../services/details";
 import { accountBalanceFor, bucketSlicesFor } from "../services/bucket-queries";
 import { convertReservation } from "../services/reservations";
 import { convertPaymentSlice, paymentReleaseForeignSlice, paymentWithdrawExcess, paymentCover } from "../services/payment-bucket";
@@ -820,115 +819,8 @@ export async function handleToolCall(
       return { success: true, id: args.id };
     }
 
-    case "get_bucket_detail": {
-      const bucket = await db.bucket.findFirst({
-        where: { id: args.id, userId },
-      });
-      if (!bucket) throw new Error("Bucket no encontrado.");
-
-      const user = await db.user.findUniqueOrThrow({
-        where: { id: userId },
-        select: { fxRateUsdArs: true },
-      });
-      const fxRef = user.fxRateUsdArs?.toString() ?? null;
-
-      const [periods, movements, card] = await Promise.all([
-        db.bucketPeriod.findMany({
-          where: { bucketId: bucket.id },
-          select: { periodStart: true, allocated: true, sourceCurrency: true, indicativeRate: true },
-        }),
-        db.movement.findMany({
-          where: { OR: [{ bucketId: bucket.id }, { bucketFromId: bucket.id }, { bucketToId: bucket.id }] },
-          orderBy: { occurredAt: "desc" },
-          select: {
-            ...LEG_SELECT,
-            id: true,
-            description: true,
-            occurredAt: true,
-            accountFrom: { select: { name: true } },
-            accountTo: { select: { name: true } },
-            bucketFrom: { select: { name: true } },
-            bucketTo: { select: { name: true } },
-          },
-        }),
-        db.account.findFirst({ where: { userId, paymentBucketId: bucket.id }, select: { id: true } }),
-      ]);
-
-      const debt = card ? (await accountBalanceFor(db, card.id)).toString() : null;
-      const mappedPeriods = periods.map((p) => ({
-        periodStart: p.periodStart.toISOString().slice(0, 10),
-        allocated: p.allocated.toString(),
-        sourceCurrency: p.sourceCurrency as Currency,
-        indicativeRate: p.indicativeRate?.toString() ?? null,
-      }));
-      const effects = bucketSliceEffects(movements.map(toLeg), bucket.id, bucket.currency);
-      const { firm, reserves } = combineSlices(bucket.currency, mappedPeriods, effects);
-      const available = bucketAvailableFromSlices(bucket.currency, mappedPeriods, effects, fxRef);
-      const history = bucketHistory(
-        mappedPeriods,
-        movements.map((m) => ({
-          type: m.type,
-          source: m.source,
-          bucketId: m.bucketId,
-          amountFrom: m.amountFrom?.toString() ?? null,
-          amountTo: m.amountTo?.toString() ?? null,
-          occurredAt: m.occurredAt.toISOString(),
-          bucketDelta: m.bucketDelta?.toString() ?? null,
-          bucketCoveredDelta: m.bucketCoveredDelta?.toString() ?? null,
-          reserveDelta: m.reserveDelta?.toString() ?? null,
-          reserveCurrency: m.reserveCurrency,
-          fxRate: m.fxRate?.toString() ?? null,
-        })),
-        bucket.id,
-        bucket.currency,
-      );
-
-      const funding: Array<{ sourceCurrency: string; amount: string }> = [];
-      if (firm.gt(0)) {
-        funding.push({ sourceCurrency: bucket.currency, amount: firm.toString() });
-      }
-      for (const [curr, amt] of Object.entries(reserves)) {
-        if (amt.gt(0)) {
-          funding.push({ sourceCurrency: curr, amount: amt.toString() });
-        }
-      }
-
-      return {
-        id: bucket.id,
-        name: bucket.name,
-        currency: bucket.currency,
-        monthlyTarget: bucket.monthlyTarget?.toString() ?? null,
-        goalTarget: bucket.goalTarget?.toString() ?? null,
-        available: available.toString(),
-        isPaymentBucket: card !== null,
-        funding,
-        history,
-        firm: firm.toString(),
-        slices: Object.entries(reserves)
-          .filter(([, v]) => !v.isZero())
-          .map(([curr, v]) => ({ currency: curr, amount: v.toString() })),
-        debt,
-        fxRateUsdArs: fxRef,
-        movements: movements.map((m) => {
-          let firmDelta: string | null = null;
-          if (m.bucketDelta !== null) {
-            const raw = money(m.bucketDelta.toString());
-            firmDelta = raw.isZero() && m.reserveDelta !== null ? null : (m.type === "bucket_transfer" ? (m.bucketToId === bucket.id ? raw : raw.neg()) : raw).toString();
-          }
-          return {
-            id: m.id,
-            type: m.type,
-            occurredAt: m.occurredAt.toISOString(),
-            description: m.description,
-            firmDelta,
-            reserveDelta: m.reserveDelta?.toString() ?? null,
-            reserveCurrency: m.reserveCurrency,
-            counterpartAccountName: m.accountFrom?.name ?? m.accountTo?.name ?? null,
-            counterpartBucketName: m.bucketToId === bucket.id ? (m.bucketFrom?.name ?? null) : (m.bucketTo?.name ?? null),
-          };
-        }),
-      };
-    }
+    case "get_bucket_detail":
+      return bucketDetailForUser(db, userId, args.id);
 
     case "fund_bucket": {
       const bucket = await db.bucket.findFirst({
