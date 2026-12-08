@@ -9,6 +9,7 @@ import { createMovement } from "./movements";
 import { previewBudgetResetNow } from "./budget-reset-now-candidate";
 import { confirmBudgetResetNow, quoteBudgetResetNow } from "./budget-reset-now-confirmation";
 import { getOverview } from "./overview";
+import { convertReservation } from "./reservations";
 import { bucketDetailForUser } from "./details";
 import { bucketSlicesFor } from "./bucket-queries";
 
@@ -119,6 +120,34 @@ describe("exact budget restart preview", () => {
       expect(await db.budgetReset.count({ where: { userId: user.id } })).toBe(0);
       const result = await userApi.overview.confirmBudgetResetNow(input);
       expect(await handleToolCall(db, user.id, "confirm_budget_reset_now", input, ["buckets:write"])).toEqual(result);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+
+  it("cannot convert reserve funds released by a completed adjustment", async () => {
+    const user = await db.user.create({ data: { email: "restart-fx@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
+    const bucket = await db.bucket.create({ data: { userId: user.id, name: "Ordinary", currency: "ARS" } });
+    const [from, to] = await Promise.all([
+      db.account.create({ data: { userId: user.id, name: "USD", type: "bank", currency: "USD" } }),
+      db.account.create({ data: { userId: user.id, name: "ARS", type: "bank", currency: "ARS" } }),
+    ]);
+    const periodStart = new Date("2024-12-01T00:00Z");
+    const cutoff = new Date("2024-12-08T12:00Z");
+    await db.bucketPeriod.create({ data: { bucketId: bucket.id, periodStart, sourceCurrency: "USD", allocated: "90", indicativeRate: "1600" } });
+    await db.budgetReset.create({ data: {
+      userId: user.id, month: "2024-12", cutoff, currency: "ARS",
+      formatVersion: 1, previewHash: "a".repeat(64),
+      snapshot: { offsets: [{ bucketId: bucket.id, currency: "USD", amount: "-80" }], referenceRate: "1600" },
+    } });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2024-12-08T12:30:00Z"));
+    try {
+      await expect(convertReservation(db, user.id, {
+        bucketId: bucket.id, sourceCurrency: "USD", amount: "20", rate: "1600", fromAccountId: from.id, toAccountId: to.id,
+      })).rejects.toThrow(/convertir más/);
+      expect(await db.movement.count({ where: { userId: user.id } })).toBe(0);
     } finally {
       vi.useRealTimers();
     }

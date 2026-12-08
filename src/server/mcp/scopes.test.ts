@@ -7,7 +7,7 @@ describe("MCP OAuth scope boundary", () => {
   it("explicitly classifies the declared read tools and denies every write before DB access", async () => {
     const reads = toolDefinitions.filter((tool) => requiredToolScope(tool.name) === "buckets:read");
     expect(reads.map((tool) => tool.name).sort()).toEqual([...READ_ONLY_TOOLS].sort());
-    expect(reads).toHaveLength(30);
+    expect(reads).toHaveLength(31);
     expect(requiredToolScope("preview_budget_reimbursements")).toBe("buckets:read");
     expect(requiredToolScope("preview_contact_budget_offset")).toBe("buckets:read");
     expect(requiredToolScope("list_contact_budget_offsets")).toBe("buckets:read");
