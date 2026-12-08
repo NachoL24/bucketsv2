@@ -30,13 +30,23 @@ export const budgetCloseCutoffToolDefinition = {
 
 export const budgetMonthCloseCandidateToolDefinition = {
   name: "preview_budget_month_close_candidate",
-  description: "Read-only preview, for the prior month only, of resetting ordinary envelope carry. Optionally compares independently reported cash balances, keeps recorded next-month activity and protected envelopes, and shows one budget balance before and after with debts and reimbursements carried separately. This preview cannot apply a close, save information, or move money. When canApply is true, show the snapshot and request explicit approval before calling confirm_budget_month_close. Do not infer protected IDs or balances. Omit accountAnchors unless independently obtained balances are available. Missing or mismatched cash references are diagnostic only and never modify account balances. Only credit cards have statement cycles.",
+  description: "Read-only preview, for the prior month only, of resetting ordinary envelope carry. Optionally compares independently reported cash balances, keeps recorded next-month activity and protected envelopes, and shows one budget balance before and after with debts and reimbursements carried separately. This preview cannot apply a close, save information, or move money. When canApply is true, show the snapshot and request explicit approval before calling confirm_budget_month_close. Do not infer protected IDs or balances. Omit accountAnchors unless independently obtained balances are available. Missing or mismatched cash references are diagnostic only and never modify account balances. Only credit cards have statement cycles. Use fundingResolution only for choices supported by the owner or their confirmed funding history. Include one choice per flagged envelope; prior_deficit removes up to the same-currency deficit, keeping the rest. Preserve posted card coverage only as an explicit choice.",
   inputSchema: {
     type: "object", additionalProperties: false,
     required: ["month", "protectedAccountIds", "protectedBuckets"],
     properties: {
       month: budgetCloseCutoffToolDefinition.inputSchema.properties.month,
       accountAnchors: { ...budgetCloseCutoffToolDefinition.inputSchema.properties.accountAnchors, minItems: 0 },
+      fundingResolution: {
+        type: "object", additionalProperties: false, required: ["preservePostedCardCoverage", "allocations"],
+        properties: {
+          preservePostedCardCoverage: { type: "boolean" },
+          allocations: { type: "array", maxItems: 500, items: {
+            type: "object", additionalProperties: false, required: ["bucketId", "use"],
+            properties: { bucketId: { type: "string", format: "uuid" }, use: { type: "string", enum: ["new_funding", "prior_deficit"] } },
+          } },
+        },
+      },
       protectedAccountIds: { type: "array", maxItems: 100, uniqueItems: true,
         items: { type: "string", format: "uuid" } },
       protectedBuckets: { type: "array", maxItems: 100, items: {

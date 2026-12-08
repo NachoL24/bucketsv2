@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { HistoricalBudgetProjection } from "./historical-budget-projection";
 
 const { mutate, reset, network, apply } = vi.hoisted(() => ({
-  mutate: vi.fn(), reset: vi.fn(), apply: vi.fn(), network: { pending: false, canApply: false },
+  mutate: vi.fn(), reset: vi.fn(), apply: vi.fn(), network: { pending: false, canApply: false, funding: false },
 }));
 vi.mock("@/trpc/react", () => ({ api: { useUtils: () => ({ invalidate: vi.fn() }), overview: { confirmBudgetMonthClose: { useMutation: () => ({ mutate: apply, reset: vi.fn() }) }, previewBudgetMonthCloseCandidate: {
   useMutation: () => ({ mutate, reset, isPending: network.pending, data: { blockers: [], canApply: network.canApply, previewHash: "reviewed-hash", snapshot: {
@@ -12,6 +12,10 @@ vi.mock("@/trpc/react", () => ({ api: { useUtils: () => ({ invalidate: vi.fn() }
     currentBudget: { currency: "ARS", toAssignBefore: "80", toAssignAfter: "110", totalSpendable: "110",
       carried: { protected: "30", postedCardDebt: "10", confirmedCardCoverage: "0", plannedInstallments: "5", contactPayables: "0" } },
     installments: { posted: [], pending: [], possibleOverlaps: [] },
+    opening: network.funding ? { envelopes: [
+      { id: "old", name: "Compras", needsCoverageRecalculation: true, priorDeficitFunding: {} },
+      { id: "new", name: "Deporte", needsCoverageRecalculation: false, priorDeficitFunding: {} },
+    ] } : undefined,
   } } }),
 } } } }));
 
@@ -61,4 +65,33 @@ it("requires explicit approval of the currently visible historical preview", () 
     fireEvent.click(screen.getByRole("button", { name: "Calcular apertura" }));
     expect(screen.getByRole("button", { name: "Aplicar cierre mensual" })).toBeDisabled();
   } finally { network.canApply = false; }
+});
+
+it("quotes a mixed plan and requires a new preview when a reviewed choice changes", () => {
+  network.funding = true;
+  try {
+    render(<HistoricalBudgetProjection month="2026-11" accounts={[]} protection={{ protectedAccountIds: [], protectedBuckets: [] }} />);
+    fireEvent.click(screen.getByText("Ver apertura del presupuesto"));
+    fireEvent.click(screen.getByRole("button", { name: "Calcular apertura" }));
+    const old = screen.getByRole("combobox", { name: "Compras" });
+    const current = screen.getByRole("combobox", { name: "Deporte" });
+    const quote = screen.getByRole("button", { name: "Recalcular con estas decisiones" });
+    fireEvent.change(old, { target: { value: "prior_deficit" } });
+    fireEvent.change(current, { target: { value: "new_funding" } });
+    expect(quote).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox", { name: /mantener las reservas/i }));
+    mutate.mockImplementationOnce(() => { network.canApply = true; });
+    fireEvent.click(quote);
+    expect(mutate).toHaveBeenLastCalledWith(expect.objectContaining({ fundingResolution: {
+      preservePostedCardCoverage: true,
+      allocations: [{ bucketId: "old", use: "prior_deficit" }, { bucketId: "new", use: "new_funding" }],
+    } }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /confirmo este cierre/i }));
+    expect(screen.getByRole("button", { name: "Aplicar cierre mensual" })).toBeEnabled();
+    fireEvent.change(old, { target: { value: "new_funding" } });
+    expect(screen.queryByRole("button", { name: "Aplicar cierre mensual" })).toBeNull();
+  } finally {
+    network.funding = false;
+    network.canApply = false;
+  }
 });

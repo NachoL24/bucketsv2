@@ -23,6 +23,50 @@ export function planRecordedCoverageScenario(projection: Projection, useMaxPrior
   });
 }
 
+export type CloseFundingDecision = { bucketId: string; use: "new_funding" | "prior_deficit" };
+
+function subtractNativeSlices(base: NativeSlice[], released: NativeSlice[]) {
+  const rows = new Map<string, NativeSlice>();
+  for (const row of base) rows.set(`${row.bucketId}:${row.currency}`, row);
+  for (const row of released) {
+    const key = `${row.bucketId}:${row.currency}`;
+    rows.set(key, { ...row, amount: money(rows.get(key)?.amount ?? 0).minus(row.amount).toFixed() });
+  }
+  return [...rows.values()].filter(row => !money(row.amount).isZero()).sort((a, b) =>
+    a.bucketId.localeCompare(b.bucketId) || a.currency.localeCompare(b.currency));
+}
+
+/** Interpret the next month's existing allocations without altering the original
+ * payments or card coverage. Historical cash and posted credit were distinct;
+ * first cap the historical cash reversal, then release actual period funding. */
+export function resolveCloseFunding(
+  projection: Projection,
+  settled: Parameters<typeof planNativeCashCloseOffsets>[1],
+  choices: CloseFundingDecision[],
+  preservePostedCardCoverage: boolean,
+) {
+  const unresolved = planBudgetMonthCloseOffsets(projection).blockers;
+  const ambiguousIds = new Set(unresolved.filter(row => row.reason === "prior_deficit_funding").map(row => row.bucketId));
+  const choiceById = new Map(choices.map(choice => [choice.bucketId, choice.use]));
+  if (choiceById.size !== choices.length || choices.some(choice => !ambiguousIds.has(choice.bucketId))) return null;
+  const blockers = unresolved.filter(row => row.reason === "prior_deficit_funding"
+    ? !choiceById.has(row.bucketId) : !preservePostedCardCoverage);
+  if (blockers.length) return { blockers, offsets: [], nativeCashOffsets: [], releasedFunding: [] };
+  const releasedFunding = projection.envelopes.flatMap(row => {
+    const amount = row.priorDeficitFunding?.candidate;
+    if (row.policy !== "ordinary" || !amount || choiceById.get(row.id) !== "prior_deficit") return [];
+    return [[row.currency, amount.firm], ...Object.entries(amount.reserves)].flatMap(([currency, value]) =>
+      money(value).gt(0) ? [{ bucketId: row.id, currency, amount: value }] : []);
+  });
+  const base = planRecordedCoverageScenario(projection, false);
+  return {
+    blockers,
+    offsets: subtractNativeSlices(base, releasedFunding),
+    nativeCashOffsets: subtractNativeSlices(planNativeCashCloseOffsets(base, settled), releasedFunding),
+    releasedFunding,
+  };
+}
+
 export function planBudgetMonthCloseOffsets(projection: Projection) {
   const blockers: CloseBlocker[] = [];
   const offsets: NativeSlice[] = [];
