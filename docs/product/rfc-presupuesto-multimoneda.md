@@ -41,3 +41,25 @@ El corte usa la fecha local del presupuesto (La Plata para el caso de Ignacio). 
 1. **Historial:** corregir el sentido del tipo de cambio y validar ambos sentidos antes de confiar en los cierres históricos.
 2. **Consulta MCP:** sumar una lectura optativa del modelo con protección declarada por IDs, sin inferirla ni modificar el dashboard. Contrastar el resultado con el libro y probar deudas, cuotas y protección.
 3. **Diseño pendiente:** decidir dónde guardar protección y qué hacer cuando no alcanza para todos los sobres. Después hacer la vista previa de apertura/cierre y validarla con el usuario antes de proponer persistencia, migración o cambios de UI. Mantener el libro contable como fuente de los movimientos.
+
+### Apertura operativa desde hoy (#192)
+
+El reinicio del presupuesto y el cierre conciliado de un período son operaciones
+distintas. El reinicio desde hoy usa un punto de corte actual y no requiere
+conciliar un mes anterior ni crea resúmenes para cuentas de débito.
+
+- Mostrar «Para asignar» y los sobres antes y después, con la misma tasa de
+  referencia y las mismas obligaciones. Volver a cero no crea efectivo.
+- Compensar los saldos acumulados de sobres comunes en sus monedas nativas;
+  conservar gastos y fondeos históricos. Los saldos negativos anteriores no
+  se trasladan al saldo inicial. El historial debe mostrar el ajuste efectivo
+  dentro del mes, no moverlo al inicio del mes ni reetiquetar las compras.
+- Excluir de ambos ajustes los sobres protegidos y los de pago de tarjeta.
+  Preservar deuda bruta, recuperos confirmados, cuotas, efectivo y ahorros.
+  Una compra impaga no puede reducir el efectivo disponible dos veces.
+- Separar «simulación» y «confirmación». La confirmación tiene que usar un
+  comprobante de la vista revisada, verificar la revisión del libro (también
+  ante cambios de cotización, fondeos y pagos) e impedir el doble reinicio
+  por reintentos. Sin ejecutar el reinicio cuando cambia el presupuesto.
+- Validar aplicación, idempotencia y paridad de web y MCP con datos sintéticos
+  antes de ofrecer una confirmación con saldos reales.
