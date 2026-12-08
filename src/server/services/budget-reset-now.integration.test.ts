@@ -45,7 +45,7 @@ describe("exact budget restart preview", () => {
       protectedAccountIds: [], protectedBuckets: [{ bucketId: emergency.id }],
     }, new Date("2024-12-08T12:00Z"));
     expect(result.status).toBe("READY_FOR_REVIEW");
-    if (result.status === "MISSING_BUDGET_REFERENCE") throw new Error("unexpected missing FX");
+    if (result.status !== "READY_FOR_REVIEW") throw new Error("unexpected missing FX");
     expect(result.before.close).toMatchObject({ toAssignBefore: "330", toAssignAfter: "380" });
     expect(result.after.close).toMatchObject({ toAssignBefore: "380" });
     expect(result.before.carried).toEqual(result.after.carried);
@@ -86,7 +86,9 @@ describe("exact budget restart preview", () => {
     expect(first).toEqual(retry);
     expect(await db.budgetReset.count({ where: { userId: user.id } })).toBe(1);
     expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
-    expect((await getOverview(db, user.id)).accounts).toEqual(accountsBefore);
+    const applied = await getOverview(db, user.id);
+    expect(applied.accounts).toEqual(accountsBefore);
+    expect(fresh.status === "READY_FOR_REVIEW" && fresh.nativeCash.after).toEqual(applied.toAssign);
     expect((await bucketSlicesFor(db, bucket.id, user.id)).firm.toFixed()).toBe("0");
 
     await db.bucketPeriod.updateMany({ where: { bucketId: bucket.id }, data: { allocated: "120" } });
@@ -151,6 +153,26 @@ describe("exact budget restart preview", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+
+  it("shows both the unified figure and the exact native cash change for a deficit", async () => {
+    const user = await db.user.create({ data: { email: "restart-deficit@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
+    const account = await db.account.create({ data: { userId: user.id, name: "Bank", type: "bank", currency: "ARS" } });
+    const bucket = await db.bucket.create({ data: { userId: user.id, name: "Ordinary", currency: "ARS" } });
+    await createMovement(db, user.id, { type: "income", accountToId: account.id, amountTo: "100", occurredAt: "2024-12-03T00:00:00Z" });
+    await createMovement(db, user.id, { type: "expense", accountFromId: account.id, bucketId: bucket.id, amountFrom: "90", occurredAt: "2024-12-04T00:00:00Z" });
+    const result = await previewBudgetResetNow(db, user.id, { protectedAccountIds: [], protectedBuckets: [] }, new Date("2024-12-08T12:00Z"));
+    if (result.status !== "READY_FOR_REVIEW") throw new Error("unexpected blocked reset");
+    expect(result.before.close.toAssignBefore).toBe("10");
+    expect(result.after.close.toAssignBefore).toBe("10");
+    expect(result.nativeCash).toEqual({
+      before: [{ currency: "ARS", amount: "100" }],
+      after: [{ currency: "ARS", amount: "10" }],
+    });
+    expect(result.details[0]).toMatchObject({
+      balanceBefore: "-90", balanceAfter: "0", nativeAdjustments: [{ currency: "ARS", amount: "90" }],
+    });
   });
 
 });

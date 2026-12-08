@@ -34,15 +34,36 @@ export function BudgetRestart({ protection }: { protection: Protection }) {
         <div className="space-y-2 text-sm">
           <p>Para asignar ahora: <strong>{fmt(data.before.close.toAssignBefore)}</strong></p>
           {"after" in data && <p>Para asignar con el reinicio: <strong>{fmt(data.after.close.toAssignBefore)}</strong></p>}
-          {"after" in data && data.before.close.envelopes.some(row => Number(row.planReleased) > 0) && (
-            <details className="rounded border border-border px-3 py-2">
-              <summary className="cursor-pointer">Sobrantes que vuelven a Para asignar</summary>
-              <ul className="mt-2 list-disc space-y-1 pl-5">
-                {data.before.close.envelopes.filter(row => row.planReleased !== null && Number(row.planReleased) > 0).map(row => (
-                  <li key={row.bucketId}>{row.name}: {fmt(row.planReleased)}</li>
-                ))}
-              </ul>
-            </details>
+          {"details" in data && data.details.length > 0 && (
+            <>
+              <details open className="rounded border border-border px-3 py-2">
+                <summary className="cursor-pointer">Sobres que cambian</summary>
+                <ul className="mt-2 space-y-2">
+                  {data.details.map(row => (
+                    <li key={row.bucketId}>
+                      <strong>{row.name}</strong>: {formatNativeCurrency(row.balanceBefore, row.currency)}
+                      {" → "}{formatNativeCurrency(row.balanceAfter, row.currency)}
+                      <div className="text-xs text-muted-foreground">
+                        Ajuste: {row.nativeAdjustments.map(item => formatNativeCurrency(item.amount, item.currency)).join(" · ")}
+                        {Object.keys(row.keptForInstallments).length > 0 && (
+                          <> · Reservado para cuotas: {Object.entries(row.keptForInstallments).map(([currency, amount]) =>
+                            formatNativeCurrency(amount, currency)).join(" · ")}</>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+              <details className="rounded border border-border px-3 py-2">
+                <summary className="cursor-pointer">Control: efectivo sin asignar por moneda</summary>
+                <ul className="mt-2 space-y-1">
+                  {data.nativeCash.before.map(row => (
+                    <li key={row.currency}>{formatNativeCurrency(row.amount, row.currency)}
+                      {" → "}{formatNativeCurrency(data.nativeCash.after.find(item => item.currency === row.currency)?.amount ?? "0", row.currency)}</li>
+                  ))}
+                </ul>
+              </details>
+            </>
           )}
           {data.alreadyAppliedAt ? <p>Ya hay un reinicio guardado para este mes.</p>
             : data.status !== "READY_FOR_REVIEW" ? <p role="alert">El presupuesto necesita revisión. No se puede aplicar este reinicio.</p>

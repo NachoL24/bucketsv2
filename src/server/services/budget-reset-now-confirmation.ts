@@ -39,7 +39,7 @@ async function evaluate(tx: Prisma.TransactionClient, userId: string, args: unkn
   const ledger = await readBudgetMonthCloseLedgerRevision(tx, userId, month, new Date(+now + 1));
   const revision = digest([1, userId, month, quotedAt.toISOString(), choice, ledger, candidate.before.timeZone,
     candidate.before.reference, candidate.before.carried, candidate.before.close,
-    candidate.after.close, candidate.offsets, candidate.nativeCashOffsets, candidate.retained]);
+    candidate.after.close, candidate.offsets, candidate.nativeCashOffsets, candidate.retained, candidate.nativeCash, candidate.details]);
   return { candidate, month, revision };
 }
 

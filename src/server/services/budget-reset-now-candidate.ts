@@ -6,6 +6,7 @@ import { computeBudgetHolds } from "./budget-holds";
 import { localBudgetMonths, previewBudgetClose } from "./budget-close-preview";
 import { planBudgetResetNow } from "./budget-reset-now-plan";
 import { keepInstallmentFunds } from "./budget-reset-now-reserves";
+import { decodeBudgetMonthCloseOffsets } from "./budget-month-close-balances";
 import { getOverview } from "./overview";
 
 // Internal exact simulation. This interface cannot change the ledger.
@@ -26,7 +27,17 @@ export async function readBudgetResetNowCandidate(
   const protectedIds = new Set(protection.protectedBuckets.map(row => row.bucketId));
   const retained = keepInstallmentFunds(ordinary, plannedByCategory, currency, rate);
   const { offsets, nativeCashOffsets } = planBudgetResetNow(overview.buckets, overview.settledEnvelopePositions ?? [], protectedIds, retained);
-  const projected = await getOverview(tx, userId, { asOf, ledgerThrough, proposedOffsets: offsets });
+  const format = { formatVersion: 1, snapshot: { offsets, nativeCashOffsets } };
+  try {
+    decodeBudgetMonthCloseOffsets(format);
+    decodeBudgetMonthCloseOffsets(format, "nativeCashOffsets");
+  } catch (error) {
+    if (!(error instanceof Error) || !("code" in error) || error.code !== "PRECONDITION_FAILED") throw error;
+    return { status: "UNSUPPORTED_ADJUSTMENT_SIZE" as const, before };
+  }
+  const projected = await getOverview(tx, userId, {
+    asOf, ledgerThrough, proposedOffsets: offsets, proposedNativeCashOffsets: nativeCashOffsets,
+  });
   const after = previewBudgetClose(projected, planned, protection, { currency, timeZone }, asOf, confirmedCards, contactOffsets);
   const sameObligations = JSON.stringify(before.carried) === JSON.stringify(after.carried);
   const sameAccounts = overview.accounts.every((account, i) => {
@@ -38,8 +49,20 @@ export async function readBudgetResetNowCandidate(
   const expected = before.close.toAssignAfter;
   const matchesWithinCent = estimate !== null && expected !== null && money(estimate).minus(money(expected)).abs().lt("0.01");
   const safe = !after.valuationIncomplete && sameObligations && sameAccounts && sameSpendable && matchesWithinCent;
+  const beforeById = new Map(overview.buckets.map(row => [row.id, row]));
+  const afterById = new Map(projected.buckets.map(row => [row.id, row]));
+  const details = Array.from(new Set(offsets.map(row => row.bucketId))).map(id => ({
+    bucketId: id,
+    name: beforeById.get(id)!.name,
+    currency: beforeById.get(id)!.currency,
+    balanceBefore: beforeById.get(id)!.available,
+    balanceAfter: afterById.get(id)!.available,
+    nativeAdjustments: offsets.filter(row => row.bucketId === id).map(({ currency, amount }) => ({ currency, amount })),
+    keptForInstallments: retained.get(id) ?? {},
+  }));
   return { status: safe ? "READY_FOR_REVIEW" as const : "DIFFERENCE_REQUIRES_REVIEW" as const,
-    before, after, offsets, nativeCashOffsets, retained: Object.fromEntries(retained) };
+    before, after, offsets, nativeCashOffsets, retained: Object.fromEntries(retained), details,
+    nativeCash: { before: overview.toAssign, after: projected.toAssign } };
 }
 
 export function previewBudgetResetNow(db: PrismaClient, userId: string, args: unknown, asOf = new Date()) {
