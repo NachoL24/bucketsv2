@@ -205,3 +205,66 @@ describe("same-person card coverage and contact reserve cannot reuse a claim", (
     ])).toMatchObject({ toAssignArs: "500", deductions: { confirmedCardCoverageArs: "100" } });
   });
 });
+
+describe("POC: fixed budget funding with native savings protection", () => {
+  const protection = {
+    protectedAccountIds: ["savings-ars"],
+    protectedBuckets: [{ bucketId: "emergency-usd" }],
+  };
+  // Fixtures simulate each persisted state; they do not implement the new write path.
+  const calculate = (
+    rate: string,
+    { wallet = "2000", bank = "0", travel = "250000", debt = "0", travelUsd = "0" } = {},
+  ) => summarizeSpendableBudget({
+    ...base, fxRateUsdArs: rate,
+    accounts: [
+      account("savings-ars", "300000"), account("wallet", wallet, "USD"),
+      account("bank", bank), account("visa", debt, "ARS", "visa-pay"),
+    ],
+    buckets: [
+      bucket("emergency-usd", "1000", false, "USD"),
+      bucket("travel", travel, false, "ARS", { USD: travelUsd }),
+      bucket("visa-pay", debt, true),
+    ],
+  }, [], protection);
+
+  it("keeps the ordinary allocation in ARS while both parts of the emergency fund stay protected", () => {
+    expect(calculate("1745", { travel: "0" }).toAssignArs).toBe("1745000");
+    expect(calculate("1745")).toMatchObject({
+      toAssignArs: "1495000", deductions: { protectedArs: "2045000" },
+      buckets: [{ id: "travel", estimatedBudgetArs: "250000", spendableArs: "250000" }],
+    });
+    expect(calculate("1700")).toMatchObject({
+      toAssignArs: "1450000", deductions: { protectedArs: "2000000" },
+      buckets: [{ id: "travel", estimatedBudgetArs: "250000", spendableArs: "250000" }],
+    });
+  });
+
+  it("shows why a native USD backing slice is not the same as a fixed ARS allocation", () => {
+    const original = calculate("1745", { travel: "0", travelUsd: "143.2665" });
+    const repriced = calculate("1700", { travel: "0", travelUsd: "143.2665" });
+    expect(original.buckets[0].estimatedBudgetArs).toBe("250000.0425");
+    expect(repriced.buckets[0].estimatedBudgetArs).toBe("243553.05");
+  });
+
+  it("does not charge the assigned money again on a card purchase, exchange, or payoff", () => {
+    for (const step of [
+      { travel: "0", debt: "250000" },
+      { travel: "0", debt: "250000", wallet: "1850", bank: "255000" },
+      { travel: "0", debt: "0", wallet: "1850", bank: "5000" },
+    ]) {
+      expect(calculate("1700", step)).toMatchObject({
+        toAssignArs: "1450000", deductions: { protectedArs: "2000000", postedCardDebtArs: step.debt },
+        buckets: [{ id: "travel", spendableArs: "0" }],
+      });
+    }
+  });
+
+  it("reports inadequate backing after an FX drop without changing the planned amount", () => {
+    expect(calculate("1745", { wallet: "1150" }).toAssignArs).toBe("11750");
+    expect(calculate("1600", { wallet: "1150" })).toMatchObject({
+      toAssignArs: "0", missingCoverageArs: "10000",
+      buckets: [{ id: "travel", estimatedBudgetArs: "250000", spendableArs: null }],
+    });
+  });
+});
