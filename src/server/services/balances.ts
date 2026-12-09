@@ -1,3 +1,4 @@
+import { NONCASH_RECONCILIATION } from "@/lib/noncash-reconciliation";
 import Decimal from "decimal.js";
 
 import { money, fxConvert, roundMoney } from "@/lib/money";
@@ -204,6 +205,8 @@ export function bucketSliceEffects(
 ): BucketSlices {
   const s: BucketSlices = { firm: new Decimal(0), reserves: {} };
   for (const m of movements) {
+    // Reporting attribution is not a native-currency reserve or spendable slice.
+    if (m.source === NONCASH_RECONCILIATION) continue;
     if (isCreditBudgetEffect(m)) {
       const marked = hasCategorySliceBreakdown(m);
 

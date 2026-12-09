@@ -38,6 +38,7 @@ export interface HistoryRow {
   available: string;
   openingAdjustment?: string;
   restartAdjustment?: string;
+  noncashExpenseAdjustment?: string;
 }
 
 // Gasto del bucket como categoría, en la moneda del sobre. Marcado: |bucketDelta|
@@ -47,7 +48,6 @@ function spentAmount(m: MovementRow, bucketCurrency?: string): Decimal {
   // Cualquier tipo con bucketDelta explícito es "marcado": expense con split tiene
   // bucketDelta = −(mi parte) y reserveDelta null → debe usar |bucketDelta|, no amountFrom.
   // Un expense viejo sin split tiene bucketDelta = −amountFrom → |bucketDelta| = amountFrom → mismo resultado.
-  if (m.source === NONCASH_RECONCILIATION) return money(String(m.bucketDelta ?? "0")).negated();
   const marked = (m.type === "expense" || m.type === "credit_expense" || m.source === "recovery_cancellation") && hasCategorySliceBreakdown(m);
   if (marked && bucketCurrency) {
     const firm = money(String(m.bucketDelta ?? "0")).abs();
@@ -93,6 +93,7 @@ export function bucketHistory(
     );
   }
 
+  const noncashByMonth = new Map<string, Decimal>();
   const spentByMonth = new Map<string, Decimal>();
   const transferredByMonth = new Map<string, Decimal>();
   for (const m of movements) {
@@ -110,6 +111,11 @@ export function bucketHistory(
       continue;
     }
     if (m.bucketId !== bucketId) continue;
+    if (m.source === NONCASH_RECONCILIATION) {
+      const adjustment = money(String(m.bucketDelta ?? 0)).negated();
+      noncashByMonth.set(key, (noncashByMonth.get(key) ?? money(0)).plus(adjustment));
+      continue;
+    }
     const amt = spentAmount(m, bucketCurrency);
     if (amt.isZero()) continue;
     spentByMonth.set(key, (spentByMonth.get(key) ?? new Decimal(0)).plus(amt));
@@ -125,24 +131,27 @@ export function bucketHistory(
     restartedByMonth.set(row.openingMonth, (restartedByMonth.get(row.openingMonth) ?? money(0)).plus(amount));
   }
   const months = Array.from(
-    new Set([...allocByMonth.keys(), ...spentByMonth.keys(), ...transferredByMonth.keys(), ...restartedByMonth.keys(), ...openingResets]),
+    new Set([...allocByMonth.keys(), ...spentByMonth.keys(), ...noncashByMonth.keys(), ...transferredByMonth.keys(), ...restartedByMonth.keys(), ...openingResets]),
   ).sort();
 
   let running = new Decimal(0);
   const asc: HistoryRow[] = months.map((month) => {
     const allocated = allocByMonth.get(month) ?? new Decimal(0);
-    const spent = spentByMonth.get(month) ?? new Decimal(0);
+    const cashBackedSpent = spentByMonth.get(month) ?? new Decimal(0);
+    const noncashExpenseAdjustment = noncashByMonth.get(month);
     const transferred = transferredByMonth.get(month) ?? new Decimal(0);
     // A close does not reclassify past spending, funding or bank activity.
     // Clear carry on the opening row, not in the previous month's history.
     const openingAdjustment = openingResets.has(month) ? running.neg().toFixed() : undefined;
     if (openingAdjustment !== undefined) running = new Decimal(0);
     const restart = restartedByMonth.get(month);
-    running = running.plus(allocated).minus(spent).plus(transferred).plus(restart ?? 0);
+    // Carry and spendable balances are budget slices, not the personal-cost report.
+    running = running.plus(allocated).minus(cashBackedSpent).plus(transferred).plus(restart ?? 0);
     return {
       month,
       allocated: allocated.toString(),
-      spent: spent.toString(),
+      spent: cashBackedSpent.plus(noncashExpenseAdjustment ?? 0).toString(),
+      ...(noncashExpenseAdjustment ? { noncashExpenseAdjustment: noncashExpenseAdjustment.toFixed() } : {}),
       transferred: transferred.toString(),
       available: running.toString(),
       ...(openingAdjustment !== undefined ? { openingAdjustment } : {}),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reconcileNoncashAmounts } from "./noncash-reconciliation";
+import { bucketSliceEffects, type MovementLeg } from "./balances";
 import { bucketHistory } from "./bucket-history";
 import { NONCASH_RECONCILIATION } from "@/lib/noncash-reconciliation";
 
@@ -31,6 +32,12 @@ describe("noncash reconciliation", () => {
       { ...base, amountFrom: "10000", type: "expense", bucketDelta: "-10000" },
       { ...base, amountFrom: null, type: "adjustment", source: NONCASH_RECONCILIATION, bucketDelta: "4800.25" },
     ], "rent", "ARS");
-    expect(result).toMatchObject([{ allocated: "0", spent: "5199.75", available: "-5199.75" }]);
+    expect(result).toMatchObject([{ allocated: "0", spent: "5199.75", available: "-10000", noncashExpenseAdjustment: "-4800.25" }]);
+    const noncash: MovementLeg = {
+      ...base, type: "adjustment", source: NONCASH_RECONCILIATION, bucketDelta: "4800.25",
+      bucketFromId: null, bucketToId: null, accountFromId: null, accountToId: null, amountFrom: null,
+      currencyTo: null, reserveDelta: null, reserveCurrency: null, fxRate: null, bucketCurrency: "ARS",
+    };
+    expect(bucketSliceEffects([noncash], "rent", "ARS").firm.toFixed()).toBe("0");
   });
 });

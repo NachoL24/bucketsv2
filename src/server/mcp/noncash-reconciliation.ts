@@ -13,7 +13,7 @@ const schema = {
   },
 };
 export const noncashReconciliationTools = [
-  { name: "preview_noncash_reconciliation", description: "Reconcile existing current-month expenses, a recorded contact receipt and a documented noncash credit change. Read-only. Shows personal cost, net bank outflow and adjustment to actual spending (not funding). Credit does not become available money.", inputSchema: schema },
+  { name: "preview_noncash_reconciliation", description: "Reconcile existing current-month expenses, a recorded contact receipt and a documented noncash credit change. Read-only. Shows personal cost, net bank outflow and adjustment to actual spending (not funding). Changes the expense report, not the envelope's cash-backed balance or funds available to assign.", inputSchema: schema },
   { name: "confirm_noncash_reconciliation", description: "Apply an authorized reconciliation with the exact input and reviewed preview token. Records only an audited envelope adjustment. No account legs, new receipt, funding, credit account or debt changes. Identical retries do not duplicate the adjustment.", inputSchema: {
     type: "object", additionalProperties: false, required: ["reconciliation", "previewToken"],
     properties: { reconciliation: schema, previewToken: { type: "string", pattern: "^[a-f0-9]{64}$" } },

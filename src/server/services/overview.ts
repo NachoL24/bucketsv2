@@ -1,4 +1,3 @@
-import { NONCASH_RECONCILIATION } from "@/lib/noncash-reconciliation";
 import Decimal from "decimal.js";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
@@ -163,7 +162,7 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
   // Solo los efectos ya liquidados en cuentas reales impactan Para asignar.
   // Deuda y conciliaciones sin efectivo no entran en esta proyección de caja.
   const settledEffByCcy = bucketEffectsByCurrency(
-    legs.filter((leg) => !isCreditBudgetEffect(leg) && leg.source !== NONCASH_RECONCILIATION),
+    legs.filter((leg) => !isCreditBudgetEffect(leg)),
     buckets.map((b) => ({ id: b.id, currency: b.currency })),
   );
   const nativeCashRows = [...[...nativeCashOffsets.values()].flat(), ...(options?.proposedNativeCashOffsets ?? [])]

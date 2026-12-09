@@ -25,8 +25,12 @@ export async function deleteMovement(db: PrismaClient, userId: string, id: strin
       const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
       const month = bucketPeriodKey(movement.occurredAt, user.timezone).slice(0, 7);
       const where = { userId_month: { userId, month } };
+      const [close, reset] = await Promise.all([
+        tx.budgetMonthClose.findUnique({ where, select: { month: true } }),
+        tx.budgetReset.findUnique({ where, select: { cutoff: true } }),
+      ]);
       if (month !== bucketPeriodKey(new Date(), user.timezone).slice(0, 7) ||
-        await tx.budgetMonthClose.findUnique({ where }) || await tx.budgetReset.findUnique({ where }))
+        close || (reset && movement.occurredAt <= reset.cutoff))
         throw new TRPCError({ code: "BAD_REQUEST", message: "No se puede quitar una conciliación después de cerrar o reiniciar ese mes." });
       await tx.movement.delete({ where: { id } });
       return { id };
