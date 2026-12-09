@@ -16,7 +16,7 @@ type MovementMetadata = {
 import { money, roundMoney } from "@/lib/money";
 import { normalizeContactName } from "./contact-ledger";
 import { bucketSlicesFor } from "./bucket-queries";
-import { planSliceConsumption, RateRequiredError } from "./slices";
+import { planInstallmentConsumption, planSliceConsumption, RateRequiredError } from "./slices";
 import type { ConsumptionPlan } from "./slices";
 import { currentPeriodStartForUser } from "./buckets";
 import { allocateExchange } from "./fx-allocation";
@@ -614,19 +614,18 @@ async function createMovementCore(
       const earmark = metadata?.installmentFunding;
       if (earmark && earmark.sourceCurrency !== card.currency && !money(arsPerUsd ?? "0").gt(0))
         badRequest("Usá una cotización positiva para aplicar la reserva de la cuota.");
-      const slices = earmark ? {
-        firm: earmark.sourceCurrency === category.currency ? money(earmark.amount) : money(0),
-        reserves: earmark.sourceCurrency !== category.currency ? { [earmark.sourceCurrency]: money(earmark.amount) } : {},
-      } : await bucketSlicesFor(db, category.id);
-      let plan;
+      const args = {
+        bucketCurrency: category.currency,
+        spendCurrency: card.currency,
+        amount: myShare.toString(),
+        slices: await bucketSlicesFor(db, category.id),
+        arsPerUsd,
+      };
+      let plan: ConsumptionPlan;
+      let consumed = "0";
       try {
-        plan = planSliceConsumption({
-          bucketCurrency: category.currency,
-          spendCurrency: card.currency,
-          amount: myShare.toString(),
-          slices,
-          arsPerUsd,
-        });
+        if (earmark) ({ plan, consumed } = planInstallmentConsumption(args, earmark));
+        else plan = planSliceConsumption(args);
       } catch (e) {
         if (e instanceof RateRequiredError) {
           badRequest("Gasto en otra moneda: necesita una cotización (pesos por dólar).");
@@ -634,22 +633,18 @@ async function createMovementCore(
         throw e;
       }
 
-      if (earmark) {
-        const amount = earmark.sourceCurrency === category.currency ? plan.coveredFirmPart : plan.reservePart;
-        if (money(amount).gt(earmark.amount)) throw new Error("Installment funding exceeded its native reserve.");
-        if (money(amount).gt(0)) {
-          // Move the consumed part from the purchase to the category and let the
-          // ordinary credit movement transfer the same coverage into Pago tarjeta.
-          // The planned hold ends when the installment is confirmed in this transaction.
-          const periodStart = await currentPeriodStartForUser(db, userId, occurredAt);
-          const sourceCurrency = earmark.sourceCurrency;
-          await db.bucketPeriod.upsert({
-            where: { bucketId_periodStart_sourceCurrency: { bucketId: category.id, periodStart, sourceCurrency } },
-            create: { bucketId: category.id, periodStart, sourceCurrency, allocated: amount,
-              indicativeRate: sourceCurrency === category.currency ? null : arsPerUsd },
-            update: { allocated: { increment: amount } },
-          });
-        }
+      if (earmark && money(consumed).gt(0)) {
+        // Move the consumed part from the purchase to the category and let the
+        // ordinary credit movement transfer the same coverage into Pago tarjeta.
+        // The planned hold ends when the installment is confirmed in this transaction.
+        const periodStart = await currentPeriodStartForUser(db, userId, occurredAt);
+        const sourceCurrency = earmark.sourceCurrency;
+        await db.bucketPeriod.upsert({
+          where: { bucketId_periodStart_sourceCurrency: { bucketId: category.id, periodStart, sourceCurrency } },
+          create: { bucketId: category.id, periodStart, sourceCurrency, allocated: consumed,
+            indicativeRate: sourceCurrency === category.currency ? null : arsPerUsd },
+          update: { allocated: { increment: consumed } },
+        });
       }
       const movement = await db.movement.create({
         data: {

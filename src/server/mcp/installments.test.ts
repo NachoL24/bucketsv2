@@ -78,6 +78,27 @@ describe("MCP installment integration", () => {
     expect(await db.movement.count()).toBe(2);
   });
 
+  it.each([
+    { funded: "100", categoryLeft: "50", paymentCovered: "100" },
+    { funded: "20", categoryLeft: "-30", paymentCovered: "70" },
+  ])("adds only the real category coverage with a partial reserve ($funded funded)", async ({ funded, categoryLeft, paymentCovered }) => {
+    const bank = await db.account.create({ data: { userId, name: "Bank", type: "bank", currency: "ARS" } });
+    await call("create_movement", { type: "income", accountToId: bank.id, amountTo: "1000" });
+    await call("fund_bucket", { bucketId, amount: funded });
+    await plan({ total: "300", reserve: { clientMutationId: randomUUID(), amount: "150" } });
+    const { series: [series] } = await list();
+    const toAssign = async () => (await getOverview(db, userId)).toAssign.find(row => row.currency === "ARS")?.amount;
+    const before = await toAssign();
+
+    await call("confirm_installment", { id: series.items[0].id });
+
+    expect((await accountBalanceFor(db, cardId)).toString()).toBe("100");
+    expect((await bucketSlicesFor(db, bucketId)).firm.toString()).toBe(categoryLeft);
+    expect((await bucketSlicesFor(db, paymentBucketId)).firm.toString()).toBe(paymentCovered);
+    expect((await list()).series[0].reservation?.remaining).toBe("100");
+    expect(await toAssign()).toBe(before);
+  });
+
   it("keeps a partial USD reserve native and covers only that part on the ARS card", async () => {
     await db.user.update({ where: { id: userId }, data: { fxRateUsdArs: "1000" } });
     const wallet = await db.account.create({ data: { userId, name: "USD wallet", type: "wallet", currency: "USD" } });
