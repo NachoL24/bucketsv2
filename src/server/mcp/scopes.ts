@@ -1,6 +1,6 @@
 /** Explicit allow-list: new/unknown tools fail closed as write operations. */
 export const READ_ONLY_TOOLS = new Set([
-  "preview_budget_reimbursements", "list_card_cycles", "list_reimbursement_confirmations",
+  "preview_budget_reimbursements", "preview_fixed_budget_funding", "list_card_cycles", "list_reimbursement_confirmations",
   "preview_contact_budget_offset", "list_contact_budget_offsets",
   "preview_noncash_reconciliation", "find_receipt_contact", "preview_contact_receipt",
   "preview_budget_close", "get_budget_close_draft", "get_budget_close_cutoff", "preview_budget_month_close_candidate", "preview_budget_reset_now",

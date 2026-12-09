@@ -40,7 +40,7 @@ function fixture(rows: { id: string; amount: string; currency: "ARS"; movementId
   const findMany = vi.fn().mockResolvedValue(rows);
   const contactOffsets = vi.fn().mockResolvedValue([]);
   const ledger = vi.fn().mockResolvedValue([]);
-  const tx = { installment: { findMany: vi.fn().mockResolvedValue([]) }, recovery: { findMany },
+  const tx = { fixedBudgetFunding: { findMany: vi.fn().mockResolvedValue([]) }, installment: { findMany: vi.fn().mockResolvedValue([]) }, recovery: { findMany },
     contactBudgetOffset: { findMany: contactOffsets }, contactLedgerEntry: { findMany: ledger } };
   const $transaction = vi.fn(async (callback) => callback(tx));
   return { db: { $transaction } as unknown as PrismaClient, findMany, $transaction, contactOffsets, ledger };

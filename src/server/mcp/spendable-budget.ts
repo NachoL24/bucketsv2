@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { isPrismaTransactionConflict } from "../services/prisma-transaction-errors";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 
@@ -6,6 +8,8 @@ import { agreedContactOffsetInput, agreedContactOffsetSchema, type AgreedContact
 import { readSavedContactBudgetOffsets } from "../services/saved-contact-budget-offset";
 import { readAgreedContactOffset } from "../services/budget-contact-offset";
 import { summarizeSpendableBudget } from "../services/spendable-budget";
+import { previewFixedBudgetFunding } from "../services/fixed-budget-funding-preview";
+import { fixedFundingAllocations, overlayFixedBudgetFunding } from "../services/fixed-budget-funding";
 
 import { readSavedReimbursementConfirmations } from "../services/reimbursement-confirmations";
 import { confirmation, readConfirmedCardCoverage } from "./confirmed-card-coverage";
@@ -85,13 +89,102 @@ export async function readBudgetInputs(tx: Prisma.TransactionClient, userId: str
 }
 
 export async function readSpendableBudget(tx: Prisma.TransactionClient, userId: string, protection: z.infer<typeof spendableBudgetInput>, includeSavedCardConfirmations = true) {
+  const asOf = new Date();
   const { overview, planned, confirmedCards, cardCoverageChecks, contactOffset, savedContactOffsets, contactOffsets } = await readBudgetInputs(
-    tx, userId, protection.confirmedCardReimbursements, includeSavedCardConfirmations, undefined, protection.agreedContactOffset,
+    tx, userId, protection.confirmedCardReimbursements, includeSavedCardConfirmations, asOf, protection.agreedContactOffset,
   );
-  return { ...summarizeSpendableBudget(overview, planned, protection, confirmedCards, contactOffsets), cardCoverageChecks, contactOffset, savedContactOffsets };
+  const withFixedFunding = await overlayFixedBudgetFunding(tx, userId, overview, asOf);
+  return { ...summarizeSpendableBudget(withFixedFunding, planned, protection, confirmedCards, contactOffsets), cardCoverageChecks, contactOffset, savedContactOffsets };
 }
 
 export async function getSpendableBudget(db: PrismaClient, userId: string, args: unknown) {
   const protection = spendableBudgetInput.parse(args);
   return db.$transaction((tx) => readSpendableBudget(tx, userId, protection), { isolationLevel: "RepeatableRead" });
+}
+
+const fixedFundingPreviewInput = spendableBudgetInput.pick({ protectedAccountIds: true, protectedBuckets: true }).extend({
+  allocations: fixedFundingAllocations,
+});
+
+export const fixedFundingPreviewToolDefinition = {
+  name: "preview_fixed_budget_funding",
+  description: "Preview fixed ARS assignments to ordinary ARS spending envelopes from the pooled budget, not from a source account or currency. Supply explicitly selected savings protections as for get_spendable_budget. Includes saved card reimbursement confirmations and contact offsets. Shows the overage cleared, new spending room, estimated unassigned money and any shortfall. The amounts are a proposal only; this tool does not apply them or move money.",
+  inputSchema: {
+    type: "object", additionalProperties: false, required: ["protectedAccountIds", "protectedBuckets", "allocations"],
+    properties: {
+      protectedAccountIds: spendableBudgetToolDefinition.inputSchema.properties.protectedAccountIds,
+      protectedBuckets: spendableBudgetToolDefinition.inputSchema.properties.protectedBuckets,
+      allocations: { type: "array", minItems: 1, maxItems: 100, items: {
+        type: "object", additionalProperties: false, required: ["bucketId", "amountArs"],
+        properties: { bucketId: ids, amountArs: { type: "string" } },
+      } },
+    },
+  },
+};
+
+const confirmFixedFundingInput = fixedFundingPreviewInput.extend({
+  confirm: z.literal(true),
+  previewToken: z.string().regex(/^[0-9a-f]{64}$/),
+  clientMutationId: z.string().uuid(),
+});
+
+export const confirmFixedFundingToolDefinition = {
+  name: "confirm_fixed_budget_funding",
+  description: "Confirm a reviewed fixed ARS assignment to ordinary ARS spending envelopes. Reuse the identical preview allocations, protection selection and preview token, and a stable clientMutationId on retry. Rejects a stale or underfunded preview. Saves only a budget assignment; never exchanges money, records a bank movement or creates a native card reserve. Existing historical allocations remain unchanged.",
+  inputSchema: {
+    type: "object", additionalProperties: false,
+    required: [...fixedFundingPreviewToolDefinition.inputSchema.required, "confirm", "previewToken", "clientMutationId"],
+    properties: { ...fixedFundingPreviewToolDefinition.inputSchema.properties,
+      confirm: { type: "boolean", const: true }, previewToken: { type: "string", pattern: "^[0-9a-f]{64}$" }, clientMutationId: ids },
+  },
+};
+
+function digest(input: unknown) {
+  return createHash("sha256").update(JSON.stringify(input)).digest("hex");
+}
+
+async function prepareFixedFunding(
+  tx: Prisma.TransactionClient, userId: string, input: z.infer<typeof fixedFundingPreviewInput>, asOf: Date,
+) {
+  const { allocations, ...protection } = input;
+  const { overview, planned, confirmedCards, contactOffsets } = await readBudgetInputs(tx, userId, [], true, asOf);
+  const overlaid = await overlayFixedBudgetFunding(tx, userId, overview, asOf);
+  const preview = previewFixedBudgetFunding(overlaid, allocations, planned, protection, confirmedCards, contactOffsets);
+  return { ...preview, previewToken: digest({ version: 1, userId, input, fxRate: overview.fxRateUsdArs, preview }) };
+}
+
+export async function getFixedBudgetFundingPreview(db: PrismaClient, userId: string, args: unknown) {
+  const input = fixedFundingPreviewInput.parse(args);
+  return db.$transaction((tx) => prepareFixedFunding(tx, userId, input, new Date()), { isolationLevel: "RepeatableRead" });
+}
+
+export async function confirmFixedBudgetFunding(db: PrismaClient, userId: string, args: unknown) {
+  const { confirm, previewToken, clientMutationId, ...input } = confirmFixedFundingInput.parse(args);
+  const signature = digest({ confirm, input, previewToken });
+  const apply = () => db.$transaction(async (tx) => {
+    await tx.$executeRaw`UPDATE users SET updated_at = updated_at WHERE id = ${userId}::uuid`;
+    const where = { userId_mutationId: { userId, mutationId: clientMutationId } };
+    const previous = await tx.fixedBudgetFunding.findUnique({ where });
+    if (previous) {
+      if (previous.signature !== signature) throw new Error("Esa clave ya se usó para otro fondeo.");
+      return previous.result;
+    }
+    const asOf = new Date();
+    const preview = await prepareFixedFunding(tx, userId, input, asOf);
+    if (preview.previewToken !== previewToken) throw new Error("El presupuesto cambió. Volvé a revisar la vista previa.");
+    if (!preview.canApply) throw new Error("El presupuesto no alcanza o falta una cotización válida.");
+    const result = { success: true, fundingId: clientMutationId, ...preview };
+    await tx.fixedBudgetFunding.create({ data: {
+      userId, mutationId: clientMutationId, signature, previewToken,
+      allocations: input.allocations, result, createdAt: asOf,
+    } });
+    return result;
+  }, { isolationLevel: "Serializable", maxWait: 15000, timeout: 30000 });
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await apply();
+    } catch (error) {
+      if (attempt >= 3 || !isPrismaTransactionConflict(error)) throw error;
+    }
+  }
 }

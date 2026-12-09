@@ -27,7 +27,7 @@ import { handleInstallmentToolCall, installmentToolDefinitions } from "./install
 
 import { money } from "../../lib/money";
 import { computeNextRun } from "../../lib/dates";
-import { getSpendableBudget, spendableBudgetToolDefinition } from "./spendable-budget";
+import { confirmFixedBudgetFunding, confirmFixedFundingToolDefinition, fixedFundingPreviewToolDefinition, getFixedBudgetFundingPreview, getSpendableBudget, spendableBudgetToolDefinition } from "./spendable-budget";
 import { getOverview } from "../services/overview";
 import { createCreditCard } from "../services/credit-cards";
 import { adjustmentMovementData, CreateMovementInput, createMovement } from "../services/movements";
@@ -58,6 +58,8 @@ export const toolDefinitions = [
   ...budgetResetNowToolDefinitions,
   ...installmentToolDefinitions,
   spendableBudgetToolDefinition,
+  fixedFundingPreviewToolDefinition,
+  confirmFixedFundingToolDefinition,
   ...cardPaymentToolDefinitions,
   ...exchangeAllocationToolDefinitions,
   {
@@ -634,6 +636,8 @@ export async function handleToolCall(
     case "confirm_contact_budget_offset":
     case "cancel_contact_budget_offset": return handleContactBudgetOffsetTool(db, userId, toolName, args);
     case "get_spendable_budget": return getSpendableBudget(db, userId, args);
+    case "preview_fixed_budget_funding": return getFixedBudgetFundingPreview(db, userId, args);
+    case "confirm_fixed_budget_funding": return confirmFixedBudgetFunding(db, userId, args);
     case "get_overview": {
       return getOverview(db, userId);
     }

@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 
 import { readBudgetInputs } from "./spendable-budget";
+import { overlayFixedBudgetFunding } from "../services/fixed-budget-funding";
 import { agreedContactOffsetSchema } from "../features/contact-offset-contract";
 import { previewBudgetClose } from "../services/budget-close-preview";
 
@@ -43,7 +44,7 @@ export async function getBudgetClosePreview(db: PrismaClient, userId: string, ar
       readBudgetInputs(tx, userId, [], true, asOf, agreedContactOffset),
       tx.user.findUniqueOrThrow({ where: { id: userId }, select: { defaultCurrency: true, timezone: true } }),
     ]);
-    return { ...previewBudgetClose(overview, planned, protection,
+    return { ...previewBudgetClose(await overlayFixedBudgetFunding(tx, userId, overview, asOf), planned, protection,
       { currency: user.defaultCurrency, timeZone: user.timezone, plan, scenarioRateArsPerUsd }, asOf, confirmedCards, contactOffsets), contactOffset, savedContactOffsets };
   }, { isolationLevel: "RepeatableRead" });
 }

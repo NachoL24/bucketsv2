@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleToolCall } from "@/server/mcp/tools";
+import { readActiveFixedBudgetAllocations } from "./fixed-budget-funding";
 import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
@@ -129,6 +130,41 @@ describe("monthly close receipts in PostgreSQL", () => {
     expect(linked.snapshot.offsets).toEqual([{ bucketId: bucket.id, currency: "ARS", amount: "-100" }]);
     expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
   });
+
+  it("persists fixed-funding release scope for a close and keeps newer funding and protected envelopes", async () => {
+    const user = await db.user.create({ data: { email: "fixed-release@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
+    const month = "2024-11", createdAt = new Date("2024-10-01T00:00Z");
+    const midNovember = new Date("2024-11-20T12:00Z"), earlyDecember = new Date("2024-12-01T00:00Z");
+    const asOf = new Date("2024-12-08T12:00Z");
+    const cash = await db.account.create({ data: { userId: user.id, name: "Cash", currency: "ARS", type: "bank", createdAt } });
+    const [ordinary, savings] = await Promise.all(["Ordinary", "Savings"].map(name =>
+      db.bucket.create({ data: { userId: user.id, name, currency: "ARS", createdAt } })));
+    await createMovement(db, user.id, { type: "income", accountToId: cash.id, amountTo: "5000", occurredAt: midNovember.toISOString() });
+    const seed = (date: Date, allocations: { bucketId: string; amountArs: string }[]) =>
+      db.fixedBudgetFunding.create({ data: { userId: user.id, createdAt: date, allocations,
+        mutationId: randomUUID(), signature: "a".repeat(64), previewToken: "b".repeat(64), result: {} } });
+    await seed(midNovember, [{ bucketId: ordinary.id, amountArs: "500" }, { bucketId: savings.id, amountArs: "800" }]);
+    await seed(earlyDecember, [{ bucketId: ordinary.id, amountArs: "100" }]);
+    const protection = { protectedAccountIds: [], protectedBuckets: [{ bucketId: savings.id }] };
+    const input = { month, ...protection };
+    const candidate = await db.$transaction(tx => readBudgetMonthCloseCandidate(tx, user.id, input, asOf));
+    expect(candidate.blockers).toEqual([]);
+    expect(candidate.snapshot.fixedFundingReleaseBucketIds).toEqual([ordinary.id]);
+    expect(candidate.snapshot.currentBudget).toMatchObject({
+      toAssignBefore: "3600", toAssignAfter: "4100", carried: { protected: "800" },
+    });
+    const hash = budgetMonthCloseRevision(user.id, month, candidate.choiceKey, candidate);
+    await persistBudgetMonthClose(db, user.id, { month, choiceKey: candidate.choiceKey, previewHash: hash },
+      (tx) => readBudgetMonthCloseCandidate(tx, user.id, input, asOf));
+
+    const remaining = await db.$transaction(tx => readActiveFixedBudgetAllocations(tx, user.id, asOf));
+    expect(remaining).toEqual(expect.arrayContaining([
+      { bucketId: savings.id, amountArs: "800", createdAt: midNovember },
+      { bucketId: ordinary.id, amountArs: "100", createdAt: earlyDecember },
+    ]));
+    expect(remaining).toHaveLength(2);
+  });
+
 
   it("shows the same read-only preview and applies one receipt through web and MCP", async () => {
     const user = await db.user.create({ data: { email: "parity@test.invalid", passwordHash: "synthetic", timezone: "UTC" } });
