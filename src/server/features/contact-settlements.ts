@@ -1,3 +1,4 @@
+import { assertNotNoncashReconciled } from "@/server/services/noncash-reconciliation";
 import { isPrismaTransactionConflict } from "../services/prisma-transaction-errors";
 import { z } from "zod";
 import Decimal from "decimal.js";
@@ -732,6 +733,7 @@ export async function reverseContactSettlement(
     };
     if (await tx.movement.count({ where: { userId, type: "purchase_refund", originalPurchaseId: { in: detail.recoveries.map((r) => r.movementId) } } }))
       return bad("La liquidación afecta compras con reintegros; no puede revertirse automáticamente.");
+    for (const movementId of detail.movementIds) await assertNotNoncashReconciled(tx, userId, movementId);
     const fundTotals = new Map<string, Decimal>();
     // Later payment-method corrections preserve this receipt's original audit.
     // Their additional funding is linked to its cash movements and released
