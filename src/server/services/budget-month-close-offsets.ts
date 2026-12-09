@@ -52,15 +52,23 @@ export function resolveCloseFunding(
   const blockers = unresolved.filter(row => row.reason === "prior_deficit_funding"
     ? !choiceById.has(row.bucketId) : !preservePostedCardCoverage);
   if (blockers.length) return { blockers, offsets: [], nativeCashOffsets: [], releasedFunding: [] };
+  return { blockers, ...planCloseFundingScenario(projection, settled,
+    new Set(choices.filter(choice => choice.use === "prior_deficit").map(choice => choice.bucketId))) };
+}
+
+export function planCloseFundingScenario(
+  projection: Projection,
+  settled: Parameters<typeof planNativeCashCloseOffsets>[1],
+  priorDeficitIds: ReadonlySet<string>,
+) {
   const releasedFunding = projection.envelopes.flatMap(row => {
     const amount = row.priorDeficitFunding?.candidate;
-    if (row.policy !== "ordinary" || !amount || choiceById.get(row.id) !== "prior_deficit") return [];
+    if (row.policy !== "ordinary" || !amount || !priorDeficitIds.has(row.id)) return [];
     return [[row.currency, amount.firm], ...Object.entries(amount.reserves)].flatMap(([currency, value]) =>
       money(value).gt(0) ? [{ bucketId: row.id, currency, amount: value }] : []);
   });
   const base = planRecordedCoverageScenario(projection, false);
   return {
-    blockers,
     offsets: subtractNativeSlices(base, releasedFunding),
     nativeCashOffsets: subtractNativeSlices(planNativeCashCloseOffsets(base, settled), releasedFunding),
     releasedFunding,

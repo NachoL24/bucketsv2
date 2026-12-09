@@ -92,6 +92,11 @@ describe("monthly close receipts in PostgreSQL", () => {
       currency: "ARS", totalSpendable: "380", toAssignBefore: "330", toAssignAfter: "380",
       carried: { protected: "30", postedCardDebt: "40", plannedInstallments: "50" },
     });
+    expect(candidate.snapshot.retainedInstallmentFunding).toEqual([
+      { bucketId: bucket.id, currency: "ARS", amount: "50" },
+    ]);
+    expect(candidate.snapshot.offsets).toEqual([{ bucketId: bucket.id, currency: "ARS", amount: "-50" }]);
+    expect(candidate.snapshot.nativeCashOffsets).toEqual(candidate.snapshot.offsets);
     expect(candidate.blockers).toEqual([]);
     expect(candidate.cutoff.toISOString()).toBe("2024-12-01T00:00:00.000Z");
     expect(candidate.snapshot.cashEvidence).toMatchObject({ allCashAnchorsMatch: false,
@@ -120,6 +125,8 @@ describe("monthly close receipts in PostgreSQL", () => {
     expect(linked.blockers).toEqual([]);
     expect(linked.snapshot.installments.posted).toMatchObject([{ movementId: charge.id, amount: "50" }]);
     expect(linked.snapshot.currentBudget.carried).toMatchObject({ postedCardDebt: "90", plannedInstallments: "0" });
+    expect(linked.snapshot.retainedInstallmentFunding).toEqual([]);
+    expect(linked.snapshot.offsets).toEqual([{ bucketId: bucket.id, currency: "ARS", amount: "-100" }]);
     expect(await db.budgetMonthClose.count({ where: { userId: user.id } })).toBe(0);
   });
 
