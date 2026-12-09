@@ -56,7 +56,7 @@ export async function readBudgetInputs(tx: Prisma.TransactionClient, userId: str
     }),
     tx.installment.findMany({
       where: { userId, status: "planned", movementId: null },
-      select: { amount: true, series: { select: { cardId: true, bucketId: true, currency: true, sourceMovementId: true } } },
+      select: { amount: true, reservedAmount: true, series: { select: { cardId: true, bucketId: true, currency: true, sourceMovementId: true, reservationCurrency: true } } },
     }),
     includeSavedCardConfirmations ? readSavedReimbursementConfirmations(tx, userId, true, asOf) : [],
     agreedContactOffset ? readAgreedContactOffset(tx, userId, agreedContactOffset) : undefined,
@@ -71,8 +71,9 @@ export async function readBudgetInputs(tx: Prisma.TransactionClient, userId: str
   ], asOf);
   return {
     overview,
-    planned: planned.map(({ amount, series }) => ({
+    planned: planned.map(({ amount, reservedAmount, series }) => ({
       ...series, amount: amount.toString(), alreadyConsumed: series.sourceMovementId !== null,
+      ...(series.reservationCurrency ? { reserved: { currency: series.reservationCurrency, amount: reservedAmount.toString() } } : {}),
     })),
     confirmedCards: coverage.cards, contactOffset, savedContactOffsets,
     contactOffsets: [...savedContactOffsets.flatMap(({ preview }) => preview ? [preview] : []), ...(contactOffset ? [contactOffset] : [])],

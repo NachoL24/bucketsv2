@@ -6,7 +6,7 @@ import type { getOverview } from "./overview";
 import type { ContactOffsetPreview } from "./budget-contact-offset";
 
 type Snapshot = Pick<Awaited<ReturnType<typeof getOverview>>, "accounts" | "buckets" | "netWorth" | "fxRateUsdArs">;
-export type Planned = { cardId: string; bucketId: string; currency: Currency; amount: string; alreadyConsumed: boolean };
+export type Planned = { cardId: string; bucketId: string; currency: Currency; amount: string; alreadyConsumed: boolean; reserved?: { currency: Currency; amount: string } };
 export type Protection = {
   protectedAccountIds: string[];
   protectedBuckets: { bucketId: string; backingAccountId?: string }[];
@@ -146,16 +146,22 @@ export function computeBudgetHolds(
 
   const plannedByCard = new Map<string, Decimal>();
   const plannedByCategory = new Map<string, Decimal>();
+  const dedicatedCoverageByCard = new Map<string, Decimal>();
+  let excessDedicatedReserve = money(0);
   for (const item of planned) {
     const value = budgetValue(item.amount, item.currency);
     plannedByCard.set(item.cardId, (plannedByCard.get(item.cardId) ?? money("0")).plus(value));
     if (!item.alreadyConsumed) {
-      plannedByCategory.set(item.bucketId, (plannedByCategory.get(item.bucketId) ?? money("0")).plus(value));
+      const reserved = item.reserved ? budgetValue(item.reserved.amount, item.reserved.currency) : money(0);
+      const covered = Decimal.min(value, reserved);
+      plannedByCategory.set(item.bucketId, (plannedByCategory.get(item.bucketId) ?? money("0")).plus(value.minus(covered)));
+      dedicatedCoverageByCard.set(item.cardId, (dedicatedCoverageByCard.get(item.cardId) ?? money(0)).plus(covered));
+      excessDedicatedReserve = excessDedicatedReserve.plus(positive(reserved.minus(value)));
     }
   }
 
   let postedCardDebt = money("0");
-  let extraCardReserve = money("0");
+  let extraCardReserve = excessDedicatedReserve;
   const contactBudgetPositions = overview.netWorth.contactBudgetByPerson;
   const eligibleCards: Parameters<typeof uniqueCardCoverage>[0] = [];
   for (const card of overview.accounts.filter((a) => a.type === "credit_card")) {
@@ -164,7 +170,7 @@ export function computeBudgetHolds(
     const paymentBucket = buckets.get(card.paymentBucketId ?? "");
     const reserved = paymentBucket ? legacyValue(paymentBucket) : money("0");
     // The reserve backs the debt/commitment, so only a genuine excess is an additional hold.
-    const grossCommitment = debt.plus(plannedByCard.get(card.id) ?? 0);
+    const grossCommitment = debt.plus(plannedByCard.get(card.id) ?? 0).minus(dedicatedCoverageByCard.get(card.id) ?? 0);
     extraCardReserve = extraCardReserve.plus(positive(reserved.minus(grossCommitment)));
     let unrestricted = money("0");
     const linked: { key: string; amount: Decimal }[] = [];

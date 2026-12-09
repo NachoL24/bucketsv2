@@ -602,6 +602,9 @@ model InstallmentSeries {
   deferralMovementId String? @unique @map("deferral_movement_id") @db.Uuid
   conversionKey String? @map("conversion_key") @db.Uuid
   conversionRequest Json? @map("conversion_request")
+  reservationCurrency Currency? @map("reservation_currency")
+  reservationRequestId String? @map("reservation_request_id") @db.Uuid
+  reservationRequest Json? @map("reservation_request")
   sourceMovement Movement? @relation("InstallmentPurchase", fields: [sourceMovementId, userId], references: [id, userId], onDelete: Restrict)
   deferralMovement Movement? @relation("InstallmentDeferral", fields: [deferralMovementId, userId], references: [id, userId], onDelete: Restrict)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
@@ -614,6 +617,7 @@ model InstallmentSeries {
   @@unique([sourceMovementId, userId])
   @@unique([deferralMovementId, userId])
   @@unique([userId, conversionKey])
+  @@unique([userId, reservationRequestId])
   @@index([userId])
   @@map("installment_series")
 }
@@ -625,6 +629,7 @@ model Installment {
   amount Decimal @db.Decimal(18, 4)
   dueDate DateTime @map("due_date") @db.Date
   status String @default("planned")
+  reservedAmount Decimal @default(0) @map("reserved_amount") @db.Decimal(18, 4)
   movementId String? @unique @map("movement_id") @db.Uuid
   series InstallmentSeries @relation(fields: [seriesId, userId], references: [id, userId], onDelete: Cascade)
   movement Movement? @relation(fields: [movementId, userId], references: [id, userId], onDelete: Restrict)

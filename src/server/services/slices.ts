@@ -106,3 +106,37 @@ export function planSliceConsumption(args: {
   };
 }
 
+
+/** Consume dedicated installment funds first, then ordinary category funds.
+ * Only the dedicated portion is newly allocated to the category on posting. */
+export function planInstallmentConsumption(
+  args: Parameters<typeof planSliceConsumption>[0],
+  earmark: { sourceCurrency: string; amount: string },
+): { plan: ConsumptionPlan; consumed: string } {
+  const amount = money(args.amount);
+  const rate = money(args.arsPerUsd ?? "0");
+  const cross = earmark.sourceCurrency !== args.spendCurrency;
+  if (cross && !rate.gt(0)) throw new RateRequiredError();
+  const needed = roundMoney(fxConvert(amount, args.spendCurrency, earmark.sourceCurrency, rate));
+  const consumed = Decimal.min(needed, money(earmark.amount));
+  const remainder = consumed.gt(0) && consumed.eq(needed)
+    ? money(0)
+    : Decimal.max(0, amount.minus(fxConvert(consumed, earmark.sourceCurrency, args.spendCurrency, rate)));
+  const ordinary = remainder.isZero()
+    ? { firmPart: "0", coveredFirmPart: "0", reservePart: "0", reserveCurrency: null, fxArsPerUsd: null }
+    : planSliceConsumption({ ...args, amount: remainder.toString() });
+  const isFirm = earmark.sourceCurrency === args.bucketCurrency;
+  const firm = isFirm ? consumed : money(0);
+  const reserve = isFirm ? money(0) : consumed;
+  return {
+    consumed: consumed.toString(),
+    plan: {
+      firmPart: money(ordinary.firmPart).plus(firm).toString(),
+      coveredFirmPart: money(ordinary.coveredFirmPart).plus(firm).toString(),
+      reservePart: money(ordinary.reservePart).plus(reserve).toString(),
+      // With two currencies both plans can only use the same foreign slice.
+      reserveCurrency: reserve.gt(0) ? earmark.sourceCurrency : ordinary.reserveCurrency,
+      fxArsPerUsd: ordinary.fxArsPerUsd ?? (cross && consumed.gt(0) ? rate.toString() : null),
+    },
+  };
+}

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -7,6 +7,7 @@ import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
 import { createApiKey } from "@/server/auth/api-keys";
 import { createAuthorizationCode, exchangeAuthorizationCode, validateAuthorizationRequest } from "@/server/oauth";
+import { getOverview } from "@/server/services/overview";
 import { createCreditCard } from "@/server/services/credit-cards";
 import { accountBalanceFor, bucketSlicesFor } from "@/server/services/bucket-queries";
 import type { listSeries } from "@/server/features/installments";
@@ -35,6 +36,86 @@ beforeEach(async () => {
 });
 
 describe("MCP installment integration", () => {
+  it("locks a native purchase reserve, moves it once upon posting, and releases only unposted funding", async () => {
+    await db.user.update({ where: { id: userId }, data: { timezone: "UTC" } });
+    const bank = await db.account.create({ data: { userId, name: "Bank", type: "bank", currency: "ARS" } });
+    await call("create_movement", { type: "income", accountToId: bank.id, amountTo: "1000" });
+    const reserve = { clientMutationId: randomUUID() };
+    const [created, retry] = await Promise.all([plan({ total: "300", reserve }), plan({ total: "300", reserve })]);
+    expect(retry).toEqual(created);
+    await expect(plan({ total: "301", reserve })).rejects.toThrow("otra reserva");
+    await expect(plan({ total: "701", reserve: { clientMutationId: randomUUID() } })).rejects.toThrow("sin asignar");
+    const toAssign = async () => (await getOverview(db, userId)).toAssign.find(row => row.currency === "ARS")?.amount;
+    const spendable = async () => (await call("get_spendable_budget", { protectedAccountIds: [], protectedBuckets: [] })).toAssignArs;
+    const { series: [series] } = await list();
+    expect(series.reservation).toEqual({ currency: "ARS", remaining: "300", uncoveredInPurchaseCurrency: "0" });
+    expect(series.items.map(row => row.reservedAmount)).toEqual(["100", "100", "100"]);
+    expect(await toAssign()).toBe("700");
+    expect(await spendable()).toBe("700");
+    expect((await accountBalanceFor(db, cardId)).toString()).toBe("0");
+    const asOf = new Date();
+    const month = new Date(Date.UTC(asOf.getUTCFullYear(), asOf.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
+    const close = await call("preview_budget_month_close_candidate", { month, protectedAccountIds: [], protectedBuckets: [] });
+    expect(close.snapshot.currentBudget.toAssignAfter).toBe("700");
+    expect((await list()).series[0].reservation?.remaining).toBe("300");
+
+    await expect(call("confirm_installment", { id: series.items[0].id,
+      occurredAt: new Date(Date.now() + 86400000).toISOString() })).rejects.toThrow("fecha futura");
+    const [post, repeated] = await Promise.all([call("confirm_installment", { id: series.items[0].id }),
+      call("confirm_installment", { id: series.items[0].id })]);
+    expect(repeated).toEqual(post);
+    expect(await toAssign()).toBe("700");
+    expect(await spendable()).toBe("700");
+    expect((await bucketSlicesFor(db, bucketId)).firm.toString()).toBe("0");
+    expect((await bucketSlicesFor(db, paymentBucketId)).firm.toString()).toBe("100");
+    expect((await list()).series[0].reservation?.remaining).toBe("200");
+    await call("cancel_installment_series", { id: series.id, reason: "Cancel unposted only" });
+    expect(await toAssign()).toBe("900");
+    expect(await spendable()).toBe("900");
+    expect((await accountBalanceFor(db, cardId)).toString()).toBe("100");
+    expect((await bucketSlicesFor(db, paymentBucketId)).firm.toString()).toBe("100");
+    expect((await list()).series[0].reservation?.remaining).toBe("0");
+    expect(await db.movement.count()).toBe(2);
+  });
+
+  it.each([
+    { funded: "100", categoryLeft: "50", paymentCovered: "100" },
+    { funded: "20", categoryLeft: "-30", paymentCovered: "70" },
+  ])("adds only the real category coverage with a partial reserve ($funded funded)", async ({ funded, categoryLeft, paymentCovered }) => {
+    const bank = await db.account.create({ data: { userId, name: "Bank", type: "bank", currency: "ARS" } });
+    await call("create_movement", { type: "income", accountToId: bank.id, amountTo: "1000" });
+    await call("fund_bucket", { bucketId, amount: funded });
+    await plan({ total: "300", reserve: { clientMutationId: randomUUID(), amount: "150" } });
+    const { series: [series] } = await list();
+    const toAssign = async () => (await getOverview(db, userId)).toAssign.find(row => row.currency === "ARS")?.amount;
+    const before = await toAssign();
+
+    await call("confirm_installment", { id: series.items[0].id });
+
+    expect((await accountBalanceFor(db, cardId)).toString()).toBe("100");
+    expect((await bucketSlicesFor(db, bucketId)).firm.toString()).toBe(categoryLeft);
+    expect((await bucketSlicesFor(db, paymentBucketId)).firm.toString()).toBe(paymentCovered);
+    expect((await list()).series[0].reservation?.remaining).toBe("100");
+    expect(await toAssign()).toBe(before);
+  });
+
+  it("keeps a partial USD reserve native and covers only that part on the ARS card", async () => {
+    await db.user.update({ where: { id: userId }, data: { fxRateUsdArs: "1000" } });
+    const wallet = await db.account.create({ data: { userId, name: "USD wallet", type: "wallet", currency: "USD" } });
+    await call("create_movement", { type: "income", accountToId: wallet.id, amountTo: "100" });
+    await plan({ total: "30000", reserve: { clientMutationId: randomUUID(), sourceCurrency: "USD", amount: "15" } });
+    const { series: [series] } = await list();
+    expect(series.reservation).toEqual({ currency: "USD", remaining: "15", uncoveredInPurchaseCurrency: "15000" });
+    await call("confirm_installment", { id: series.items[0].id });
+    const card = await bucketSlicesFor(db, paymentBucketId);
+    const category = await bucketSlicesFor(db, bucketId);
+    expect(card.reserves.USD?.toString()).toBe("5");
+    expect(card.firm.toString()).toBe("0");
+    expect(category.firm.toString()).toBe("-5000");
+    expect((await getOverview(db, userId)).toAssign.find(row => row.currency === "USD")?.amount).toBe("85");
+    expect((await list()).series[0].reservation).toEqual({ currency: "USD", remaining: "10", uncoveredInPurchaseCurrency: "10000" });
+  });
+
   it("projects month-end dates without financial effects, then confirms once under concurrent retries", async () => {
     await call("fund_bucket", { bucketId, amount: "480000" });
     const created = await plan();
@@ -163,14 +244,19 @@ describe("MCP installment integration", () => {
     });
     try {
       await client.connect(transport);
-      expect((await client.listTools()).tools.map((tool) => tool.name)).toContain("create_installment_series");
+      const definition = (await client.listTools()).tools.find(tool => tool.name === "create_installment_series");
+      expect(definition?.inputSchema.properties).toHaveProperty("reserve");
+      const bank = await db.account.create({ data: { userId, name: "SDK cash", type: "bank", currency: "ARS" } });
+      await call("create_movement", { type: "income", accountToId: bank.id, amountTo: "90" });
       const result = await client.callTool({ name: "create_installment_series", arguments: {
         cardId, bucketId, description: "SDK purchase", total: "90", count: 3, firstDueDate: "2026-11-01",
+        reserve: { clientMutationId: randomUUID() },
       } });
       expect(result.isError).not.toBe(true);
       const listing = await client.callTool({ name: "list_installment_series", arguments: {} });
       expect(listing.content).toEqual([{ type: "text", text: JSON.stringify(await list(), null, 2) }]);
       const { series: [series] } = await list();
+      expect(series.reservation?.remaining).toBe("90");
       const invalid = await client.callTool({ name: "accelerate_installment_series", arguments: { id: series.id, reason: "Missing date" } });
       expect(invalid.isError).toBe(true);
       expect((await list()).series[0].items.every((item) => item.status === "planned")).toBe(true);

@@ -29,7 +29,7 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
 ) {
   const through = options?.ledgerThrough;
   const movementFilter = { userId, ...(through ? { occurredAt: { lte: through.instant } } : {}) };
-  const [accounts, buckets, movementsRaw, periodsRaw, user, recoveryGroups, recentMovements, contactPositions, closeOffsets, nativeCashOffsets] = await Promise.all([
+  const [accounts, buckets, movementsRaw, periodsRaw, user, recoveryGroups, recentMovements, contactPositions, closeOffsets, nativeCashOffsets, installmentReserves] = await Promise.all([
     db.account.findMany({
       where: { userId, archivedAt: null },
       orderBy: { createdAt: "asc" },
@@ -55,6 +55,22 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
     getContactWealthPositions(db, userId, through?.instant),
     readBudgetMonthCloseOffsets(db, userId, options?.asOf),
     readBudgetMonthCloseOffsets(db, userId, options?.asOf, "nativeCashOffsets"),
+    db.installment.groupBy({
+      by: ["seriesId"],
+      where: { userId, status: "planned", movementId: null, reservedAmount: { gt: 0 },
+        ...(through ? { series: { createdAt: { lte: through.instant } } } : {}) },
+      _sum: { reservedAmount: true },
+    }).then(async rows => {
+      if (!rows.length) return [];
+      const series = await db.installmentSeries.findMany({
+        where: { userId, id: { in: rows.map(row => row.seriesId) } }, select: { id: true, reservationCurrency: true },
+      });
+      const byId = new Map(series.map(row => [row.id, row.reservationCurrency]));
+      return rows.flatMap(row => {
+        const sourceCurrency = byId.get(row.seriesId);
+        return sourceCurrency ? [{ sourceCurrency, allocated: row._sum.reservedAmount!.toString() }] : [];
+      });
+    }),
   ]);
   const legs = movementsRaw.map(toLeg);
   const fxRef = user.fxRateUsdArs?.toString() ?? null;
@@ -154,10 +170,10 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
       ).toString(),
     }));
 
-  const sourcedAllocations = periodsRaw.map((p) => ({
-    sourceCurrency: p.sourceCurrency,
-    allocated: p.allocated.toString(),
-  }));
+  const sourcedAllocations = [
+    ...periodsRaw.map((p) => ({ sourceCurrency: p.sourceCurrency, allocated: p.allocated.toString() })),
+    ...installmentReserves,
+  ];
 
   // Solo los efectos ya liquidados en cuentas reales impactan Para asignar.
   // Deuda y conciliaciones sin efectivo no entran en esta proyección de caja.
