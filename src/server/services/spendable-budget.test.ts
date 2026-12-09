@@ -63,6 +63,19 @@ describe("spendable budget read model", () => {
       buckets: [{ id: "desk", spendableArs: "50000" }] });
   });
 
+  it("does not double count dedicated reserves against ordinary envelopes or payment coverage", () => {
+    const result = summarizeSpendableBudget({
+      ...base, accounts: [account("cash", "1000"), account("visa", "100", "ARS", "visa-pay")],
+      buckets: [bucket("desk", "50"), bucket("visa-pay", "150", true)],
+    }, [{ cardId: "visa", bucketId: "desk", currency: "ARS", amount: "200", alreadyConsumed: false,
+      reserved: { currency: "ARS", amount: "200" } }], none);
+    expect(result).toMatchObject({
+      totalSpendableArs: "650", toAssignArs: "600",
+      deductions: { postedCardDebtArs: "100", plannedInstallmentsArs: "200", extraCardReserveArs: "50" },
+      buckets: [{ id: "desk", spendableArs: "50" }],
+    });
+  });
+
   it("deduplicates paired protection and still allows separate protection from a mixed-use wallet", () => {
     const result = summarizeSpendableBudget({
       ...base, accounts: [account("fima", "4600000"), account("investment", "4400", "USD"), account("wallet", "1000", "USD")],

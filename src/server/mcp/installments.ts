@@ -36,12 +36,12 @@ export const installmentToolDefinitions = [
   },
   {
     name: "list_installment_series",
-    description: "List your installment purchases (cuotas), installment IDs, amounts, dates, statuses, linked movement IDs and audit events, plus monthly projections by currency. Planned installments are commitments, not posted card debt.",
+    description: "List your installment purchases (cuotas), installment IDs, amounts, dates, statuses, linked movement IDs and audit events, plus monthly projections by currency and the native reserve and uncovered balance for each reserved purchase. Planned installments are commitments, not posted card debt.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
     name: "create_installment_series",
-    description: "Plan a credit-card purchase in installments (cuotas). Does not create ledger movements, debt or budget reservations; confirm each installment separately. Dates recur monthly from firstDueDate, clamped to month end; no card closing date is inferred. Does not convert or remove an existing full-amount charge. Creation is not idempotent: after an uncertain response, list series before retrying to avoid duplicate plans.",
+    description: "Plan a credit-card purchase in installments (cuotas). Does not create posted charges. If the user expressly asks to set money aside, supply reserve to dedicate currently unassigned native funds to this purchase; otherwise leave reserve omitted. Confirm each installment separately. Dates recur monthly from firstDueDate, clamped to month end; no card closing date is inferred. Does not convert or remove an existing full-amount charge. A creation with reserve is idempotent using its clientMutationId; creations without reserve are not, so list series before retrying.",
     inputSchema: {
       type: "object",
       properties: {
@@ -52,6 +52,11 @@ export const installmentToolDefinitions = [
         count: { type: "integer", minimum: 1, maximum: 120, description: "Total number of installments for the entire purchase" },
         firstDueDate: { ...date, description: "Explicit due date for firstNumber (YYYY-MM-DD)" },
         firstNumber: { type: "integer", minimum: 1, maximum: 120, default: 1, description: "First installment to plan (1 through count). Earlier installments are omitted; no historical charges are inferred" },
+        reserve: { type: "object", additionalProperties: false, required: ["clientMutationId"], properties: {
+          clientMutationId: { ...id, description: "Reuse only for the same plan and reservation request" },
+          sourceCurrency: { type: "string", enum: ["ARS", "USD"], description: "Existing unassigned cash currency; defaults to the card currency. No exchange occurs." },
+          amount: { ...amount, description: "Optional partial reservation in sourceCurrency. Omit to reserve every pending installment in full at the current reference." },
+        } },
       },
       required: ["cardId", "bucketId", "description", "total", "count", "firstDueDate"],
       additionalProperties: false,
@@ -59,7 +64,7 @@ export const installmentToolDefinitions = [
   },
   {
     name: "confirm_installment",
-    description: "For a converted purchase, post card debt only: no new budget consumption or recovery. existingMovementId and rate are rejected, and occurredAt defaults to the due date in the user timezone. For ordinary series, confirm one planned installment, creating its credit_expense and applying the usual budget/reserve effects. Alternatively link an existing movement owned by you with exactly the same card, category, currency and installment amount, not already linked to another installment. A full-purchase charge cannot be split or converted here. Retries of a confirmed installment return its existing movement without another charge. Cancelled installments cannot be confirmed.",
+    description: "For a converted purchase, post card debt only: no new budget consumption or recovery. existingMovementId and rate are rejected, and occurredAt defaults to the due date in the user timezone. For ordinary series, confirm one planned installment, creating its credit_expense and applying the usual budget/reserve effects. A reserved installment must be posted through this tool; it cannot be attached retroactively to a charge already entered from a different budget. Otherwise, optionally link an existing movement owned by you with exactly the same card, category, currency and installment amount, not already linked to another installment. A full-purchase charge cannot be split or converted here. Retries of a confirmed installment return its existing movement without another charge. Cancelled installments cannot be confirmed.",
     inputSchema: {
       type: "object",
       properties: {
@@ -94,7 +99,7 @@ export const installmentToolDefinitions = [
   },
   {
     name: "cancel_installment_series",
-    description: "Cancel ALL remaining planned installments of an ordinary purchase and audit the reason. Converted purchases cannot be cancelled without a supported accounting reversal. Confirmed charges, card debt and existing reservations are preserved. Does not refund, delete movements, or undo a full-purchase charge.",
+    description: "Cancel ALL remaining planned installments of an ordinary purchase and audit the reason. Converted purchases cannot be cancelled without a supported accounting reversal. Releases only the dedicated reservation for cancelled, unposted installments. Confirmed charges, card debt and their payment coverage are preserved. Does not refund, delete movements, or undo a full-purchase charge.",
     inputSchema: {
       type: "object",
       properties: { id: { ...id, description: "Purchase series ID from list_installment_series" }, reason },

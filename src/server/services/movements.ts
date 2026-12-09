@@ -5,12 +5,20 @@ import { Prisma } from "@prisma/client";
 import type { PrismaClient, Currency, Movement } from "@prisma/client";
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
+type MovementMetadata = {
+  source: string;
+  recurrentRuleId?: string;
+  reminderId?: string;
+  // Internal only: an explicitly saved purchase reserve, not general category funds.
+  installmentFunding?: { sourceCurrency: Currency; amount: string };
+};
 
 import { money, roundMoney } from "@/lib/money";
 import { normalizeContactName } from "./contact-ledger";
 import { bucketSlicesFor } from "./bucket-queries";
 import { planSliceConsumption, RateRequiredError } from "./slices";
 import type { ConsumptionPlan } from "./slices";
+import { currentPeriodStartForUser } from "./buckets";
 import { allocateExchange } from "./fx-allocation";
 import type { FxSelection } from "@/lib/fx-allocation";
 
@@ -238,7 +246,7 @@ async function createMovementCore(
   db: DbClient,
   userId: string,
   input: CreateMovementInput,
-  metadata?: { source: string; recurrentRuleId?: string; reminderId?: string },
+  metadata?: MovementMetadata,
 ): Promise<Movement> {
   if (
     (input.type === "contact_expense" ||
@@ -262,7 +270,9 @@ async function createMovementCore(
     occurredAt,
     description: input.description,
     clientMutationId: input.clientMutationId,
-    ...metadata,
+    source: metadata?.source,
+    recurrentRuleId: metadata?.recurrentRuleId,
+    reminderId: metadata?.reminderId,
   };
 
   switch (input.type) {
@@ -601,7 +611,13 @@ async function createMovementCore(
         (await db.user.findUnique({ where: { id: userId }, select: { fxRateUsdArs: true } }))?.fxRateUsdArs?.toString() ??
         null;
 
-      const slices = await bucketSlicesFor(db, category.id);
+      const earmark = metadata?.installmentFunding;
+      if (earmark && earmark.sourceCurrency !== card.currency && !money(arsPerUsd ?? "0").gt(0))
+        badRequest("Usá una cotización positiva para aplicar la reserva de la cuota.");
+      const slices = earmark ? {
+        firm: earmark.sourceCurrency === category.currency ? money(earmark.amount) : money(0),
+        reserves: earmark.sourceCurrency !== category.currency ? { [earmark.sourceCurrency]: money(earmark.amount) } : {},
+      } : await bucketSlicesFor(db, category.id);
       let plan;
       try {
         plan = planSliceConsumption({
@@ -618,6 +634,23 @@ async function createMovementCore(
         throw e;
       }
 
+      if (earmark) {
+        const amount = earmark.sourceCurrency === category.currency ? plan.coveredFirmPart : plan.reservePart;
+        if (money(amount).gt(earmark.amount)) throw new Error("Installment funding exceeded its native reserve.");
+        if (money(amount).gt(0)) {
+          // Move the consumed part from the purchase to the category and let the
+          // ordinary credit movement transfer the same coverage into Pago tarjeta.
+          // The planned hold ends when the installment is confirmed in this transaction.
+          const periodStart = await currentPeriodStartForUser(db, userId, occurredAt);
+          const sourceCurrency = earmark.sourceCurrency;
+          await db.bucketPeriod.upsert({
+            where: { bucketId_periodStart_sourceCurrency: { bucketId: category.id, periodStart, sourceCurrency } },
+            create: { bucketId: category.id, periodStart, sourceCurrency, allocated: amount,
+              indicativeRate: sourceCurrency === category.currency ? null : arsPerUsd },
+            update: { allocated: { increment: amount } },
+          });
+        }
+      }
       const movement = await db.movement.create({
         data: {
           ...base,
@@ -709,7 +742,7 @@ async function createMovementCore(
 }
 
 
-export async function createMovement(db: DbClient, userId: string, input: CreateMovementInput, metadata?: { source: string; recurrentRuleId?: string; reminderId?: string }): Promise<Movement> {
+export async function createMovement(db: DbClient, userId: string, input: CreateMovementInput, metadata?: MovementMetadata): Promise<Movement> {
   if (typeof (db as PrismaClient).$transaction === "function") return (db as PrismaClient).$transaction((tx) => createMovement(tx, userId, input, metadata));
   await db.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
   if (input.clientMutationId) {
