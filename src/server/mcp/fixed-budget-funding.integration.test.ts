@@ -132,6 +132,48 @@ describe("fixed-budget funding through MCP, temporary PostgreSQL", () => {
     expect(await db.fixedBudgetFunding.count({ where: { userId } })).toBe(1);
   });
 
+  it("remembers which envelopes were released at a reset even if protection changes later", async () => {
+    const otherId = (await db.bucket.create({ data: { userId, name: "Ordinary", currency: "ARS" } })).id;
+    const allocations = [{ bucketId: travelId, amountArs: "250000" }, { bucketId: otherId, amountArs: "100000" }];
+    const proposal = await call("preview_fixed_budget_funding", { ...protection(), allocations });
+    await call("confirm_fixed_budget_funding", { ...protection(), allocations, confirm: true,
+      previewToken: proposal.previewToken, clientMutationId: randomUUID() });
+
+    const protectedTrip = { protectedAccountIds: [], protectedBuckets: [{ bucketId: emergencyId }, { bucketId: travelId }] };
+    const reset = await call("preview_budget_reset_now", protectedTrip);
+    expect(reset).toMatchObject({
+      status: "READY_FOR_REVIEW", fixedFundingReleaseBucketIds: [otherId],
+      before: { close: { toAssignBefore: "1395000" } }, after: { close: { toAssignBefore: "1495000" } },
+    });
+    await call("confirm_budget_reset_now", {
+      protection: protectedTrip, quotedAt: reset.quotedAt, revision: reset.revision, confirm: true,
+    });
+    expect(await call("get_spendable_budget", protectedTrip)).toMatchObject({
+      toAssignArs: "1495000", deductions: { protectedArs: "1995000" },
+      buckets: [{ id: otherId, spendableArs: "0" }],
+    });
+
+    const protectReleasedInstead = { protectedAccountIds: [], protectedBuckets: [{ bucketId: emergencyId }, { bucketId: otherId }] };
+    expect(await call("get_spendable_budget", protectReleasedInstead)).toMatchObject({
+      toAssignArs: "1495000", deductions: { protectedArs: "1745000" },
+      buckets: [{ id: travelId, spendableArs: "250000" }],
+    });
+    // Even a subsequent receipt that does not release this envelope must not
+    // revive money released in the earlier reset.
+    const now = new Date();
+    const later = now;
+    const month = "2020-01";
+    await db.budgetMonthClose.create({ data: {
+      userId, month, cutoff: later, currency: "ARS", formatVersion: 1, previewHash: "f".repeat(64),
+      snapshot: { offsets: [], fixedFundingReleaseBucketIds: [] },
+    } });
+    expect(await call("get_spendable_budget", protectReleasedInstead)).toMatchObject({
+      toAssignArs: "1495000", deductions: { protectedArs: "1745000" },
+      buckets: [{ id: travelId, spendableArs: "250000" }],
+    });
+  });
+
+
   it("exposes why the legacy ARS fund write cannot stand in for fixed-budget funding", async () => {
     await call("set_fx_rate", { rate: "1700" });
     // Legacy control, NOT an implementation of the new preview. A firm ARS

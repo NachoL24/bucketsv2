@@ -11,29 +11,70 @@ export const fixedFundingAllocations = z.array(z.object({
   amountArs: z.string().regex(/^\d{1,14}(?:\.\d{1,4})?$/).pipe(z.string().refine((value) => money(value).gt(0))),
 }).strict()).min(1).max(100);
 
-/** Projection only. Native slices stay untouched for cash and payment tools. */
-export async function overlayFixedBudgetFunding(
-  tx: Prisma.TransactionClient, userId: string, overview: Overview, asOf: Date, proposedCutoff?: Date,
-): Promise<Overview> {
+type ActiveAllocation = z.infer<typeof fixedFundingAllocations>[number] & { createdAt: Date };
+
+const releaseSnapshot = z.object({ fixedFundingReleaseBucketIds: z.array(z.string().uuid()).optional() });
+type CutoffReceipt = { cutoff: Date; snapshot: unknown; inclusive: boolean };
+
+function releasedThroughByBucket(receipts: readonly CutoffReceipt[]) {
+  const through = new Map<string, number>();
+  for (const { cutoff, snapshot, inclusive } of receipts) {
+    const decoded = releaseSnapshot.parse(snapshot);
+    // Older receipts predate fixed funding and did not release any of it.
+    for (const id of decoded.fixedFundingReleaseBucketIds ?? []) {
+      through.set(id, Math.max(through.get(id) ?? -Infinity, cutoff.getTime() + (inclusive ? 1 : 0)));
+    }
+  }
+  return through;
+}
+
+export async function readActiveFixedBudgetAllocations(
+  tx: Prisma.TransactionClient, userId: string, asOf: Date,
+): Promise<ActiveAllocation[]> {
   const rows = await tx.fixedBudgetFunding.findMany({
     where: { userId, createdAt: { lte: asOf } }, select: { allocations: true, createdAt: true },
   });
-  if (rows.length === 0) return overview;
-  const latestCutoff = { where: { userId, cutoff: { lte: asOf } }, orderBy: { cutoff: "desc" }, select: { cutoff: true } } as const;
-  const [close, restart] = await Promise.all([
-    tx.budgetMonthClose.findFirst(latestCutoff), tx.budgetReset.findFirst(latestCutoff),
+  if (rows.length === 0) return [];
+  const receipts = { where: { userId, cutoff: { lte: asOf } }, select: { cutoff: true, snapshot: true } } as const;
+  const [closes, restarts] = await Promise.all([
+    tx.budgetMonthClose.findMany(receipts), tx.budgetReset.findMany(receipts),
   ]);
-  const cutoff = Math.max(close?.cutoff.getTime() ?? -Infinity, restart?.cutoff.getTime() ?? -Infinity, proposedCutoff?.getTime() ?? -Infinity);
+  const released = releasedThroughByBucket([
+    ...closes.map((row) => ({ ...row, inclusive: false })),
+    ...restarts.map((row) => ({ ...row, inclusive: true })),
+  ]);
+  return rows.flatMap(({ allocations, createdAt }) => fixedFundingAllocations.parse(allocations)
+    .filter(({ bucketId }) => createdAt.getTime() >= (released.get(bucketId) ?? -Infinity))
+    .map((allocation) => ({ ...allocation, createdAt })));
+}
+
+export function planFixedBudgetRelease(
+  overview: Overview, allocations: readonly ActiveAllocation[], cutoff: Date, protectedIds: ReadonlySet<string>, inclusive: boolean,
+) {
+  const eligible = new Set(overview.buckets.filter((bucket) => !bucket.isPaymentBucket &&
+    bucket.currency === "ARS" && !protectedIds.has(bucket.id)).map(({ id }) => id));
+  const coveredByCutoff = (row: ActiveAllocation) => eligible.has(row.bucketId) &&
+    (inclusive ? row.createdAt <= cutoff : row.createdAt < cutoff);
+  const bucketIds = [...new Set(allocations.filter(coveredByCutoff).map(({ bucketId }) => bucketId))].sort();
+  return { bucketIds, retained: allocations.filter((row) => !coveredByCutoff(row)) };
+}
+
+/** Projection only. Native slices stay untouched for cash and payment tools. */
+export function applyFixedBudgetAllocations(overview: Overview, allocations: readonly ActiveAllocation[]): Overview {
+  if (!allocations.length) return overview;
   const amounts = new Map<string, ReturnType<typeof money>>();
-  for (const row of rows) {
-    if (row.createdAt.getTime() <= cutoff) continue;
-    for (const { bucketId, amountArs } of fixedFundingAllocations.parse(row.allocations)) {
-      amounts.set(bucketId, (amounts.get(bucketId) ?? money(0)).plus(amountArs));
-    }
+  for (const { bucketId, amountArs } of allocations) {
+    amounts.set(bucketId, (amounts.get(bucketId) ?? money(0)).plus(amountArs));
   }
   return { ...overview, buckets: overview.buckets.map((bucket) => {
     const add = amounts.get(bucket.id);
     if (!add || bucket.isPaymentBucket || bucket.currency !== "ARS") return bucket;
     return { ...bucket, firm: money(bucket.firm).plus(add).toString() };
   }) };
+}
+
+export async function overlayFixedBudgetFunding(
+  tx: Prisma.TransactionClient, userId: string, overview: Overview, asOf: Date,
+): Promise<Overview> {
+  return applyFixedBudgetAllocations(overview, await readActiveFixedBudgetAllocations(tx, userId, asOf));
 }

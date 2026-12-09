@@ -9,7 +9,7 @@ import { decodeBudgetMonthCloseOffsets } from "./budget-month-close-balances";
 import { getOverview } from "./overview";
 import { readBudgetMonthCloseInstallments } from "./budget-month-close-installments";
 import { previewBudgetClose } from "./budget-close-preview";
-import { overlayFixedBudgetFunding } from "./fixed-budget-funding";
+import { applyFixedBudgetAllocations, planFixedBudgetRelease, readActiveFixedBudgetAllocations } from "./fixed-budget-funding";
 import { computeBudgetHolds } from "./budget-holds";
 import { retainCloseInstallmentFunding } from "./budget-month-close-installment-reserves";
 import { budgetCloseMonth, budgetCloseProtectionInput } from "../features/budget-close-contracts";
@@ -171,8 +171,11 @@ export async function readBudgetMonthCloseCandidate(
     : overview;
   const projection = (state: typeof overview) => previewBudgetClose(state, planned, input,
     { currency: user.defaultCurrency, timeZone: data.timeZone }, asOf, confirmedCards, contactOffsets);
-  const before = projection(await overlayFixedBudgetFunding(tx, userId, overview, asOf));
-  const after = projection(await overlayFixedBudgetFunding(tx, userId, projected, asOf, effectiveCutoff));
+  const activeFixedFunding = await readActiveFixedBudgetAllocations(tx, userId, asOf);
+  const protectedIds = new Set(input.protectedBuckets.map(({ bucketId }) => bucketId));
+  const fixedFunding = planFixedBudgetRelease(overview, activeFixedFunding, effectiveCutoff, protectedIds, false);
+  const before = projection(applyFixedBudgetAllocations(overview, activeFixedFunding));
+  const after = projection(applyFixedBudgetAllocations(projected, fixedFunding.retained));
   if (!kept || before.valuationIncomplete || after.valuationIncomplete) blockers.push("MISSING_BUDGET_REFERENCE");
   if (JSON.stringify(before.carried) !== JSON.stringify(after.carried) ||
     before.close.totalSpendableBefore !== after.close.totalSpendableBefore) blockers.push("CARRY_CHANGED");
@@ -197,7 +200,7 @@ export async function readBudgetMonthCloseCandidate(
     const state = proposedOffsets.length
       ? await getOverview(tx, userId, { asOf, ledgerThrough, proposedOffsets })
       : overview;
-    const proposal = projection(state);
+    const proposal = projection(applyFixedBudgetAllocations(state, fixedFunding.retained));
     return matchesRecordedObligations(proposal) ? {
       toAssign: proposal.close.toAssignBefore,
       planCoverageGap: proposal.close.planCoverageGapBefore,
@@ -232,7 +235,7 @@ export async function readBudgetMonthCloseCandidate(
         releasedFunding: resolutions.releasedFunding,
         remainingByEnvelope: after.close.envelopes.map(({ bucketId, remainingBefore }) => ({ bucketId, remaining: remainingBefore })),
       } : null,
-      offsets: plan.offsets, nativeCashOffsets,
+      offsets: plan.offsets, nativeCashOffsets, fixedFundingReleaseBucketIds: fixedFunding.bucketIds,
       retainedInstallmentFunding: kept?.retained ?? [],
       opening: previousClose || nextMonthReset ? null : opening,
       alreadyClosedAt: previousClose?.confirmedAt.toISOString() ?? null,

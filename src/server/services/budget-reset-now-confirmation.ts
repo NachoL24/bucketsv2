@@ -39,7 +39,7 @@ async function evaluate(tx: Prisma.TransactionClient, userId: string, args: unkn
   const ledger = await readBudgetMonthCloseLedgerRevision(tx, userId, month, new Date(+now + 1));
   const revision = digest([1, userId, month, quotedAt.toISOString(), choice, ledger, candidate.before.timeZone,
     candidate.before.reference, candidate.before.carried, candidate.before.close,
-    candidate.after.close, candidate.offsets, candidate.nativeCashOffsets, candidate.retained, candidate.nativeCash, candidate.details]);
+    candidate.after.close, candidate.fixedFundingReleaseBucketIds, candidate.offsets, candidate.nativeCashOffsets, candidate.retained, candidate.nativeCash, candidate.details]);
   return { candidate, month, revision };
 }
 
@@ -83,6 +83,7 @@ export async function confirmBudgetResetNow(db: PrismaClient, userId: string, ar
         const stored = await tx.budgetReset.create({ data: {
           userId, month, cutoff: now, confirmedAt: now, currency: candidate.before.currency, formatVersion: 1, previewHash: revision,
           snapshot: { offsets: candidate.offsets, nativeCashOffsets: candidate.nativeCashOffsets,
+            fixedFundingReleaseBucketIds: candidate.fixedFundingReleaseBucketIds,
             referenceRate: candidate.before.reference.arsPerUsd, retained: candidate.retained,
             envelopeIds: candidate.before.close.envelopes.map(row => row.bucketId),
             choiceHash, quotedAt: input.quotedAt },
