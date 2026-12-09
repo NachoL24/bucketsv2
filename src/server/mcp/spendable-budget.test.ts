@@ -216,3 +216,32 @@ it("uses a saved agreement in both previews and does not stack a same-contact sc
   await expect(handleToolCall(db, "owner", "get_spendable_budget", scenario, ["buckets:read"]))
     .resolves.toMatchObject({ toAssignArs: "740", savedContactOffsets: [] });
 });
+
+it("previews fixed ARS funding through MCP without writing balances or moving cash", async () => {
+  const tool = "preview_fixed_budget_funding";
+  const bucketId = "a0000000-0000-4000-8000-000000000001";
+  const args = { protectedAccountIds: [], protectedBuckets: [], allocations: [{ bucketId, amountArs: "250000" }] };
+  const tx = {
+    contactBudgetOffset: { findMany: vi.fn().mockResolvedValue([]) },
+    installment: { findMany: vi.fn().mockResolvedValue([]) },
+    recovery: { findMany: vi.fn().mockResolvedValue([]) },
+  };
+  const transaction = vi.fn(async (fn) => fn(tx));
+  const db = { $transaction: transaction } as unknown as PrismaClient;
+  vi.mocked(getOverview).mockResolvedValue({
+    accounts: [{ id: "usd", type: "wallet", currency: "USD", balance: "1000" }],
+    buckets: [{ id: bucketId, name: "Trip", currency: "ARS", firm: "0", available: "0", reserves: {}, isPaymentBucket: false }],
+    fxRateUsdArs: "1700", netWorth: { contactDebtByCurrency: [] },
+  } as unknown as Awaited<ReturnType<typeof getOverview>>);
+
+  expect(toolDefinitions.some((row) => row.name === tool)).toBe(true);
+  await expect(handleToolCall(db, "owner", tool, args, [])).rejects.toThrow(/buckets:read/);
+  await expect(handleToolCall(db, "owner", tool, { ...args, sourceCurrency: "USD" }, ["buckets:read"])).rejects.toThrow();
+  expect(transaction).not.toHaveBeenCalled();
+  await expect(handleToolCall(db, "owner", tool, args, ["buckets:read"])).resolves.toMatchObject({
+    currency: "ARS", canApply: true, toAssignBeforeArs: "1700000", toAssignAfterArs: "1450000",
+    buckets: [{ bucketId, amountArs: "250000", plannedAfterArs: "250000" }],
+  });
+  expect(transaction).toHaveBeenCalledTimes(1);
+  expect(transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "RepeatableRead" });
+});

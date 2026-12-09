@@ -6,6 +6,7 @@ import { agreedContactOffsetInput, agreedContactOffsetSchema, type AgreedContact
 import { readSavedContactBudgetOffsets } from "../services/saved-contact-budget-offset";
 import { readAgreedContactOffset } from "../services/budget-contact-offset";
 import { summarizeSpendableBudget } from "../services/spendable-budget";
+import { previewFixedBudgetFunding } from "../services/fixed-budget-funding-preview";
 
 import { readSavedReimbursementConfirmations } from "../services/reimbursement-confirmations";
 import { confirmation, readConfirmedCardCoverage } from "./confirmed-card-coverage";
@@ -94,4 +95,32 @@ export async function readSpendableBudget(tx: Prisma.TransactionClient, userId: 
 export async function getSpendableBudget(db: PrismaClient, userId: string, args: unknown) {
   const protection = spendableBudgetInput.parse(args);
   return db.$transaction((tx) => readSpendableBudget(tx, userId, protection), { isolationLevel: "RepeatableRead" });
+}
+
+const fixedFundingPreviewInput = spendableBudgetInput.pick({ protectedAccountIds: true, protectedBuckets: true }).extend({
+  allocations: z.array(z.object({ bucketId: z.string().uuid(), amountArs: z.string() }).strict()).min(1).max(100),
+});
+
+export const fixedFundingPreviewToolDefinition = {
+  name: "preview_fixed_budget_funding",
+  description: "Preview fixed ARS assignments to ordinary ARS spending envelopes from the pooled budget, not from a source account or currency. Supply explicitly selected savings protections as for get_spendable_budget. Includes saved card reimbursement confirmations and contact offsets. Shows the overage cleared, new spending room, estimated unassigned money and any shortfall. The amounts are a proposal only; this tool does not apply them or move money.",
+  inputSchema: {
+    type: "object", additionalProperties: false, required: ["protectedAccountIds", "protectedBuckets", "allocations"],
+    properties: {
+      protectedAccountIds: spendableBudgetToolDefinition.inputSchema.properties.protectedAccountIds,
+      protectedBuckets: spendableBudgetToolDefinition.inputSchema.properties.protectedBuckets,
+      allocations: { type: "array", minItems: 1, maxItems: 100, items: {
+        type: "object", additionalProperties: false, required: ["bucketId", "amountArs"],
+        properties: { bucketId: ids, amountArs: { type: "string" } },
+      } },
+    },
+  },
+};
+
+export async function getFixedBudgetFundingPreview(db: PrismaClient, userId: string, args: unknown) {
+  const { allocations, ...protection } = fixedFundingPreviewInput.parse(args);
+  return db.$transaction(async (tx) => {
+    const { overview, planned, confirmedCards, contactOffsets } = await readBudgetInputs(tx, userId);
+    return previewFixedBudgetFunding(overview, allocations, planned, protection, confirmedCards, contactOffsets);
+  }, { isolationLevel: "RepeatableRead" });
 }
