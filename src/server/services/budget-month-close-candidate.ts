@@ -9,10 +9,12 @@ import { decodeBudgetMonthCloseOffsets } from "./budget-month-close-balances";
 import { getOverview } from "./overview";
 import { readBudgetMonthCloseInstallments } from "./budget-month-close-installments";
 import { previewBudgetClose } from "./budget-close-preview";
+import { computeBudgetHolds } from "./budget-holds";
+import { retainCloseInstallmentFunding } from "./budget-month-close-installment-reserves";
 import { budgetCloseMonth, budgetCloseProtectionInput } from "../features/budget-close-contracts";
 import { historicalAccountAnchorInput } from "./historical-account-anchors";
 import { LEG_SELECT } from "./balances";
-import { planBudgetMonthCloseOffsets, planNativeCashCloseOffsets, planRecordedCoverageScenario, resolveCloseFunding } from "./budget-month-close-offsets";
+import { planBudgetMonthCloseOffsets, planNativeCashCloseOffsets, planCloseFundingScenario, resolveCloseFunding } from "./budget-month-close-offsets";
 
 export const budgetMonthCloseInput = budgetCloseProtectionInput.extend({
   month: budgetCloseMonth,
@@ -109,8 +111,8 @@ export async function readBudgetMonthCloseCandidate(
     accountAnchors: input.accountAnchors.length ? input.accountAnchors : undefined,
     openingPlan: { protectedBucketIds: input.protectedBuckets.map(({ bucketId }) => bucketId) },
   }), asOf);
-  const opening = data.envelopeOpening;
-  if (!data.reconstruction || !opening) throw new Error("Missing close reconstruction.");
+  const { envelopeOpening: opening, reconstruction } = data;
+  if (!reconstruction || !opening) throw new Error("Missing close reconstruction.");
   const user = await tx.user.findUniqueOrThrow({
     where: { id: userId }, select: { defaultCurrency: true, fxRateUsdArs: true },
   });
@@ -132,12 +134,21 @@ export async function readBudgetMonthCloseCandidate(
     where: { userId_month: { userId, month: data.nextMonth } }, select: { confirmedAt: true },
   });
   const resolutions = input.fundingResolution && !previousClose && !nextMonthReset
-    ? resolveCloseFunding(opening, data.reconstruction.envelopes, input.fundingResolution.allocations,
+    ? resolveCloseFunding(opening, reconstruction.envelopes, input.fundingResolution.allocations,
       input.fundingResolution.preservePostedCardCoverage)
     : undefined;
-  const plan = previousClose || nextMonthReset ? { offsets: [], blockers: [] }
+  const basePlan = previousClose || nextMonthReset ? { offsets: [], blockers: [] }
     : resolutions ?? planBudgetMonthCloseOffsets(opening);
-  const nativeCashOffsets = resolutions?.nativeCashOffsets ?? planNativeCashCloseOffsets(plan.offsets, data.reconstruction.envelopes);
+  const baseCashOffsets = resolutions?.nativeCashOffsets ?? planNativeCashCloseOffsets(basePlan.offsets, reconstruction.envelopes);
+  const { ordinary, plannedByCategory, rate } = computeBudgetHolds(overview, planned, input,
+    user.defaultCurrency, confirmedCards, undefined, contactOffsets);
+  const retain = (offsets: typeof basePlan.offsets, nativeOffsets: typeof baseCashOffsets,
+    releasedFunding: NonNullable<typeof resolutions>["releasedFunding"] = []) =>
+    retainCloseInstallmentFunding(ordinary, plannedByCategory, offsets, nativeOffsets, releasedFunding,
+      user.defaultCurrency, rate);
+  const kept = retain(basePlan.offsets, baseCashOffsets, resolutions?.releasedFunding);
+  const plan = { ...basePlan, offsets: kept?.offsets ?? basePlan.offsets };
+  const nativeCashOffsets = kept?.nativeCashOffsets ?? baseCashOffsets;
   const blockers: string[] = [];
   if (previousClose) blockers.push("ALREADY_CLOSED");
   if (nextMonthReset) blockers.push("NEXT_MONTH_ALREADY_RESET");
@@ -161,7 +172,7 @@ export async function readBudgetMonthCloseCandidate(
     { currency: user.defaultCurrency, timeZone: data.timeZone }, asOf, confirmedCards, contactOffsets);
   const before = projection(overview);
   const after = projection(projected);
-  if (before.valuationIncomplete || after.valuationIncomplete) blockers.push("MISSING_BUDGET_REFERENCE");
+  if (!kept || before.valuationIncomplete || after.valuationIncomplete) blockers.push("MISSING_BUDGET_REFERENCE");
   if (JSON.stringify(before.carried) !== JSON.stringify(after.carried) ||
     before.close.totalSpendableBefore !== after.close.totalSpendableBefore) blockers.push("CARRY_CHANGED");
   if ([...plan.offsets, ...nativeCashOffsets].some(offset => !ordinaryBuckets.has(offset.bucketId))) blockers.push("ARCHIVED_ENVELOPE_REVIEW");
@@ -175,7 +186,12 @@ export async function readBudgetMonthCloseCandidate(
   // Neither scenario invents allocation timing or changes recorded card legs.
   // Keep them separate from the confirmation path and hide an unsafe estimate.
   const estimate = async (useMaxPriorCompensation: boolean) => {
-    const proposedOffsets = planRecordedCoverageScenario(opening, useMaxPriorCompensation);
+    const priorDeficitIds = new Set(useMaxPriorCompensation
+      ? opening.envelopes.filter(row => row.priorDeficitFunding).map(row => row.id) : []);
+    const scenario = planCloseFundingScenario(opening, reconstruction.envelopes, priorDeficitIds);
+    const retainedScenario = retain(scenario.offsets, scenario.nativeCashOffsets, scenario.releasedFunding);
+    if (!retainedScenario) return null;
+    const proposedOffsets = retainedScenario.offsets;
     if (proposedOffsets.some(({ bucketId }) => !ordinaryBuckets.has(bucketId))) return null;
     const state = proposedOffsets.length
       ? await getOverview(tx, userId, { asOf, ledgerThrough, proposedOffsets })
@@ -216,11 +232,12 @@ export async function readBudgetMonthCloseCandidate(
         remainingByEnvelope: after.close.envelopes.map(({ bucketId, remainingBefore }) => ({ bucketId, remaining: remainingBefore })),
       } : null,
       offsets: plan.offsets, nativeCashOffsets,
+      retainedInstallmentFunding: kept?.retained ?? [],
       opening: previousClose || nextMonthReset ? null : opening,
       alreadyClosedAt: previousClose?.confirmedAt.toISOString() ?? null,
       // Store null rather than relying on JSON's behavior for undefined.
       accountComparison: data.accountComparison ?? null,
-      cardActivity: data.reconstruction.cardActivity,
+      cardActivity: reconstruction.cardActivity,
       installments,
       currentBudget: {
         currency: user.defaultCurrency,
