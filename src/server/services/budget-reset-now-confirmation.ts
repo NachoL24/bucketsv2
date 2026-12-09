@@ -33,7 +33,7 @@ async function evaluate(tx: Prisma.TransactionClient, userId: string, args: unkn
   const choice = protectionChoice(args);
   const candidate = await readBudgetResetNowCandidate(tx, userId, choice, now);
   const month = candidate.before.currentMonth;
-  if (candidate.status !== "READY_FOR_REVIEW" || !candidate.offsets.length) {
+  if (candidate.status !== "READY_FOR_REVIEW" || (!candidate.offsets.length && !candidate.fixedFundingReleased)) {
     return { candidate, month, revision: null };
   }
   const ledger = await readBudgetMonthCloseLedgerRevision(tx, userId, month, new Date(+now + 1));

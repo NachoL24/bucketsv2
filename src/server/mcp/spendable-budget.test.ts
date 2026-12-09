@@ -13,7 +13,7 @@ it("registers the MCP tool with read scope and fetches one coherent user snapsho
   const tool = "get_spendable_budget";
   expect(toolDefinitions.some((row) => row.name === tool)).toBe(true);
   const getInstallments = vi.fn().mockResolvedValue([]);
-  const tx = { contactBudgetOffset: { findMany: vi.fn().mockResolvedValue([]) }, installment: { findMany: getInstallments }, recovery: { findMany: vi.fn().mockResolvedValue([]) } };
+  const tx = { fixedBudgetFunding: { findMany: vi.fn().mockResolvedValue([]) }, contactBudgetOffset: { findMany: vi.fn().mockResolvedValue([]) }, installment: { findMany: getInstallments }, recovery: { findMany: vi.fn().mockResolvedValue([]) } };
   const transaction = vi.fn(async (fn) => fn(tx));
   const db = { $transaction: transaction } as unknown as PrismaClient;
   vi.mocked(getOverview).mockResolvedValue({
@@ -46,7 +46,7 @@ it("uses the saved statement and confirmation, and never adds a request override
         accountTo: card,
         cardStatementEntry: { kind: "charge", statement: { accountId: "card", closedOn: new Date("2026-12-30"), dueOn: new Date("2027-01-08") } },
       } }]);
-    const tx = { contactBudgetOffset: { findMany: vi.fn().mockResolvedValue([]) }, installment: { findMany: vi.fn().mockResolvedValue([]) }, recovery: { findMany }, movement: { findMany: vi.fn().mockResolvedValue([]) } };
+    const tx = { fixedBudgetFunding: { findMany: vi.fn().mockResolvedValue([]) }, contactBudgetOffset: { findMany: vi.fn().mockResolvedValue([]) }, installment: { findMany: vi.fn().mockResolvedValue([]) }, recovery: { findMany }, movement: { findMany: vi.fn().mockResolvedValue([]) } };
     const db = { $transaction: vi.fn(async (fn) => fn(tx)) } as unknown as PrismaClient;
     vi.mocked(getOverview).mockResolvedValue({
       accounts: [{ id: "cash", type: "bank", currency: "ARS", balance: "500000" },
@@ -90,7 +90,7 @@ it.each([
       accountTo: card,
       cardStatementEntry: { kind: "charge", statement: { accountId: "card", closedOn: new Date("2026-12-30"), dueOn: new Date("2027-01-08") } },
     } }];
-    const tx = { contactBudgetOffset: { findMany: vi.fn().mockResolvedValue([]) },
+    const tx = { fixedBudgetFunding: { findMany: vi.fn().mockResolvedValue([]) }, contactBudgetOffset: { findMany: vi.fn().mockResolvedValue([]) },
       user: { findUniqueOrThrow: vi.fn().mockResolvedValue({ defaultCurrency: "ARS", timezone: "America/Argentina/Buenos_Aires" }) },
       installment: { findMany: vi.fn(async () => {
         // Both entry points already captured asOf; simulate midnight before reading saved confirmations.
@@ -133,7 +133,7 @@ it("previews only the three explicitly matched contact-paid purchases in both bu
       sourceMovement: { source: "mcp", type: "contact_expense", recoveries: [] },
     })),
   ]);
-  const tx = { contactBudgetOffset: { findMany: vi.fn().mockResolvedValue([]) },
+  const tx = { fixedBudgetFunding: { findMany: vi.fn().mockResolvedValue([]) }, contactBudgetOffset: { findMany: vi.fn().mockResolvedValue([]) },
     user: { findUniqueOrThrow: vi.fn().mockResolvedValue({ defaultCurrency: "ARS", timezone: "America/Argentina/Buenos_Aires" }) },
     installment: { findMany: vi.fn().mockResolvedValue([]) },
     recovery: { findMany: vi.fn().mockResolvedValue([]) },
@@ -191,7 +191,7 @@ it.each([
 it("uses a saved agreement in both previews and does not stack a same-contact scenario", async () => {
   const contactId = "a0000000-0000-4000-8000-000000000001";
   const payable = "b0000000-0000-4000-8000-000000000001";
-  const tx = {
+  const tx = { fixedBudgetFunding: { findMany: vi.fn().mockResolvedValue([]) },
     user: { findUniqueOrThrow: vi.fn().mockResolvedValue({ defaultCurrency: "ARS", timezone: "America/Argentina/Buenos_Aires" }) },
     installment: { findMany: vi.fn().mockResolvedValue([]) },
     recovery: { findMany: vi.fn().mockResolvedValue([]) },
@@ -221,7 +221,7 @@ it("previews fixed ARS funding through MCP without writing balances or moving ca
   const tool = "preview_fixed_budget_funding";
   const bucketId = "a0000000-0000-4000-8000-000000000001";
   const args = { protectedAccountIds: [], protectedBuckets: [], allocations: [{ bucketId, amountArs: "250000" }] };
-  const tx = {
+  const tx = { fixedBudgetFunding: { findMany: vi.fn().mockResolvedValue([]) },
     contactBudgetOffset: { findMany: vi.fn().mockResolvedValue([]) },
     installment: { findMany: vi.fn().mockResolvedValue([]) },
     recovery: { findMany: vi.fn().mockResolvedValue([]) },

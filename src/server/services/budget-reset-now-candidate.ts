@@ -8,6 +8,7 @@ import { planBudgetResetNow } from "./budget-reset-now-plan";
 import { keepInstallmentFunds } from "./budget-reset-now-reserves";
 import { decodeBudgetMonthCloseOffsets } from "./budget-month-close-balances";
 import { getOverview } from "./overview";
+import { overlayFixedBudgetFunding } from "./fixed-budget-funding";
 
 // Internal exact simulation. This interface cannot change the ledger.
 export async function readBudgetResetNowCandidate(
@@ -21,7 +22,8 @@ export async function readBudgetResetNowCandidate(
   const ledgerThrough = { instant: asOf, periodStart: new Date(`${currentMonth}-01T00:00:00.000Z`) };
   const { overview, planned, confirmedCards, contactOffsets } =
     await readBudgetInputs(tx, userId, [], true, asOf, undefined, ledgerThrough, true);
-  const before = previewBudgetClose(overview, planned, protection, { currency, timeZone }, asOf, confirmedCards, contactOffsets);
+  const withFixedFunding = await overlayFixedBudgetFunding(tx, userId, overview, asOf);
+  const before = previewBudgetClose(withFixedFunding, planned, protection, { currency, timeZone }, asOf, confirmedCards, contactOffsets);
   if (before.valuationIncomplete) return { status: "MISSING_BUDGET_REFERENCE" as const, before };
   const { ordinary, plannedByCategory, rate } = computeBudgetHolds(overview, planned, protection, currency, confirmedCards, undefined, contactOffsets);
   const protectedIds = new Set(protection.protectedBuckets.map(row => row.bucketId));
@@ -70,7 +72,9 @@ export async function readBudgetResetNowCandidate(
     nativeAdjustments: offsets.filter(row => row.bucketId === id).map(({ currency, amount }) => ({ currency, amount })),
     keptForInstallments: retained.get(id) ?? {},
   }));
-  return { status: safe ? "READY_FOR_REVIEW" as const : "DIFFERENCE_REQUIRES_REVIEW" as const,
+  const fixedFundingReleased = withFixedFunding.buckets.some((bucket, index) =>
+    !bucket.isPaymentBucket && !protectedIds.has(bucket.id) && bucket.firm !== overview.buckets[index]?.firm);
+  return { fixedFundingReleased, status: safe ? "READY_FOR_REVIEW" as const : "DIFFERENCE_REQUIRES_REVIEW" as const,
     before, after, offsets, nativeCashOffsets, retained: Object.fromEntries(retained), details,
     nativeCash: { before: overview.toAssign, after: projected.toAssign } };
 }

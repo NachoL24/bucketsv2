@@ -62,6 +62,76 @@ describe("fixed-budget funding through MCP, temporary PostgreSQL", () => {
     });
   });
 
+  it("confirms once, spends only once, and never creates peso cash or a native card reserve", async () => {
+    const before = await ledger();
+    const proposal = await preview("250000");
+    const request = { ...protection(), allocations: [{ bucketId: travelId, amountArs: "250000" }],
+      confirm: true, previewToken: proposal.previewToken, clientMutationId: randomUUID() };
+    const [applied, replay] = await Promise.all([call("confirm_fixed_budget_funding", request), call("confirm_fixed_budget_funding", request)]);
+    expect(replay).toEqual(applied);
+    await expect(call("confirm_fixed_budget_funding", { ...request, allocations: [{ bucketId: travelId, amountArs: "250001" }] })).rejects.toThrow("otro fondeo");
+    await expect(call("confirm_fixed_budget_funding", { ...request, clientMutationId: randomUUID() })).rejects.toThrow("presupuesto cambió");
+    expect(await ledger()).toEqual(before);
+    expect(await db.fixedBudgetFunding.count({ where: { userId } })).toBe(1);
+    expect(await budget()).toMatchObject({ toAssignArs: "1495000", buckets: [{ id: travelId, spendableArs: "250000" }] });
+
+    await call("set_fx_rate", { rate: "1700" });
+    expect(await budget()).toMatchObject({ toAssignArs: "1450000", buckets: [{ id: travelId, spendableArs: "250000" }] });
+    await call("create_movement", { type: "credit_expense", accountToId: cardId, bucketId: travelId, amountTo: "250000" });
+    expect(await budget()).toMatchObject({
+      toAssignArs: "1450000", deductions: { postedCardDebtArs: "250000", protectedArs: "1700000" },
+      buckets: [{ id: travelId, spendableArs: "0" }],
+    });
+    expect(await call("get_bucket_detail", { id: paymentBucketId })).toMatchObject({ firm: "0" });
+    const payment = { accountFromId: bankId, accountToId: cardId, amount: "250000",
+      occurredAt: new Date().toISOString(), useFreeFunds: true };
+    const paymentBefore = await call("preview_card_payment", payment);
+    expect(paymentBefore).toMatchObject({ insufficientAccount: true, before: { account: "0", firm: "0" } });
+    await call("create_movement", { type: "exchange", accountFromId: walletId, accountToId: bankId,
+      amountFrom: "150", amountTo: "255000", rate: "1700" });
+    const ready = await call("preview_card_payment", payment);
+    expect(ready).toMatchObject({ insufficientAccount: false, cover: "250000", before: { account: "255000", firm: "0" } });
+    await call("register_card_payment", { ...payment, previewToken: ready.previewToken, clientMutationId: randomUUID() });
+    expect(await ledger()).toMatchObject({ wallet: "1850", bank: "5000", card: "0" });
+    expect(await budget()).toMatchObject({
+      toAssignArs: "1450000", deductions: { postedCardDebtArs: "0", protectedArs: "1700000" },
+      buckets: [{ id: travelId, spendableArs: "0" }],
+    });
+  });
+
+  it("rejects an old preview after recotization and a fresh preview that does not fit", async () => {
+    const request = { ...protection(), allocations: [{ bucketId: travelId, amountArs: "1720000" }],
+      confirm: true, previewToken: (await preview("1720000")).previewToken, clientMutationId: randomUUID() };
+    await call("set_fx_rate", { rate: "1700" });
+    const before = await ledger();
+    await expect(call("confirm_fixed_budget_funding", request)).rejects.toThrow("presupuesto cambió");
+    await expect(call("confirm_fixed_budget_funding", { ...request, previewToken: (await preview("1720000")).previewToken }))
+      .rejects.toThrow("presupuesto no alcanza");
+    expect(await ledger()).toEqual(before);
+    expect(await db.fixedBudgetFunding.count({ where: { userId } })).toBe(0);
+  });
+
+  it("releases fixed ordinary assignments on a real budget reset without creating native offsets", async () => {
+    const before = await ledger();
+    const proposal = await preview("250000");
+    await call("confirm_fixed_budget_funding", { ...protection(), allocations: [{ bucketId: travelId, amountArs: "250000" }],
+      confirm: true, previewToken: proposal.previewToken, clientMutationId: randomUUID() });
+    const restart = await call("preview_budget_reset_now", protection());
+    expect(restart).toMatchObject({
+      status: "READY_FOR_REVIEW", fixedFundingReleased: true, offsets: [],
+      before: { close: { toAssignBefore: "1495000" } },
+      after: { close: { toAssignBefore: "1745000" } },
+    });
+    await call("confirm_budget_reset_now", {
+      protection: protection(), quotedAt: restart.quotedAt, revision: restart.revision, confirm: true,
+    });
+    expect(await budget()).toMatchObject({
+      toAssignArs: "1745000", buckets: [{ id: travelId, spendableArs: "0" }],
+    });
+    expect(await ledger()).toEqual(before);
+    expect(await db.fixedBudgetFunding.count({ where: { userId } })).toBe(1);
+  });
+
   it("exposes why the legacy ARS fund write cannot stand in for fixed-budget funding", async () => {
     await call("set_fx_rate", { rate: "1700" });
     // Legacy control, NOT an implementation of the new preview. A firm ARS

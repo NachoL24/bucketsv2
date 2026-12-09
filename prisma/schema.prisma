@@ -111,6 +111,7 @@ model User {
   budgetCloseDrafts    BudgetCloseDraft[]
   budgetMonthCloses    BudgetMonthClose[]
   budgetResets         BudgetReset[]
+  fixedBudgetFundings  FixedBudgetFunding[]
 
   @@map("users")
 }
@@ -810,4 +811,20 @@ model ContactBudgetOffset {
   @@unique([userId, previewToken], map: "contact_budget_offsets_user_token_key")
   @@index([userId, cancelledAt], map: "contact_budget_offsets_user_cancelled_idx")
   @@map("contact_budget_offsets")
+}
+
+// Planning assignments in ARS, never a native bucket period or bank movement.
+model FixedBudgetFunding {
+  userId       String   @map("user_id") @db.Uuid
+  mutationId   String   @map("mutation_id") @db.Uuid
+  previewToken String   @map("preview_token") @db.VarChar(64)
+  signature    String   @db.VarChar(64)
+  allocations  Json
+  result       Json
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, mutationId])
+  @@index([userId, createdAt])
+  @@map("fixed_budget_fundings")
 }

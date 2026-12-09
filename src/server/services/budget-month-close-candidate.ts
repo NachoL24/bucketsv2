@@ -9,6 +9,7 @@ import { decodeBudgetMonthCloseOffsets } from "./budget-month-close-balances";
 import { getOverview } from "./overview";
 import { readBudgetMonthCloseInstallments } from "./budget-month-close-installments";
 import { previewBudgetClose } from "./budget-close-preview";
+import { overlayFixedBudgetFunding } from "./fixed-budget-funding";
 import { computeBudgetHolds } from "./budget-holds";
 import { retainCloseInstallmentFunding } from "./budget-month-close-installment-reserves";
 import { budgetCloseMonth, budgetCloseProtectionInput } from "../features/budget-close-contracts";
@@ -170,8 +171,8 @@ export async function readBudgetMonthCloseCandidate(
     : overview;
   const projection = (state: typeof overview) => previewBudgetClose(state, planned, input,
     { currency: user.defaultCurrency, timeZone: data.timeZone }, asOf, confirmedCards, contactOffsets);
-  const before = projection(overview);
-  const after = projection(projected);
+  const before = projection(await overlayFixedBudgetFunding(tx, userId, overview, asOf));
+  const after = projection(await overlayFixedBudgetFunding(tx, userId, projected, asOf, effectiveCutoff));
   if (!kept || before.valuationIncomplete || after.valuationIncomplete) blockers.push("MISSING_BUDGET_REFERENCE");
   if (JSON.stringify(before.carried) !== JSON.stringify(after.carried) ||
     before.close.totalSpendableBefore !== after.close.totalSpendableBefore) blockers.push("CARRY_CHANGED");
