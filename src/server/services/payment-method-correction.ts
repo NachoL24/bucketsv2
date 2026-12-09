@@ -1,3 +1,4 @@
+import { assertNotNoncashReconciled } from "./noncash-reconciliation";
 import { createHash } from "node:crypto";
 import Decimal from "decimal.js";
 import { z } from "zod";
@@ -118,6 +119,7 @@ export async function correctPaymentMethod(db: PrismaClient, userId: string, raw
     const plan = await prepare(tx, userId, input);
     if (plan.preview.snapshot !== input.snapshot) throw new TRPCError({ code: "CONFLICT", message: "Los saldos o el gasto cambiaron. Revisá una nueva vista previa." });
     const m = plan.movement;
+    await assertNotNoncashReconciled(tx, userId, m.id);
     const before = { type: m.type, accountFromId: m.accountFromId, accountToId: m.accountToId, amountFrom: m.amountFrom?.toString(),
       amountTo: m.amountTo?.toString() ?? null, currencyFrom: m.currencyFrom, currencyTo: m.currencyTo, bucketToId: m.bucketToId };
     const after = { type: "credit_expense" as const, accountFromId: null, amountFrom: null, currencyFrom: null,

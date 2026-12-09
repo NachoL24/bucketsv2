@@ -1,3 +1,4 @@
+import { NONCASH_RECONCILIATION } from "@/lib/noncash-reconciliation";
 import Decimal from "decimal.js";
 export const neutralFinancialSources = new Set([
   "recovery",
@@ -15,6 +16,8 @@ export function personalCost(row: {
   currencyTo: string | null;
   bucket?: { currency: string } | null;
 }) {
+  if (row.source === NONCASH_RECONCILIATION && row.bucket)
+    return { currency: row.bucket.currency, amount: new Decimal(row.bucketDelta?.toString() ?? "0").negated() };
   if (row.source === "recovery_cancellation" && row.currencyTo)
     return { currency: row.currencyTo, amount: new Decimal(row.amountTo?.toString() ?? "0") };
   if (row.type === "purchase_refund") {

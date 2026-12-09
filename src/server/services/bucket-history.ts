@@ -1,3 +1,4 @@
+import { NONCASH_RECONCILIATION } from "@/lib/noncash-reconciliation";
 import Decimal from "decimal.js";
 
 import { money, fxConvert } from "@/lib/money";
@@ -46,6 +47,7 @@ function spentAmount(m: MovementRow, bucketCurrency?: string): Decimal {
   // Cualquier tipo con bucketDelta explícito es "marcado": expense con split tiene
   // bucketDelta = −(mi parte) y reserveDelta null → debe usar |bucketDelta|, no amountFrom.
   // Un expense viejo sin split tiene bucketDelta = −amountFrom → |bucketDelta| = amountFrom → mismo resultado.
+  if (m.source === NONCASH_RECONCILIATION) return money(String(m.bucketDelta ?? "0")).negated();
   const marked = (m.type === "expense" || m.type === "credit_expense" || m.source === "recovery_cancellation") && hasCategorySliceBreakdown(m);
   if (marked && bucketCurrency) {
     const firm = money(String(m.bucketDelta ?? "0")).abs();

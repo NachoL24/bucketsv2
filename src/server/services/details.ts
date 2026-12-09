@@ -1,3 +1,4 @@
+import { NONCASH_RECONCILIATION } from "@/lib/noncash-reconciliation";
 import { applyBudgetMonthCloseOffsets, readBudgetMonthCloseOffsets } from "./budget-month-close-balances";
 import type { Currency, Prisma, PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
@@ -176,6 +177,7 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
         description: true,
         type: true,
         source: true,
+        notes: true,
         accountFromId: true,
         accountToId: true,
         amountFrom: true,
@@ -265,6 +267,11 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
       .filter(([, amount]) => !amount.isZero())
       .map(([currency, amount]) => ({ currency, amount: amount.toString() })),
     debt,
+    noncashReconciliations: movements.flatMap(row => {
+      if (row.source !== NONCASH_RECONCILIATION || !row.notes) return [];
+      const { input, amounts, month } = JSON.parse(row.notes);
+      return [{ id: row.id, month, input, amounts }];
+    }),
     fxRateUsdArs: fxRef,
     movements: movements.map((movement) => {
       let firmDelta: string | null = null;
