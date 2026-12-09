@@ -1,3 +1,5 @@
+import { confirmNoncashReconciliation, previewNoncashReconciliation } from "../services/noncash-reconciliation";
+import { noncashReconciliationTools } from "./noncash-reconciliation";
 import { confirmBudgetResetNow, quoteBudgetResetNow } from "../services/budget-reset-now-confirmation";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { reimbursementConfirmationTools, handleReimbursementConfirmationTool } from "./reimbursement-confirmations";
@@ -49,6 +51,7 @@ export const toolDefinitions = [
   ...budgetCloseDraftToolDefinitions,
   ...contactBudgetOffsetToolDefinitions,
   ...contactReceiptTools,
+  ...noncashReconciliationTools,
   budgetCloseCutoffToolDefinition,
   budgetMonthCloseCandidateToolDefinition,
   confirmBudgetMonthCloseToolDefinition,
@@ -599,6 +602,8 @@ export async function handleToolCall(
 ): Promise<any> {
   assertToolScope(toolName, scopes);
   switch (toolName) {
+    case "preview_noncash_reconciliation": return previewNoncashReconciliation(db, userId, args);
+    case "confirm_noncash_reconciliation": return confirmNoncashReconciliation(db, userId, args);
     case "preview_budget_reset_now": return quoteBudgetResetNow(db, userId, args);
     case "confirm_budget_reset_now": return confirmBudgetResetNow(db, userId, args);
     case "list_reimbursement_confirmations":

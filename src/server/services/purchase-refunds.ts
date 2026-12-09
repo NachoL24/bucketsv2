@@ -1,3 +1,4 @@
+import { assertNotNoncashReconciled } from "./noncash-reconciliation";
 import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import Decimal from "decimal.js";
@@ -58,6 +59,7 @@ export async function createPurchaseRefund(db: PrismaClient, userId: string, raw
         throw new TRPCError({ code: "CONFLICT", message: "La clave sólo puede reutilizarse para el mismo reintegro." });
       return receipt.result as PurchaseRefundResult;
     }
+    await assertNotNoncashReconciled(tx, userId, input.purchaseId);
     const purchase = await tx.movement.findFirst({
       where: { id: input.purchaseId, userId },
       include: { convertedSeries: true, accountFrom: true, accountTo: true, contactLedgerEntries: true, recoveries: true, purchaseRefunds: true },

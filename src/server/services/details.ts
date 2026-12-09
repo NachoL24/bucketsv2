@@ -1,3 +1,4 @@
+import { NONCASH_RECONCILIATION } from "@/lib/noncash-reconciliation";
 import { applyBudgetMonthCloseOffsets, readBudgetMonthCloseOffsets } from "./budget-month-close-balances";
 import type { Currency, Prisma, PrismaClient } from "@prisma/client";
 import { TRPCError } from "@trpc/server";
@@ -176,6 +177,7 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
         description: true,
         type: true,
         source: true,
+        notes: true,
         accountFromId: true,
         accountToId: true,
         amountFrom: true,
@@ -265,6 +267,11 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
       .filter(([, amount]) => !amount.isZero())
       .map(([currency, amount]) => ({ currency, amount: amount.toString() })),
     debt,
+    noncashReconciliations: movements.flatMap(row => {
+      if (row.source !== NONCASH_RECONCILIATION || !row.notes) return [];
+      const { input, amounts, month } = JSON.parse(row.notes);
+      return [{ id: row.id, month, input, amounts }];
+    }),
     fxRateUsdArs: fxRef,
     movements: movements.map((movement) => {
       let firmDelta: string | null = null;
@@ -276,7 +283,7 @@ export async function bucketDetailForUser(db: DbClient, userId: string, id: stri
         const reserve = Object.entries(effects.reserves).find(([, amount]) => !amount.isZero());
         reserveDelta = reserve?.[1].toString() ?? null;
         reserveCurrency = (reserve?.[0] as Currency | undefined) ?? null;
-      } else if (movement.bucketDelta !== null) {
+      } else if (movement.source !== NONCASH_RECONCILIATION && movement.bucketDelta !== null) {
         const raw = money(movement.bucketDelta.toString());
         firmDelta = raw.isZero() && reserveDelta !== null ? null : movement.type === "bucket_transfer"
           ? (movement.bucketToId === bucket.id ? raw : raw.neg()).toString()

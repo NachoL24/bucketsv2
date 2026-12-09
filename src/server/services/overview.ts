@@ -160,7 +160,7 @@ export async function getOverview(db: PrismaClient | Prisma.TransactionClient, u
   }));
 
   // Solo los efectos ya liquidados en cuentas reales impactan Para asignar.
-  // credit_expense queda afuera: es deuda/faltante, no consumo de efectivo.
+  // Deuda y conciliaciones sin efectivo no entran en esta proyección de caja.
   const settledEffByCcy = bucketEffectsByCurrency(
     legs.filter((leg) => !isCreditBudgetEffect(leg)),
     buckets.map((b) => ({ id: b.id, currency: b.currency })),

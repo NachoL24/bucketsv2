@@ -1,7 +1,10 @@
+import { NONCASH_RECONCILIATION } from "@/lib/noncash-reconciliation";
 import { CARD_PAYMENT, CARD_PAYMENT_REVERSAL, CARD_PAYMENT_FX_LINK } from "@/lib/card-payment";
 import { TRPCError } from "@trpc/server";
 import type { PrismaClient } from "@prisma/client";
 import { PAYMENT_CORRECTION, PAYMENT_RECOVERY_FUNDING } from "./payment-method-correction";
+import { bucketPeriodKey } from "./buckets";
+import { assertNotNoncashReconciled } from "./noncash-reconciliation";
 import { PAYMENT_RESERVE_RELEASE } from "./payment-reserve-release";
 
 /** Registered receipts and their funding are immutable until a compensating reversal exists. */
@@ -10,7 +13,7 @@ export async function deleteMovement(db: PrismaClient, userId: string, id: strin
     await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
     const movement = await tx.movement.findFirst({
       where: { id, userId },
-      select: { type: true, purchaseRefunds: { select: { id: true } }, ruleAudits: { select: { id: true } }, installment: { select: { id: true } }, source: true, settledRecoveries: { select: { id: true } }, recoveries: { where: { status: { in: ["settled", "cancelled"] } }, select: { id: true } } },
+      select: { type: true, occurredAt: true, purchaseRefunds: { select: { id: true } }, ruleAudits: { select: { id: true } }, installment: { select: { id: true } }, source: true, settledRecoveries: { select: { id: true } }, recoveries: { where: { status: { in: ["settled", "cancelled"] } }, select: { id: true } } },
     });
     if (movement && ["installment_deferral", "installment_posting"].includes(movement.source))
       throw new TRPCError({ code: "BAD_REQUEST", message: "El diferimiento y sus cuotas se conservan para auditoría; requieren una reversión contable." });
@@ -18,6 +21,21 @@ export async function deleteMovement(db: PrismaClient, userId: string, id: strin
     if ([CARD_PAYMENT, CARD_PAYMENT_REVERSAL, CARD_PAYMENT_FX_LINK].includes(movement.source)) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "El pago y sus ajustes se conservan para auditoría. Usá Revertir pago." });
     }
+    if (movement.source === NONCASH_RECONCILIATION) {
+      const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
+      const month = bucketPeriodKey(movement.occurredAt, user.timezone).slice(0, 7);
+      const where = { userId_month: { userId, month } };
+      const [close, reset] = await Promise.all([
+        tx.budgetMonthClose.findUnique({ where, select: { month: true } }),
+        tx.budgetReset.findUnique({ where, select: { cutoff: true } }),
+      ]);
+      if (month !== bucketPeriodKey(new Date(), user.timezone).slice(0, 7) ||
+        close || (reset && movement.occurredAt <= reset.cutoff))
+        throw new TRPCError({ code: "BAD_REQUEST", message: "No se puede quitar una conciliación después de cerrar o reiniciar ese mes." });
+      await tx.movement.delete({ where: { id } });
+      return { id };
+    }
+    await assertNotNoncashReconciled(tx, userId, id);
     if (movement.source === PAYMENT_RESERVE_RELEASE) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "La liberación de reserva se conserva para auditoría y no puede borrarse." });
     }

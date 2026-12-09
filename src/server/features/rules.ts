@@ -1,3 +1,4 @@
+import { assertNotNoncashReconciled } from "@/server/services/noncash-reconciliation";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import Decimal from "decimal.js";
@@ -302,6 +303,7 @@ export async function correctClassification(
       : null;
     if (own.lt(total) && !contact)
       return invalid("Elegí el contacto que debe la diferencia.");
+    await assertNotNoncashReconciled(tx, userId, movement.id);
     const before = {
       bucketId: movement.bucketId,
       bucketDelta: movement.bucketDelta?.toString() ?? null,
