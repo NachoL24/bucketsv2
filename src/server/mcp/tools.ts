@@ -1,3 +1,4 @@
+import { handleWealthTool, wealthTools } from "./wealth";
 import { confirmNoncashReconciliation, previewNoncashReconciliation } from "../services/noncash-reconciliation";
 import { noncashReconciliationTools } from "./noncash-reconciliation";
 import { confirmBudgetResetNow, quoteBudgetResetNow } from "../services/budget-reset-now-confirmation";
@@ -44,6 +45,7 @@ import { correctPaymentMethod, paymentCorrectionOptions, previewPaymentCorrectio
 // ─── Tool Definitions & Schemas ──────────────────────────────────────────────
 
 export const toolDefinitions = [
+  ...wealthTools,
   ...cardStatementTools,
   ...reimbursementConfirmationTools,
   budgetReimbursementProjectionToolDefinition,
@@ -604,6 +606,10 @@ export async function handleToolCall(
 ): Promise<any> {
   assertToolScope(toolName, scopes);
   switch (toolName) {
+    case "get_wealth":
+    case "create_wealth_asset":
+    case "update_wealth_asset":
+    case "archive_wealth_asset": return handleWealthTool(db, userId, toolName, args);
     case "preview_noncash_reconciliation": return previewNoncashReconciliation(db, userId, args);
     case "confirm_noncash_reconciliation": return confirmNoncashReconciliation(db, userId, args);
     case "preview_budget_reset_now": return quoteBudgetResetNow(db, userId, args);

@@ -3,6 +3,7 @@ import { contactRouter } from "./routers/contact";
 import { bucketRouter } from "./routers/bucket";
 import { movementRouter } from "./routers/movement";
 import { overviewRouter } from "./routers/overview";
+import { wealthRouter } from "./routers/wealth";
 import { recoveryRouter } from "./routers/recovery";
 import { recurrentRuleRouter } from "./routers/recurrent-rule";
 import { userRouter } from "./routers/user";
@@ -16,6 +17,7 @@ export const appRouter = router({
   bucket: bucketRouter,
   movement: movementRouter,
   overview: overviewRouter,
+  wealth: wealthRouter,
   recurrentRule: recurrentRuleRouter,
   recovery: recoveryRouter,
 });
