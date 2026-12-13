@@ -99,7 +99,12 @@ export function calculateWealth(financial: readonly MoneyRow[], unposted: readon
   return { rows, fxRateUsdArs: usableRate?.toString() ?? null, totalArs: equivalent("ARS"), totalUsd: equivalent("USD") };
 }
 
-export async function getWealth(db: Db, userId: string) {
+export function getWealth(db: PrismaClient, userId: string) {
+  // Posting a planned installment changes both lists atomically; query one snapshot.
+  return db.$transaction(tx => readWealth(tx, userId), { isolationLevel: "RepeatableRead" });
+}
+
+async function readWealth(db: Prisma.TransactionClient, userId: string) {
   const [overview, goods, pending] = await Promise.all([
     getOverview(db, userId),
     db.wealthAsset.findMany({ where: { userId, archivedAt: null }, orderBy: [{ valuedOn: "desc" }, { id: "asc" }] }),

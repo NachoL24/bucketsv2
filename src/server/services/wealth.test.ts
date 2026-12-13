@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import { describe, expect, it, vi } from "vitest";
+import { calculateNetWorth } from "./balances";
 import { requiredToolScope } from "../mcp/scopes";
 import { archiveWealthAsset, calculateWealth, updateWealthAsset, wealthAssetInput } from "./wealth";
 
@@ -21,6 +22,18 @@ describe("non-cash wealth", () => {
     const assets = [{ ...example }];
     expect(calculateWealth(financial, [], assets, null)).toMatchObject({ totalArs: null, totalUsd: null });
     expect(calculateWealth(financial, [], assets, "1500")).toMatchObject({ totalArs: "1495", totalUsd: "0.9967" });
+  });
+
+  it("preserves financial net worth when an owed reimbursement becomes bank cash", () => {
+    const card = { type: "credit_card", currency: "ARS", balance: "60" };
+    const before = calculateNetWorth([{ type: "bank", currency: "ARS", balance: "90" }, card], null, {
+      contactCreditByCurrency: [{ currency: "ARS", amount: "60" }],
+    });
+    const after = calculateNetWorth([{ type: "bank", currency: "ARS", balance: "150" }, card], null);
+    const goods = [{ currency: "ARS", resaleValue: "50", debtKind: "already_recorded", debtAmount: null }] as const;
+    expect(calculateWealth(before.netWorthByCurrency, [], goods, null).totalArs).toBe("140");
+    expect(calculateWealth(after.netWorthByCurrency, [], goods, null).totalArs).toBe("140");
+    expect(calculateWealth([], [], [example], null).rows[0].goodsNet).toBe("-20");
   });
 
   it("requires valid valuation dates and only accepts liability data for external debt", () => {
