@@ -287,6 +287,31 @@ describe("shared contact settlements", () => {
 });
 
 describe("outgoing contact payments through MCP", () => {
+  it("records consecutive historical payments after offsetting the first", async () => {
+    await db.user.update({ where: { id: userId }, data: { timezone: "America/Argentina/Buenos_Aires" } });
+    await createMovement(db, userId, {
+      type: "contact_expense", contactId, bucketId, amount: "100", bucketAmount: "100",
+      occurredAt: "2025-05-14T12:00:00-03:00",
+    });
+    await createMovement(db, userId, {
+      type: "expense", accountFromId: accountId, bucketId, amountFrom: "30", bucketAmount: "10",
+      sharedWith: "Synthetic Cami", occurredAt: "2025-05-14T18:00:00-03:00",
+    });
+    const first = {
+      contactId, accountId, currency: "ARS", amount: "30", netMutual: true,
+      occurredAt: "2025-05-15", reason: "Example partial payment", clientMutationId: randomUUID(),
+    };
+    const pay = async (input: typeof first) => {
+      const preview = await handleToolCall(db, userId, "preview_contact_payment", input);
+      return handleToolCall(db, userId, "confirm_contact_payment", { payment: preview.payment, previewToken: preview.previewToken });
+    };
+    expect(await pay(first)).toMatchObject({ reciprocalOffset: "20" });
+    const second = { ...first, netMutual: false, amount: "50", occurredAt: "2025-05-16", clientMutationId: randomUUID() };
+    expect(await pay(second)).toMatchObject({ amount: "50", occurredAt: "2025-05-16T15:00:00.000Z" });
+    expect(await balance()).toMatchObject({ debt: "0", credit: "0" });
+    expect((await accountBalanceFor(db, accountId)).toString()).toBe("890");
+  });
+
   it("posts the actual local day, debits the net once, and clears a card recovery without charging the bucket", async () => {
     await db.user.update({ where: { id: userId }, data: { timezone: "America/Argentina/Buenos_Aires" } });
     await db.contact.update({ where: { id: contactId }, data: { name: "Example payee", normalizedName: "example payee" } });
