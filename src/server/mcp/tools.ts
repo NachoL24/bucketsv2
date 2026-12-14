@@ -636,9 +636,9 @@ export async function handleToolCall(
     case "cancel_installment_series":
       return handleInstallmentToolCall(db, userId, toolName, args);
     case "preview_movement_rules": return previewRules(db, userId, createInput.parse(args.movement), "mcp");
-    case "find_receipt_contact":
     case "preview_contact_payment":
     case "confirm_contact_payment": return handleContactPaymentTool(db, userId, toolName, args);
+    case "find_receipt_contact":
     case "preview_contact_receipt":
     case "confirm_contact_receipt": return handleContactReceiptTool(db, userId, toolName, args);
     case "preview_contact_budget_offset":
