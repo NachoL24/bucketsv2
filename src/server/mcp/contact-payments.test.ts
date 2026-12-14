@@ -54,6 +54,29 @@ describe("MCP outgoing contact payments", () => {
       payment: input, previewToken: result.previewToken,
     }, ["buckets:read"])).rejects.toThrow("buckets:write");
   });
+  it("orders offsets by the linked payment date, not when they were entered", async () => {
+    const { db, tx, rows } = fixture();
+    const offset = {
+      id: id(9), currency: "ARS", kind: "offset_debt", amount: new Decimal("20"),
+      createdAt: new Date("2025-08-20T15:00:00Z"),
+      settlement: { direction: "pay", detail: { occurredAt: "2025-08-11T15:00:00Z" } },
+    };
+    const result = { id: input.contactId, name: "Contacto", ledgerEntries: [...rows, offset] };
+    tx.contact.findFirst.mockResolvedValueOnce(result);
+    const second = { ...input, netMutual: false, amount: "66", occurredAt: "2025-08-12" };
+    await expect(handleToolCall(db, userId, "preview_contact_payment", second))
+      .resolves.toMatchObject({ payableBefore: "66", payableAfter: "0" });
+
+    tx.contact.findFirst.mockResolvedValueOnce(result);
+    await expect(handleToolCall(db, userId, "preview_contact_payment", { ...second, occurredAt: "2025-08-10" }))
+      .rejects.toMatchObject({ code: "CONFLICT" });
+
+    tx.contact.findFirst.mockResolvedValueOnce({
+      ...result, ledgerEntries: [...rows, { ...offset, settlement: { direction: "pay", detail: {} } }],
+    });
+    await expect(handleToolCall(db, userId, "preview_contact_payment", second))
+      .rejects.toMatchObject({ code: "CONFLICT" });
+  });
   it("can keep the receivable untouched and accepts a zoned time", async () => {
     const { db, tx } = fixture();
     const result = await handleToolCall(db, userId, "preview_contact_payment", {
