@@ -31,6 +31,18 @@ function fixture() {
   return { db, tx, rows };
 }
 describe("MCP outgoing contact payments", () => {
+  it("keeps contact lookup available through the dispatcher", async () => {
+    const contacts = [{ id: input.contactId, name: "Example contact" }];
+    const findMany = vi.fn().mockResolvedValue(contacts);
+    const db = { contact: { findMany } } as unknown as PrismaClient;
+
+    await expect(handleToolCall(db, userId, "find_receipt_contact", {
+      name: "Example",
+    }, ["buckets:read"])).resolves.toEqual({ contacts, truncated: false });
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId, archivedAt: null, name: { contains: "Example", mode: "insensitive" } },
+    }));
+  });
   it("registers both tools and keeps preview read-only", async () => {
     const { db, tx } = fixture();
     expect(toolDefinitions.map((tool) => tool.name)).toEqual(expect.arrayContaining(["preview_contact_payment", "confirm_contact_payment"]));
