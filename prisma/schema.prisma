@@ -112,6 +112,7 @@ model User {
   budgetMonthCloses    BudgetMonthClose[]
   budgetResets         BudgetReset[]
   fixedBudgetFundings  FixedBudgetFunding[]
+  wealthAssets        WealthAsset[]
 
   @@map("users")
 }
@@ -827,4 +828,30 @@ model FixedBudgetFunding {
   @@id([userId, mutationId])
   @@index([userId, createdAt])
   @@map("fixed_budget_fundings")
+}
+
+enum WealthDebtKind {
+  none
+  already_recorded
+  external
+}
+
+model WealthAsset {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String         @map("user_id") @db.Uuid
+  name        String         @db.VarChar(120)
+  currency    Currency
+  resaleValue Decimal        @map("resale_value") @db.Decimal(18, 4)
+  valuedOn    DateTime       @map("valued_on") @db.Date
+  debtKind    WealthDebtKind @default(none) @map("debt_kind")
+  debtAmount  Decimal?       @map("debt_amount") @db.Decimal(18, 4)
+  debtAsOf    DateTime?      @map("debt_as_of") @db.Date
+  note        String?        @db.VarChar(500)
+  archivedAt  DateTime?      @map("archived_at") @db.Timestamptz
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, archivedAt])
+  @@map("wealth_assets")
 }
