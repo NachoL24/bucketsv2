@@ -293,9 +293,9 @@ describe("outgoing contact payments through MCP", () => {
     const card = await createCreditCard(db, userId, { name: "Example card", currency: "ARS" });
     const original = await createMovement(db, userId, {
       type: "credit_expense", accountToId: card.account.id, amountTo: "90",
-      bucketId, bucketAmount: "50", sharedWith: "Example payee",
+      bucketId, bucketAmount: "50", sharedWith: "Example payee", occurredAt: "2025-05-14T21:00:00-03:00",
     });
-    await createMovement(db, userId, { type: "contact_expense", contactId, bucketId, amount: "100", bucketAmount: "65" });
+    await createMovement(db, userId, { type: "contact_expense", contactId, bucketId, amount: "100", bucketAmount: "65", occurredAt: "2025-05-15T22:30:00-03:00" });
     const input = {
       contactId, accountId, currency: "ARS", amount: "25", netMutual: true,
       occurredAt: "2025-05-15", reason: "Example payment after agreed offset", clientMutationId: randomUUID(),
@@ -329,7 +329,7 @@ describe("outgoing contact payments through MCP", () => {
 
   it("preserves open credit when not netting and rejects a stale preview before any debit", async () => {
     await appendContactLedgerEntry(db, userId, { contactId, currency: "ARS", amount: "70", description: "Example receivable" });
-    await createMovement(db, userId, { type: "contact_expense", contactId, bucketId, amount: "50", bucketAmount: "50" });
+    await createMovement(db, userId, { type: "contact_expense", contactId, bucketId, amount: "50", bucketAmount: "50", occurredAt: "2025-05-14T12:00:00-03:00" });
     const input = {
       contactId, accountId, currency: "ARS", amount: "50", netMutual: false,
       occurredAt: "2025-05-15T09:30:00-03:00", reason: "Example separate payment", clientMutationId: randomUUID(),
@@ -345,5 +345,66 @@ describe("outgoing contact payments through MCP", () => {
     await handleToolCall(db, userId, "confirm_contact_payment", { payment: fresh.payment, previewToken: fresh.previewToken });
     expect(await balance()).toMatchObject({ debt: "0", credit: "75" });
     expect((await accountBalanceFor(db, accountId)).toString()).toBe("950");
+  });
+  it("rejects a later receivable when offsetting an older payment, including at confirmation", async () => {
+    await db.contact.update({ where: { id: contactId }, data: { name: "Example payee", normalizedName: "example payee" } });
+    const input = {
+      contactId, accountId, currency: "ARS", amount: "40", netMutual: true,
+      occurredAt: "2025-05-15T09:00:00-03:00", reason: "Example earlier payment", clientMutationId: randomUUID(),
+    };
+    await createMovement(db, userId, {
+      type: "contact_expense", contactId, bucketId, amount: "60", bucketAmount: "60",
+      occurredAt: "2025-05-14T12:00:00-03:00",
+    });
+    await createMovement(db, userId, {
+      type: "expense", accountFromId: accountId, bucketId, amountFrom: "30", bucketAmount: "10",
+      sharedWith: "Example payee", occurredAt: "2025-05-14T18:00:00-03:00",
+    });
+    const preview = await handleToolCall(db, userId, "preview_contact_payment", input);
+    expect(preview).toMatchObject({ reciprocalOffset: "20", payableAfter: "0" });
+    await createMovement(db, userId, {
+      type: "expense", accountFromId: accountId, bucketId, amountFrom: "50", bucketAmount: "10",
+      sharedWith: "Example payee", occurredAt: "2025-05-15T10:00:00-03:00",
+    });
+    await expect(handleToolCall(db, userId, "preview_contact_payment", input)).rejects.toMatchObject({
+      code: "CONFLICT", message: expect.stringContaining("posteriores"),
+    });
+    await expect(handleToolCall(db, userId, "confirm_contact_payment", {
+      payment: preview.payment, previewToken: preview.previewToken,
+    })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("posteriores") });
+    expect(await db.contactSettlement.count()).toBe(0);
+    expect((await accountBalanceFor(db, accountId)).toString()).toBe("920");
+    expect(await balance()).toMatchObject({ debt: "60", credit: "60" });
+
+    const cashOnly = await handleToolCall(db, userId, "preview_contact_payment", { ...input, netMutual: false });
+    await handleToolCall(db, userId, "confirm_contact_payment", { payment: cashOnly.payment, previewToken: cashOnly.previewToken });
+    expect(await balance()).toMatchObject({ debt: "20", credit: "60" });
+    expect((await accountBalanceFor(db, accountId)).toString()).toBe("880");
+  });
+
+  it.each([false, true])("rejects a later payable before writing with netMutual=%s", async (netMutual) => {
+    await db.user.update({ where: { id: userId }, data: { timezone: "America/Argentina/Buenos_Aires" } });
+    const input = {
+      contactId, accountId, currency: "ARS", amount: "30", netMutual,
+      occurredAt: "2025-05-15", reason: "Example earlier payment", clientMutationId: randomUUID(),
+    };
+    await createMovement(db, userId, {
+      type: "contact_expense", contactId, bucketId, amount: "30", bucketAmount: "30",
+      occurredAt: "2025-05-15T22:45:00-03:00",
+    });
+    const preview = await handleToolCall(db, userId, "preview_contact_payment", input);
+    await createMovement(db, userId, {
+      type: "contact_expense", contactId, bucketId, amount: "20", bucketAmount: "20",
+      occurredAt: "2025-05-16T00:00:00-03:00",
+    });
+    await expect(handleToolCall(db, userId, "preview_contact_payment", {
+      ...input, amount: "50",
+    })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("posteriores") });
+    await expect(handleToolCall(db, userId, "confirm_contact_payment", {
+      payment: preview.payment, previewToken: preview.previewToken,
+    })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("posteriores") });
+    expect(await db.contactSettlement.count()).toBe(0);
+    expect((await accountBalanceFor(db, accountId)).toString()).toBe("1000");
+    expect(await balance()).toMatchObject({ debt: "50" });
   });
 });

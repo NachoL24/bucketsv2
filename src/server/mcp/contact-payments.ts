@@ -20,7 +20,7 @@ const confirmation = z.object({ payment: contactPaymentInput, previewToken: z.st
 
 export const contactPaymentTools = [
   { name: "preview_contact_payment",
-    description: "Preview a transfer already paid to a contact. Shows the account debit, actual date, reciprocal offset if requested, and remaining gross debts/receivables. Read only; not a new expense or a bank transfer.",
+    description: "Preview a transfer already paid to a contact. Shows the account debit, actual date, reciprocal offset if requested, and remaining gross debts/receivables. Rejects when newer activity would make applying this historical payment ambiguous. Read only; not a new expense or a bank transfer.",
     inputSchema: paymentSchema },
   { name: "confirm_contact_payment",
     description: "Record a transfer already sent, only when the user has authorized recording it. Confirm only if the preview's debit and offset match what actually happened. Use the exact payment and token returned by preview; identical retries with the same key do not duplicate the movement. Does not initiate a bank transfer or charge a spending bucket again.",

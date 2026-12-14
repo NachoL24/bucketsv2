@@ -71,7 +71,7 @@ async function ownedContact(db: Db, userId: string, id: string) {
     include: {
       ledgerEntries: {
         orderBy: { sequence: "asc" },
-        include: { sourceMovement: { select: { source: true, type: true } } },
+        include: { sourceMovement: { select: { source: true, type: true, occurredAt: true } } },
       },
     },
   });
@@ -333,18 +333,21 @@ type SettlementGuard =
   | { kind: "receipt"; input: ContactReceipt; previewToken: string }
   | { kind: "payment"; input: ContactPayment; previewToken: string };
 
-async function resolvePaymentDate(db: Db, userId: string, date: string) {
+async function paymentTiming(db: Db, userId: string, date: string) {
   const now = new Date();
   if (date.length !== 10) {
     const instant = new Date(date);
     if (instant > now) return bad("La fecha del pago no puede ser futura.");
-    return instant.toISOString();
+    return { occurredAt: instant.toISOString(), isLater: (event: Date) => event > instant };
   }
   const { timezone } = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
   if (date > formatInTimeZone(now, timezone, "yyyy-MM-dd"))
     return bad("La fecha del pago no puede ser futura.");
   // Canonical storage for a date without a known time, as for confirmed reminders.
-  return fromZonedTime(`${date}T12:00:00`, timezone).toISOString();
+  return {
+    occurredAt: fromZonedTime(`${date}T12:00:00`, timezone).toISOString(),
+    isLater: (event: Date) => formatInTimeZone(event, timezone, "yyyy-MM-dd") > date,
+  };
 }
 
 async function inspectContactPayment(db: Db, userId: string, input: ContactPayment) {
@@ -354,8 +357,19 @@ async function inspectContactPayment(db: Db, userId: string, input: ContactPayme
     select: { id: true, name: true },
   });
   if (!account) return bad("Elegí una cuenta real propia en la misma moneda.");
-  const occurredAt = await resolvePaymentDate(db, userId, input.occurredAt);
+  const { occurredAt, isLater } = await paymentTiming(db, userId, input.occurredAt);
   const ledger = contact.ledgerEntries.filter((entry) => entry.currency === input.currency);
+  const economicDate = (entry: (typeof ledger)[number]) => entry.sourceMovement?.occurredAt ?? entry.createdAt;
+  // Generic contact settlements consume a currency-wide balance, not dated
+  // allocations. Reject ambiguity rather than applying an old transfer to
+  // newer activity. A cash-only payment cannot consume newer receivables.
+  const conflicting = ledger.some((entry) => {
+    if (!isLater(economicDate(entry))) return false;
+    const delta = contactGross([entry]);
+    return !delta.debt.isZero() || (input.netMutual && !delta.credit.isZero());
+  });
+  if (conflicting)
+    throw new TRPCError({ code: "CONFLICT", message: "Hay movimientos posteriores a la fecha del pago que podrían mezclarse en la liquidación. No se registró el pago." });
   const totals = contactGross(ledger);
   const amount = new Decimal(input.amount);
   const offset = input.netMutual ? Decimal.min(totals.credit, totals.debt) : new Decimal(0);
@@ -364,7 +378,8 @@ async function inspectContactPayment(db: Db, userId: string, input: ContactPayme
   const open = input.netMutual ? await openRecoveries(db, userId, contact.id, input.currency) : [];
   const fingerprint = canonicalRequest({
     operation: "contact-payment-v1", userId, input, account, occurredAt, contact: { id: contact.id, name: contact.name },
-    ledger: ledger.map(({ id, amount, kind, sourceMovementId, sourceMovement }) => [id, amount.toString(), kind, sourceMovementId, sourceMovement]),
+    ledger: ledger.map((entry) => [entry.id, entry.amount.toString(), entry.kind, entry.sourceMovementId,
+      entry.sourceMovement?.source, entry.sourceMovement?.type, economicDate(entry).toISOString()]),
     open: open.map(({ id, amount, movementId }) => [id, amount.toString(), movementId]),
   });
   return {
@@ -412,7 +427,8 @@ async function inspectContactReceipt(db: Db, userId: string, input: ContactRecei
   }
   const fingerprint = canonicalRequest({
     operation: "contact-receipt-v1", userId, input, account, contact: { id: contact.id, name: contact.name },
-    ledger: ledger.map(({ id, amount, kind, sourceMovementId, sourceMovement }) => [id, amount.toString(), kind, sourceMovementId, sourceMovement]),
+    ledger: ledger.map(({ id, amount, kind, sourceMovementId, sourceMovement }) => [id, amount.toString(), kind, sourceMovementId,
+      sourceMovement && { source: sourceMovement.source, type: sourceMovement.type }]),
     open: open.map(({ id, amount, movementId, movement }) => [id, amount.toString(), movementId, movement.type, movement.accountToId]),
   });
   return {
@@ -523,7 +539,9 @@ export async function settleContact(
         throw new TRPCError({ code: "CONFLICT", message: "El estado de la liquidación cambió. Volvé a previsualizarla." });
       if ("occurredAt" in reviewed) occurredAt = reviewed.occurredAt;
     } else if (input.occurredAt) {
-      occurredAt = await resolvePaymentDate(tx, userId, input.occurredAt);
+      const { contactId, accountId, currency, amount, reason, clientMutationId, netMutual } = input;
+      const payment = contactPaymentInput.parse({ contactId, accountId, currency, amount, reason, clientMutationId, netMutual, occurredAt: input.occurredAt });
+      occurredAt = (await inspectContactPayment(tx, userId, payment)).occurredAt;
     }
     const contact = await ownedContact(tx, userId, input.contactId);
     let totals = contactGross(

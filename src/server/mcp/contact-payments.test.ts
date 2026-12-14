@@ -9,10 +9,11 @@ const input = { contactId: id(2), accountId: id(3), currency: "ARS", amount: "33
   occurredAt: "2025-08-11", clientMutationId: id(4), reason: "Pago compartido", netMutual: true };
 
 function fixture() {
+  const createdAt = new Date("2025-08-10T22:00:00Z");
   const rows = [
-    { id: id(5), currency: "ARS", kind: "expense_credit", amount: new Decimal("52.75") },
-    { id: id(6), currency: "ARS", kind: "expense_debt", amount: new Decimal("-86") },
-    { id: id(7), currency: "USD", kind: "expense_credit", amount: new Decimal("20") },
+    { id: id(5), currency: "ARS", kind: "expense_credit", createdAt, amount: new Decimal("52.75") },
+    { id: id(6), currency: "ARS", kind: "expense_debt", createdAt, amount: new Decimal("-86") },
+    { id: id(7), currency: "USD", kind: "expense_credit", createdAt, amount: new Decimal("20") },
   ];
   const tx = {
     $queryRaw: vi.fn().mockResolvedValue([]),
