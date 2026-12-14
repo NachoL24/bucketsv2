@@ -71,7 +71,10 @@ async function ownedContact(db: Db, userId: string, id: string) {
     include: {
       ledgerEntries: {
         orderBy: { sequence: "asc" },
-        include: { sourceMovement: { select: { source: true, type: true, occurredAt: true } } },
+        include: {
+          sourceMovement: { select: { source: true, type: true, occurredAt: true } },
+          settlement: { select: { direction: true, detail: true } },
+        },
       },
     },
   });
@@ -359,7 +362,18 @@ async function inspectContactPayment(db: Db, userId: string, input: ContactPayme
   if (!account) return bad("Elegí una cuenta real propia en la misma moneda.");
   const { occurredAt, isLater } = await paymentTiming(db, userId, input.occurredAt);
   const ledger = contact.ledgerEntries.filter((entry) => entry.currency === input.currency);
-  const economicDate = (entry: (typeof ledger)[number]) => entry.sourceMovement?.occurredAt ?? entry.createdAt;
+  const datedSettlementDetail = z.object({ occurredAt: z.string().datetime({ offset: true }) });
+  const economicDate = (entry: (typeof ledger)[number]) => {
+    if (entry.sourceMovement?.occurredAt) return entry.sourceMovement.occurredAt;
+    // Offset entries have no cash movement of their own. Keep reversals and
+    // undated settlements on their actual append date.
+    if ((entry.kind === "offset_credit" || entry.kind === "offset_debt") &&
+        !entry.reversesEntryId && entry.settlement?.direction === "pay") {
+      const detail = datedSettlementDetail.safeParse(entry.settlement.detail);
+      if (detail.success) return new Date(detail.data.occurredAt);
+    }
+    return entry.createdAt;
+  };
   // Generic contact settlements consume a currency-wide balance, not dated
   // allocations. Reject ambiguity rather than applying an old transfer to
   // newer activity. A cash-only payment cannot consume newer receivables.
