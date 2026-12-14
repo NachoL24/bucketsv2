@@ -7,7 +7,7 @@ describe("MCP OAuth scope boundary", () => {
   it("explicitly classifies the declared read tools and denies every write before DB access", async () => {
     const reads = toolDefinitions.filter((tool) => requiredToolScope(tool.name) === "buckets:read");
     expect(reads.map((tool) => tool.name).sort()).toEqual([...READ_ONLY_TOOLS].sort());
-    expect(reads).toHaveLength(34);
+    expect(reads).toHaveLength(35);
     expect(requiredToolScope("preview_budget_reimbursements")).toBe("buckets:read");
     expect(requiredToolScope("preview_contact_budget_offset")).toBe("buckets:read");
     expect(requiredToolScope("preview_noncash_reconciliation")).toBe("buckets:read");
@@ -18,6 +18,8 @@ describe("MCP OAuth scope boundary", () => {
     expect(requiredToolScope("find_receipt_contact")).toBe("buckets:read");
     expect(requiredToolScope("preview_contact_receipt")).toBe("buckets:read");
     expect(requiredToolScope("confirm_contact_receipt")).toBe("buckets:write");
+    expect(requiredToolScope("preview_contact_payment")).toBe("buckets:read");
+    expect(requiredToolScope("confirm_contact_payment")).toBe("buckets:write");
     expect(requiredToolScope("preview_budget_close")).toBe("buckets:read");
     expect(requiredToolScope("get_budget_close_cutoff")).toBe("buckets:read");
     expect(requiredToolScope("get_budget_close_draft")).toBe("buckets:read");
@@ -26,7 +28,7 @@ describe("MCP OAuth scope boundary", () => {
     expect(requiredToolScope("save_budget_close_draft")).toBe("buckets:write");
     const writes = toolDefinitions.filter((tool) => requiredToolScope(tool.name) === "buckets:write");
     expect(requiredToolScope("confirm_budget_month_close")).toBe("buckets:write");
-    expect(writes).toHaveLength(50);
+    expect(writes).toHaveLength(51);
     const db = new Proxy({}, { get() { throw new Error("DB must not be accessed"); } }) as PrismaClient;
     for (const tool of writes) {
       await expect(handleToolCall(db, "user", tool.name, {}, ["buckets:read"]))
