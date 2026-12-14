@@ -55,6 +55,7 @@ const moreItems = [
   { href: "/cuotas", label: "Cuotas", icon: CreditCard },
   { href: "/reglas", label: "Reglas", icon: Settings2 },
   { href: "/reportes", label: "Reportes", icon: ChartNoAxesCombined },
+  { href: "/patrimonio", label: "Patrimonio", icon: Landmark },
   { href: "/google-link", label: "Vincular Google", icon: CalendarClock },
   { href: "/oauth/connections", label: "Conexiones", icon: CalendarClock },
 ];
