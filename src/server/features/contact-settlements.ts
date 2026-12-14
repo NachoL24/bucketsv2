@@ -1,6 +1,7 @@
 import { assertNotNoncashReconciled } from "@/server/services/noncash-reconciliation";
 import { isPrismaTransactionConflict } from "../services/prisma-transaction-errors";
 import { z } from "zod";
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import Decimal from "decimal.js";
 import { createHash, randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
@@ -31,6 +32,7 @@ function canonicalRequest(value: unknown) {
   return JSON.stringify(normalize(value));
 }
 const uuid = z.string().uuid();
+const paymentDateInput = z.union([z.string().date(), z.string().datetime({ offset: true })]);
 const scopeRows = z.array(z.object({ id: uuid, amount: amountInput }).strict()).max(200)
   .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length, "La selección contiene duplicados.")
   .transform((rows) => rows.map((r) => ({ ...r, amount: new Decimal(r.amount).toString() })).sort((a, b) => a.id.localeCompare(b.id)));
@@ -43,7 +45,8 @@ export const contactSettlementInput = z
     direction: z.enum(["receive", "pay", "offset"]),
     clientMutationId: uuid,
     reason: reasonInput,
-    netMutual: z.literal(true),
+    netMutual: z.boolean(),
+    occurredAt: paymentDateInput.optional(),
     scope: z.object({ recoveries: scopeRows.refine((rows) => rows.length > 0, "Elegí recuperos."), debts: scopeRows }).strict().optional(),
   })
   .refine(
@@ -52,6 +55,9 @@ export const contactSettlementInput = z
   ).refine(
     (v) => !v.scope || v.direction !== "pay",
     "La selección de gastos admite cobros o compensaciones.",
+  ).refine(
+    (v) => v.direction === "pay" || (v.netMutual && v.occurredAt === undefined),
+    "La fecha y la opción de pagar sin compensar son solo para pagos salientes.",
   );
 export const contactReversalInput = z.object({
   id: uuid,
@@ -306,7 +312,7 @@ async function openRecoveries(
       .gt(0),
   );
 }
-// First MCP version deliberately accepts real inbound receipts only.
+// Inbound receipts and outgoing payments are separate MCP commands.
 export const contactReceiptInput = z.object({
   contactId: uuid,
   accountId: uuid,
@@ -317,6 +323,67 @@ export const contactReceiptInput = z.object({
 }).strict();
 
 type ContactReceipt = z.output<typeof contactReceiptInput>;
+
+export const contactPaymentInput = contactReceiptInput.extend({
+  occurredAt: paymentDateInput,
+  netMutual: z.boolean(),
+}).strict();
+type ContactPayment = z.output<typeof contactPaymentInput>;
+type SettlementGuard =
+  | { kind: "receipt"; input: ContactReceipt; previewToken: string }
+  | { kind: "payment"; input: ContactPayment; previewToken: string };
+
+async function resolvePaymentDate(db: Db, userId: string, date: string) {
+  const now = new Date();
+  if (date.length !== 10) {
+    const instant = new Date(date);
+    if (instant > now) return bad("La fecha del pago no puede ser futura.");
+    return instant.toISOString();
+  }
+  const { timezone } = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { timezone: true } });
+  if (date > formatInTimeZone(now, timezone, "yyyy-MM-dd"))
+    return bad("La fecha del pago no puede ser futura.");
+  // Canonical storage for a date without a known time, as for confirmed reminders.
+  return fromZonedTime(`${date}T12:00:00`, timezone).toISOString();
+}
+
+async function inspectContactPayment(db: Db, userId: string, input: ContactPayment) {
+  const contact = await ownedContact(db, userId, input.contactId);
+  const account = await db.account.findFirst({
+    where: { id: input.accountId, userId, archivedAt: null, currency: input.currency, type: { not: "credit_card" } },
+    select: { id: true, name: true },
+  });
+  if (!account) return bad("Elegí una cuenta real propia en la misma moneda.");
+  const occurredAt = await resolvePaymentDate(db, userId, input.occurredAt);
+  const ledger = contact.ledgerEntries.filter((entry) => entry.currency === input.currency);
+  const totals = contactGross(ledger);
+  const amount = new Decimal(input.amount);
+  const offset = input.netMutual ? Decimal.min(totals.credit, totals.debt) : new Decimal(0);
+  if (totals.credit.lt(0) || totals.debt.lt(0) || amount.gt(totals.debt.minus(offset)))
+    return bad("El pago debe estar dentro de la deuda pendiente que se liquida.");
+  const open = input.netMutual ? await openRecoveries(db, userId, contact.id, input.currency) : [];
+  const fingerprint = canonicalRequest({
+    operation: "contact-payment-v1", userId, input, account, occurredAt, contact: { id: contact.id, name: contact.name },
+    ledger: ledger.map(({ id, amount, kind, sourceMovementId, sourceMovement }) => [id, amount.toString(), kind, sourceMovementId, sourceMovement]),
+    open: open.map(({ id, amount, movementId }) => [id, amount.toString(), movementId]),
+  });
+  return {
+    payment: input,
+    contactName: contact.name,
+    accountName: account.name,
+    occurredAt,
+    payableBefore: totals.debt.toFixed(),
+    receivableBefore: totals.credit.toFixed(),
+    reciprocalOffset: offset.toFixed(),
+    payableAfter: totals.debt.minus(offset).minus(amount).toFixed(),
+    receivableAfter: totals.credit.minus(offset).toFixed(),
+    previewToken: createHash("sha256").update(fingerprint).digest("hex"),
+  };
+}
+
+export function previewContactPayment(db: PrismaClient, userId: string, input: ContactPayment) {
+  return db.$transaction((tx) => inspectContactPayment(tx, userId, input), { isolationLevel: "RepeatableRead" });
+}
 
 async function inspectContactReceipt(db: Db, userId: string, input: ContactReceipt) {
   const contact = await ownedContact(db, userId, input.contactId);
@@ -366,7 +433,7 @@ export async function previewContactReceipt(db: PrismaClient, userId: string, in
   return db.$transaction((tx) => inspectContactReceipt(tx, userId, input), { isolationLevel: "RepeatableRead" });
 }
 
-function retryableReceiptConflict(error: unknown) {
+function retryableSettlementConflict(error: unknown) {
   if (typeof error !== "object" || error === null || !("code" in error)) return false;
   if (isPrismaTransactionConflict(error)) return true;
   if (error.code !== "P2002" || !("meta" in error)) return false;
@@ -378,21 +445,23 @@ function retryableReceiptConflict(error: unknown) {
     || fields === "contact_settlements_user_id_client_mutation_id_key";
 }
 
-async function settleReceiptWithRetry(db: PrismaClient, userId: string, input: ContactReceipt, previewToken: string) {
-  const request = { ...input, direction: "receive" as const, netMutual: true as const };
+async function settleMcpWithRetry(db: PrismaClient, userId: string, guard: SettlementGuard) {
+  const request = guard.kind === "receipt"
+    ? { ...guard.input, direction: "receive" as const, netMutual: true }
+    : { ...guard.input, direction: "pay" as const };
   // A concurrent writer can commit while this transaction waits on the user lock.
   // Start a new snapshot so idempotency and the preview token are checked again.
   for (let attempt = 1; ; attempt++) {
     try {
-      return await settleContact(db, userId, request, { input, previewToken });
+      return await settleContact(db, userId, request, guard);
     } catch (error) {
-      if (attempt >= 3 || !retryableReceiptConflict(error)) throw error;
+      if (attempt >= 3 || !retryableSettlementConflict(error)) throw error;
     }
   }
 }
 
 export async function confirmContactReceipt(db: PrismaClient, userId: string, input: ContactReceipt, previewToken: string) {
-  const result = await settleReceiptWithRetry(db, userId, input, previewToken);
+  const result = await settleMcpWithRetry(db, userId, { kind: "receipt", input, previewToken });
   const settlement = await db.contactSettlement.findFirstOrThrow({
     where: { id: result.id, userId, contactId: input.contactId },
     select: { id: true, amount: true, currency: true, accountId: true, detail: true, reversedAt: true },
@@ -405,11 +474,25 @@ export async function confirmContactReceipt(db: PrismaClient, userId: string, in
   };
 }
 
+export async function confirmContactPayment(db: PrismaClient, userId: string, input: ContactPayment, previewToken: string) {
+  const result = await settleMcpWithRetry(db, userId, { kind: "payment", input, previewToken });
+  const settlement = await db.contactSettlement.findFirstOrThrow({
+    where: { id: result.id, userId, contactId: input.contactId },
+    select: { id: true, amount: true, currency: true, accountId: true, detail: true, reversedAt: true },
+  });
+  const detail = settlement.detail as { movementIds?: string[]; offset?: string; occurredAt?: string };
+  return {
+    id: settlement.id, accountId: settlement.accountId, amount: settlement.amount.toFixed(), currency: settlement.currency,
+    occurredAt: detail.occurredAt, movementIds: detail.movementIds ?? [],
+    reciprocalOffset: detail.offset ?? "0", reversed: settlement.reversedAt !== null,
+  };
+}
+
 export async function settleContact(
   db: PrismaClient,
   userId: string,
   raw: z.input<typeof contactSettlementInput>,
-  receiptGuard?: { input: ContactReceipt; previewToken: string },
+  guard?: SettlementGuard,
 ) {
   const input = contactSettlementInput.parse(raw);
   const request = JSON.parse(JSON.stringify(input));
@@ -431,10 +514,16 @@ export async function settleContact(
         });
       return { id: previous.id };
     }
-    if (receiptGuard) {
-      const reviewed = await inspectContactReceipt(tx, userId, receiptGuard.input);
-      if (reviewed.previewToken !== receiptGuard.previewToken)
-        throw new TRPCError({ code: "CONFLICT", message: "El estado del cobro cambió. Volvé a previsualizarlo." });
+    let occurredAt: string | undefined;
+    if (guard) {
+      const reviewed = guard.kind === "receipt"
+        ? await inspectContactReceipt(tx, userId, guard.input)
+        : await inspectContactPayment(tx, userId, guard.input);
+      if (reviewed.previewToken !== guard.previewToken)
+        throw new TRPCError({ code: "CONFLICT", message: "El estado de la liquidación cambió. Volvé a previsualizarla." });
+      if ("occurredAt" in reviewed) occurredAt = reviewed.occurredAt;
+    } else if (input.occurredAt) {
+      occurredAt = await resolvePaymentDate(tx, userId, input.occurredAt);
     }
     const contact = await ownedContact(tx, userId, input.contactId);
     let totals = contactGross(
@@ -465,20 +554,21 @@ export async function settleContact(
         "Hay un saldo histórico inconsistente. Revisalo antes de liquidar.",
       );
     const requested = new Decimal(input.amount ?? "0");
+    const offset = input.netMutual ? Decimal.min(totals.credit, totals.debt) : new Decimal(0);
+    const maxPayment = input.direction === "pay" ? totals.debt.minus(offset) : totals.net.abs();
     if (
       input.direction === "offset"
         ? !requested.isZero()
-        : requested.lte(0) || requested.gt(totals.net.abs())
+        : requested.lte(0) || requested.gt(maxPayment)
     )
       return bad("Importe fuera del saldo neto pendiente.");
     if (
       (input.direction === "receive" && !totals.net.gt(0)) ||
-      (input.direction === "pay" && !totals.net.lt(0))
+      (input.direction === "pay" && !maxPayment.gt(0))
     )
       return bad(
         "El sentido de la transferencia no coincide con el saldo neto.",
       );
-    const offset = Decimal.min(totals.credit, totals.debt);
     if (input.direction === "offset" && offset.isZero())
       return bad("No hay deudas recíprocas para compensar.");
     const account =
@@ -661,6 +751,7 @@ export async function settleContact(
           type: "expense",
           accountFromId: account!.id,
           amountFrom: requested.toString(),
+          occurredAt,
           description: input.reason,
           clientMutationId: randomUUID(),
           ruleMode: "bypass",
@@ -689,12 +780,13 @@ export async function settleContact(
           funding,
           movementIds,
           offset: offset.toString(),
+          ...(occurredAt ? { occurredAt } : {}),
           ...(input.scope ? { debts: input.scope.debts, scope: input.scope } : {}),
         },
       },
     });
     return { id: settlement.id };
-  }, receiptGuard ? { isolationLevel: "Serializable" } : undefined);
+  }, guard ? { isolationLevel: "Serializable" } : undefined);
 }
 export async function reverseContactSettlement(
   db: PrismaClient,
