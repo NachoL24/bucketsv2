@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/server/db";
 import { resetDb } from "@/test/reset-db";
+import { appRouter } from "@/server/trpc/router";
+import { createTRPCContext } from "@/server/trpc/context";
 import {
   appendContactLedgerEntry,
   createContact,
@@ -18,6 +20,17 @@ beforeEach(async () => {
 });
 
 describe("contacts current account", () => {
+  it("returns a JSON-safe receipt for a manually registered balance", async () => {
+    const contact = await createContact(db, userId, "Test contact");
+    const ctx = await createTRPCContext({ session: { user: { id: userId }, expires: "2099-01-01" } });
+    const receipt = await appRouter.createCaller(ctx).contact.appendEntry({
+      contactId: contact.id, currency: "ARS", amount: "125.25", description: "Synthetic shared expense",
+    });
+    expect(JSON.parse(JSON.stringify(receipt))).toEqual({ id: expect.any(String) });
+    expect(await db.contactLedgerEntry.count({ where: { contactId: contact.id } })).toBe(1);
+    expect(await db.movement.count({ where: { userId } })).toBe(0);
+  });
+
   it("creates one canonical contact per user", async () => {
     const cami = await createContact(db, userId, "  Cami  ");
     expect(cami.name).toBe("Cami");
