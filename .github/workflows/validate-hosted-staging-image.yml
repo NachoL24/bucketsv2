@@ -1,0 +1,52 @@
+name: Validate hosted staging image
+
+# Proof of concept only. No publishing or access to the staging runner.
+on:
+  pull_request:
+    branches: [staging]
+    paths:
+      - '.github/workflows/validate-hosted-staging-image.yml'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'docker-compose.staging.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code under review
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Build the staging image on GitHub
+        run: |
+          start=$(date +%s)
+          docker build --platform linux/amd64 --tag buckets-staging-poc:ci .
+          elapsed=$(( $(date +%s) - start ))
+          printf 'Hosted image build: %s seconds\n' "$elapsed" >> "$GITHUB_STEP_SUMMARY"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' buckets-staging-poc:ci)" = linux/amd64
+
+      - name: Smoke-test the built image without host secrets
+        run: |
+          cid=$(docker run --detach --publish 127.0.0.1::3000 \
+            --env HOSTNAME=0.0.0.0 \
+            --env AUTH_SECRET=ci-placeholder-not-a-secret \
+            --env DATABASE_URL=postgresql://ci:ci@127.0.0.1:5432/ci \
+            --env NEXTAUTH_URL=http://localhost:3000 \
+            buckets-staging-poc:ci)
+          trap 'docker rm --force "$cid" >/dev/null' EXIT
+          port=$(docker port "$cid" 3000/tcp)
+          for attempt in $(seq 1 15); do
+            if response=$(curl --fail --silent --max-time 2 "http://${port}/api/health"); then
+              printf '%s' "$response" | jq --exit-status '.ok == true'
+              exit
+            fi
+            sleep 2
+          done
+          docker logs --tail 50 "$cid"
+          exit 1
