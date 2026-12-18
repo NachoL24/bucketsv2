@@ -11,7 +11,8 @@ import { formatCurrency } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent } from "@/components/ui/card";
+import type { DashboardData } from "@/features/dashboard/content";
+import { BucketAssignment } from "@/features/buckets/bucket-assignment";
 import {
   Dialog,
   DialogContent,
@@ -29,7 +30,9 @@ const selectClass =
 
 export default function BucketsPage() {
   const utils = api.useUtils();
-  const overview = api.overview.get.useQuery();
+  const overview = api.overview.get.useQuery({ dashboard: true });
+  // The shared procedure also serves legacy callers; this request opts into the dashboard DTO.
+  const data: DashboardData | undefined = overview.data;
 
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
@@ -80,7 +83,6 @@ export default function BucketsPage() {
   }
 
   const buckets = overview.data?.buckets ?? [];
-  const toAssign = overview.data?.toAssign ?? [];
   const accounts = overview.data?.accounts ?? [];
 
   // Multi-currency: el usuario tiene cuentas en más de una moneda
@@ -91,13 +93,13 @@ export default function BucketsPage() {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-2xl font-semibold">Buckets</h1>
+        <div className="buckets-page-heading"><h1>Sobres</h1><p>Cuánto te queda para gastar en cada categoría.</p></div>
         <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger render={<Button className="min-h-11 w-full sm:w-auto">Nuevo bucket</Button>} />
+          <DialogTrigger render={<Button className="min-h-11 w-full sm:w-auto">Nuevo sobre</Button>} />
           <DialogContent>
             <form onSubmit={onSubmit} className="flex flex-col gap-4">
               <DialogHeader>
-                <DialogTitle>Nuevo bucket</DialogTitle>
+                <DialogTitle>Nuevo sobre</DialogTitle>
                 <DialogDescription>
                   Un sobre que fondeás con tu plata. Las metas son opcionales.
                 </DialogDescription>
@@ -169,28 +171,7 @@ export default function BucketsPage() {
         </Dialog>
       </div>
 
-      {/* Para asignar: tablero de presupuesto por moneda */}
-      <div className="grid gap-2 sm:grid-cols-2">
-        {toAssign.map((t) => {
-          const negative = Number(t.amount) < 0;
-          return (
-            <Card key={t.currency}>
-              <CardContent className="flex items-center justify-between py-3">
-                <span className="text-sm text-muted-foreground">
-                  Para asignar · {t.currency}
-                </span>
-                <span
-                  className={`font-semibold tabular-nums ${
-                    negative ? "text-destructive" : "text-positive"
-                  }`}
-                >
-                  {formatCurrency(t.amount, t.currency)}
-                </span>
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
+      {overview.data && !overview.error && <BucketAssignment assignment={data?.assignment} />}
 
       {currencies.size > 1 && (
         <div className="flex items-center gap-2 text-sm">
@@ -225,44 +206,28 @@ export default function BucketsPage() {
 
       {!overview.isLoading && !overview.error && buckets.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          Todavía no tenés buckets. Creá el primero.
+          Todavía no tenés sobres. Creá el primero.
         </p>
       )}
 
-      <div className="bucket-overview-list">
-        {buckets.map((b) => (
-          <Link key={b.id} href={`/buckets/${b.id}`} className="min-w-0 rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <Card className="h-full min-w-0 transition-colors hover:bg-secondary/40">
-              <CardContent className="bucket-overview-content">
-                <div className="min-w-0">
-                  <p className="break-words font-medium">
-                    {b.name}
-                    {b.isPaymentBucket && (
-                      <span className="ml-1 inline-block rounded bg-secondary px-1.5 py-0.5 align-middle text-xs text-muted-foreground sm:ml-2">
-                        pago de tarjeta
-                      </span>
-                    )}
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {b.currency}
-                    {b.monthlyTarget
-                      ? ` · meta mensual ${formatCurrency(b.monthlyTarget, b.currency)}`
-                      : ""}
-                  </p>
-                </div>
-                <div className="min-w-0 text-right">
-                  <p className="break-all font-medium tabular-nums">
-                    {formatCurrency(b.available, b.currency)}
-                  </p>
-                  {isMultiCurrency && (
-                    <p className="text-xs text-muted-foreground">estimado</p>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          </Link>
-        ))}
-      </div>
+      {(["Mis sobres", "Pagos de tarjetas"] as const).map(group => {
+        const rows = buckets.filter(b => b.isPaymentBucket === (group === "Pagos de tarjetas"));
+        return rows.length > 0 && <section key={group} aria-label={group} className="budget-list">
+          <h2>{group}</h2>
+          {rows.map(b => (
+            <Link key={b.id} href={`/buckets/${b.id}`} className="budget-row">
+              <span className="min-w-0">
+                <strong>{b.name}</strong>
+                <small>{b.monthlyTarget ? `Meta mensual: ${formatCurrency(b.monthlyTarget, b.currency)}` : b.currency}</small>
+              </span>
+              <span className="budget-row-amount">
+                <strong className={Number(b.available) < 0 ? "text-destructive" : ""}>{formatCurrency(b.available, b.currency)}</strong>
+                {isMultiCurrency && <small>Estimado</small>}
+              </span>
+            </Link>
+          ))}
+        </section>;
+      })}
     </div>
   );
 }

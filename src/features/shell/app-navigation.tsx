@@ -60,6 +60,7 @@ const moreGroups = [
   { label: "Planificación", items: [
     { href: "/recurrentes", label: "Recurrentes", icon: Repeat2 },
     { href: "/cuotas", label: "Cuotas", icon: CreditCard },
+    { href: "/presupuesto/cierre", label: "Cierre de mes", icon: CalendarClock },
   ] },
   { label: "Preferencias", items: [
     { href: "/reglas", label: "Reglas", icon: Settings2 },
