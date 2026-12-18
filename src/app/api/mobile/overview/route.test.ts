@@ -21,6 +21,12 @@ describe("mobile overview", () => {
       formatVersion: 1, currency: "ARS", previewHash: "synthetic",
       snapshot: { offsets: [], nativeCashOffsets: [], protectedAccountIds: [], protectedBuckets: [] },
     } });
+    for (const [owner, resaleValue] of [[user, "7500"], [other, "999000"]] as const) {
+      await db.wealthAsset.create({ data: {
+        userId: owner.id, name: "Bien de prueba", resaleValue, currency: "ARS",
+        valuedOn: new Date("2026-12-01"), debtKind: "none",
+      } });
+    }
     const session = await issueMobileSession(db, user.id, "Synthetic");
     const response = await GET(new Request("http://localhost/api/mobile/overview", { headers: { authorization: `Bearer ${session.accessToken}`, origin: "https://localhost" } }));
     expect(response.status).toBe(200);
@@ -29,6 +35,8 @@ describe("mobile overview", () => {
     expect(data.accounts.map((a: { name: string }) => a.name)).toEqual(["Visible"]);
     expect(data).not.toHaveProperty("accessToken");
     expect(data.assignment).toEqual({ status: "no_confirmed_protection" });
+    expect(data.balanceSheet).toMatchObject({ accountsArs: "0", totalArs: "7500" });
+    expect(data.balanceSheet).not.toHaveProperty("assets");
   });
   it("advertises GET preflight only to the local origin", () => {
     for (const origin of ["https://localhost", "https://foreign.test", "null"]) {

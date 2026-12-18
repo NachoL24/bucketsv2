@@ -28,7 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { DashboardAssignment } from "@/server/services/dashboard-overview";
+import type { DashboardAssignment, DashboardBalanceSheet } from "@/server/services/dashboard-overview";
 import type { getOverview } from "@/server/services/overview";
 import type { DashboardModule, DashboardPreferences } from "./preferences";
 function SignedAmount({
@@ -148,6 +148,7 @@ type Overview = Awaited<ReturnType<typeof getOverview>>;
 type Total = Overview["summary"]["totals"][number];
 export type DashboardData = Omit<Overview, "summary"> & {
   assignment?: DashboardAssignment;
+  balanceSheet?: DashboardBalanceSheet;
   summary?: Omit<Overview["summary"], "totals"> & {
     totals: (Omit<Total, "reconciliation"> & {
       reconciliation?: Total["reconciliation"];
@@ -220,9 +221,9 @@ function WealthHero({
 }) {
   const { netWorth } = data;
   return (
-    <section aria-label="Patrimonio total" role="region" className="summary-wealth space-y-3">
+    <section aria-label={data.balanceSheet ? "Balance financiero registrado" : "Patrimonio total"} role="region" className="summary-wealth space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-base font-semibold">Patrimonio neto</h2><p className="text-xs text-muted-foreground">{data.accounts.length === 0 ? "Agregá una cuenta para empezar a ver tu patrimonio." : "Activos y saldos a cobrar, menos deudas y saldos a pagar."}</p></div>
+        <div><h2 className="text-base font-semibold">{data.balanceSheet ? "Balance financiero registrado" : "Patrimonio neto"}</h2><p className="text-xs text-muted-foreground">{data.accounts.length === 0 ? "Agregá una cuenta para empezar a ver tu patrimonio." : data.balanceSheet ? "Sin bienes, deudas externas ni cuotas todavía no registradas en tarjeta." : "Activos y saldos a cobrar, menos deudas y saldos a pagar."}</p></div>
         {onEditFxRate ? <Button type="button" variant="outline" onClick={onOpenFxEditor}>Editar cotización</Button> : <FeatureLink href="/buckets" className="inline-flex min-h-11 items-center text-sm text-primary underline">Configurar cotización en Buckets</FeatureLink>}
       </div>
       <div className="grid grid-cols-2 gap-3">
@@ -239,9 +240,11 @@ export function DashboardContent({
   onEditFxRate,
   upcoming,
   settingsAction,
+  wealthPage = true,
 }: {
   data: DashboardData;
   preferences: DashboardPreferences;
+  wealthPage?: boolean;
   upcoming?: ReactNode;
   settingsAction?: ReactNode;
   onEditFxRate?: (rate: string) => Promise<void>;
@@ -521,7 +524,7 @@ export function DashboardContent({
   const integrityCount = reconciliationIssues.length + overspent.length;
   return (
     <>
-      <DailySummary data={data} preferences={preferences} upcoming={upcoming} settingsAction={settingsAction}
+      <DailySummary data={data} preferences={preferences} wealthPage={wealthPage} upcoming={upcoming} settingsAction={settingsAction}
         integrity={<>      <section aria-label="Integridad financiera" role="region">
         <details className="rounded-xl border bg-card/70">
           <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">

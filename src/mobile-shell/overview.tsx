@@ -7,7 +7,7 @@ import { DashboardContent } from "@/features/dashboard/content";
 import type { FeatureClient } from "@/features/shared/client";
 import React, { useEffect, useRef, useState } from "react";
 import type { getOverview } from "@/server/services/overview";
-import type { DashboardAssignment } from "@/server/services/dashboard-overview";
+import type { DashboardAssignment, DashboardBalanceSheet } from "@/server/services/dashboard-overview";
 import { IndexedDbOverviewSnapshotRepository } from "@/lib/offline/overview-snapshot-repository";
 import {
   DASHBOARD_OVERVIEW_SNAPSHOT_VERSION,
@@ -18,7 +18,7 @@ import { formatCurrency } from "@/lib/format";
 import { getMobileApiBaseUrl } from "./auth-client";
 import { refreshSession } from "./session-lifecycle";
 
-export type MobileOverviewData = Awaited<ReturnType<typeof getOverview>> & { assignment?: DashboardAssignment };
+export type MobileOverviewData = Awaited<ReturnType<typeof getOverview>> & { assignment?: DashboardAssignment; balanceSheet?: DashboardBalanceSheet };
 type Overview = MobileOverviewData;
 const repository = new IndexedDbOverviewSnapshotRepository();
 
@@ -149,6 +149,7 @@ export function MobileOverview({
             {settingsPanel}
             <DashboardContent
               data={current.data}
+              wealthPage={false}
               preferences={preferences}
               settingsAction={<Button variant="ghost" className="daily-settings" aria-label="Personalizar" onClick={openSettings}><Settings2 aria-hidden="true" className="size-4" /></Button>}
               upcoming={<UpcomingReminders client={client} />}
