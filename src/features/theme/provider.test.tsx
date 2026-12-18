@@ -20,6 +20,13 @@ describe("shared appearance preference", () => {
     await waitFor(() => expect(document.documentElement).toHaveClass("dark"));
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
   });
+  it("can follow the device theme without overwriting the selected system preference", async () => {
+    window.matchMedia = vi.fn().mockReturnValue({ matches: false, addListener: vi.fn(), removeListener: vi.fn() });
+    render(<AppearanceProvider><p>Contenido</p></AppearanceProvider>);
+    fireEvent.change(screen.getByLabelText("Tema"), { target: { value: "system" } });
+    await waitFor(() => expect(document.documentElement).toHaveClass("light"));
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("system");
+  });
   it("restores the choice on a fresh mount without needing an API or session", async () => {
     localStorage.setItem(THEME_STORAGE_KEY, "light");
     render(<AppearanceProvider><p>Login</p></AppearanceProvider>);

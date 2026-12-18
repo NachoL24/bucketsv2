@@ -27,7 +27,6 @@ vi.mock("./overview", () => ({
     onSelectBucket?: (id: string) => void;
   }) => (
     <div>
-      {route === "summary" && <a href="/movimientos/nuevo">Registrar movimiento</a>}
       {route === "accounts" && <button type="button" onClick={() => onSelectAccount?.("account-1")}>Select test account</button>}
       {route === "buckets" && <button type="button" onClick={() => onSelectBucket?.("bucket-1")}>Select test bucket</button>}
     </div>
@@ -279,8 +278,7 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
       render(<MobileShell initialRoute="summary" />);
       await screen.findByTestId("route-summary");
 
-      fireEvent.click(screen.getByRole("button", { name: "Más" }));
-      fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Registrar movimiento" }));
+      fireEvent.click(screen.getByRole("link", { name: "Registrar movimiento" }));
       await screen.findByTestId("route-register");
 
       fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Historial" }));
@@ -300,8 +298,7 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
       });
       render(<MobileShell initialRoute="summary" />);
       await screen.findByTestId("route-summary");
-      fireEvent.click(screen.getByRole("button", { name: "Más" }));
-      fireEvent.click(within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Registrar movimiento" }));
+      fireEvent.click(screen.getByRole("link", { name: "Registrar movimiento" }));
 
       expect(await screen.findByText("Todavía no hay movimientos recientes.")).toBeInTheDocument();
       expect(fetchSpy).toHaveBeenCalledWith("https://localhost:3000/api/features", expect.objectContaining({ body: expect.stringContaining('"operation":"history"') }));
