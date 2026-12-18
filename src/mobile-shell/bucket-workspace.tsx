@@ -1,3 +1,4 @@
+import { ContextHistoryLink } from "@/features/movements/context-history-link";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
 import { formatCurrency, MOVEMENT_TYPE_LABELS } from "@/lib/format";
@@ -356,6 +357,7 @@ export function NativeBucketDetail({
       </section>
       <section className="min-w-0 space-y-2 lg:col-start-2">
         <h2 className="text-lg font-semibold">Movimientos</h2>
+        <ContextHistoryLink kind="bucket" id={d.id} />
         {d.movements.length === 0 && <p className="text-sm text-muted-foreground">No hay movimientos todavía.</p>}
         {d.movements.map((movement) => {
           const amount = movement.firmDelta ?? movement.reserveDelta;
