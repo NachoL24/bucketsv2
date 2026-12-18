@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { projectDashboardAssignment } from "./dashboard-overview";
-import type { getOverview } from "./overview";
 
 const reserveAccountId = "00000000-0000-4000-8000-000000000001";
 const reserveBucketId = "00000000-0000-4000-8000-000000000002";
@@ -24,7 +23,7 @@ const overview = {
   netWorth: { assetsByCurrency: [], cardDebtByCurrency: [], legacyRecoveryByCurrency: [],
     contactCreditByCurrency: [{ currency: "ARS", amount: "90" }], contactDebtByCurrency: [{ currency: "ARS", amount: "20" }],
     netWorthByCurrency: [], netWorthArs: "0", netWorthUsd: "0" },
-} as Awaited<ReturnType<typeof getOverview>>;
+} satisfies Parameters<typeof projectDashboardAssignment>[0];
 const inputs = {
   planned: [{ cardId: "credit", bucketId: "food", currency: "ARS" as const, amount: "50", alreadyConsumed: true }],
   confirmedCards: [{ cardId: "credit", amount: "60" }],

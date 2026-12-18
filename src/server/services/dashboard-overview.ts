@@ -7,7 +7,6 @@ import { overlayFixedBudgetFunding } from "./fixed-budget-funding";
 import { getOverview } from "./overview";
 import { summarizeSpendableBudget } from "./spendable-budget";
 
-type Overview = Awaited<ReturnType<typeof getOverview>>;
 const receiptProtection = budgetCloseProtectionInput.extend({
   protectedBuckets: z.array(z.object({
     bucketId: z.string().uuid(),
@@ -16,9 +15,10 @@ const receiptProtection = budgetCloseProtectionInput.extend({
 }).strip();
 
 type Close = { month: string; formatVersion: number; snapshot: unknown };
-type BudgetInputs = Pick<Awaited<ReturnType<typeof readBudgetInputs>>, "planned" | "confirmedCards" | "contactOffsets">;
+type Calculation = Parameters<typeof summarizeSpendableBudget>;
+type BudgetInputs = { planned: Calculation[1]; confirmedCards: Calculation[3]; contactOffsets: Calculation[4] };
 
-export function projectDashboardAssignment(overview: Overview, close: Close, inputs: BudgetInputs) {
+export function projectDashboardAssignment(overview: Calculation[0], close: Close, inputs: BudgetInputs) {
   const protection = receiptProtection.safeParse(close.snapshot);
   if (close.formatVersion !== budgetMonthCloseFormat || !protection.success) {
     return { status: "protection_unavailable", closeMonth: close.month } as const;
