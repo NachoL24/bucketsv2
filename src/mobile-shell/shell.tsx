@@ -66,7 +66,7 @@ export interface MobileShellProps {
 }
 
 const supportedNativeLinks = new Set([
-  "/", "/cuentas", "/buckets", "/movimientos", "/historial",
+  "/", "/cuentas", "/buckets", "/movimientos", "/movimientos/nuevo", "/historial",
   "/notificaciones", "/reportes", "/contactos", "/cuenta-corriente",
   "/reglas", "/cuotas",
   "/recurrentes", "/recuperos",
