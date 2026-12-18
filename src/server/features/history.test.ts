@@ -56,6 +56,23 @@ describe("movement history", () => {
       excluded.id,
     );
   });
+  it("includes contact-paid expenses in shared history and resolves the payer through the linked ledger", async () => {
+    const bucket = await db.bucket.create({ data: { userId, name: "Test", currency: "ARS" } });
+    const contact = await db.contact.create({ data: { userId, name: "Test payer", normalizedName: "test payer" } });
+    const movement = await db.movement.create({ data: {
+      userId, type: "contact_expense", occurredAt: new Date(), bucketId: bucket.id, bucketDelta: "-15000",
+    } });
+    await db.contactLedgerEntry.create({ data: {
+      userId, contactId: contact.id, kind: "expense_debt", amount: "-15000", currency: "ARS", sourceMovementId: movement.id,
+    } });
+    const rows = await searchMovements(db, userId, { shared: true, bucketId: bucket.id });
+    expect(rows.rows).toHaveLength(1);
+    expect(rows.rows[0]).toMatchObject({ id: movement.id, paidByContact: "Test payer", ownAmount: "15000", amountFrom: null, amountTo: null });
+    expect(rows.totals[0].outgoing).toBe("0");
+    expect((await searchMovements(db, userId, { shared: false })).count).toBe(0);
+    expect((await exportMovements(db, userId, { shared: true })).count).toBe(1);
+  });
+
   it("uses inclusive local dates and rejects invalid/reversed periods", async () => {
     await db.movement.create({
       data: {

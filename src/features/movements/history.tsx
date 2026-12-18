@@ -7,6 +7,7 @@ import {
 } from "@/features/shared/client";
 import { filtersFromUrl, historyOriginFromUrl, historySearch, type HistoryFilters } from "./filters";
 import { FeatureLink } from "@/features/shared/link";
+import { SharedExpenseDetail, isSharedExpense } from "./shared-expense-detail";
 import { formatCurrency, MOVEMENT_TYPE_LABELS } from "@/lib/format";
 import { ReverseCardPayment } from "./card-payment";
 import { FxRepairDialog } from "./fx-repair";
@@ -255,23 +256,18 @@ export function MovementHistory({
                   {new Date(row.occurredAt).toLocaleDateString("es-AR")}
                 </p>
                 <p>
-                  {row.accountFrom ?? row.accountTo} ·{" "}
-                  {row.bucket ?? "Sin bucket"}{" "}
-                  {row.sharedWith && `· ${row.sharedWith}`}
+                  {(row.accountFrom ?? row.accountTo) && `${row.accountFrom ?? row.accountTo} · `}
+                  {row.bucket ?? "Sin sobre"}
+                  {!isSharedExpense(row) && row.sharedWith && ` · ${row.sharedWith}`}
                 </p>
-                <p>
-                  {row.amountFrom &&
-                    row.currencyFrom &&
-                    formatCurrency(row.amountFrom, row.currencyFrom)}{" "}
-                  {row.amountTo &&
-                    row.currencyTo &&
-                    `→ ${formatCurrency(row.amountTo, row.currencyTo)}`}
-                </p>
-                <p>
-                  {row.ownAmount &&
-                    row.ownCurrency &&
-                    `Gasto propio: ${formatCurrency(row.ownAmount, row.ownCurrency)}`}
-                </p>
+                {isSharedExpense(row) ? <SharedExpenseDetail row={row} /> : <>
+                  <p>
+                    {row.amountFrom && row.currencyFrom && formatCurrency(row.amountFrom, row.currencyFrom)}{" "}
+                    {row.amountTo && row.currencyTo && `→ ${formatCurrency(row.amountTo, row.currencyTo)}`}
+                  </p>
+                  {row.ownAmount && row.ownCurrency &&
+                    <p>Gasto propio: {formatCurrency(row.ownAmount, row.ownCurrency)}</p>}
+                </>}
                 <details className="history-reference"><summary>Referencia y clasificación</summary><small>
                   {row.ruleInfo && (
                     <span>
