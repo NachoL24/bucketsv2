@@ -53,6 +53,12 @@ describe("dashboard overview adapter", () => {
     expect(isDashboardOverview({ ...dashboardPayload, netWorth: { ...dashboardPayload.netWorth, cardDebtByCurrency: null } })).toBe(false);
   });
 
+  it("allows old snapshots without assignment but rejects incomplete new estimates", () => {
+    expect(isDashboardOverview(dashboardPayload)).toBe(true);
+    expect(isDashboardOverview({ ...dashboardPayload, assignment: { status: "missing_reference", closeMonth: "2026-11" } })).toBe(true);
+    expect(isDashboardOverview({ ...dashboardPayload, assignment: { status: "estimated", closeMonth: "2026-11", toAssignArs: "0" } })).toBe(false);
+  });
+
   it("does not fall back to a v1 account-only snapshot for inclusive wealth", async () => {
     const repository = new MemoryOverviewSnapshotRepository();
     await repository.save({ userId, version: "dashboard-overview-v1", capturedAt, payload: dashboardPayload });

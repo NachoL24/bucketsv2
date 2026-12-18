@@ -16,6 +16,11 @@ describe("mobile overview", () => {
     const other = await db.user.create({ data: { email: "other-overview@test.local", passwordHash: "synthetic" } });
     await db.account.create({ data: { userId: user.id, name: "Visible", type: "cash", currency: "ARS" } });
     await db.account.create({ data: { userId: other.id, name: "Private", type: "cash", currency: "USD" } });
+    await db.budgetMonthClose.create({ data: {
+      userId: other.id, month: "2026-11", cutoff: new Date("2026-12-01T03:00:00Z"),
+      formatVersion: 1, currency: "ARS", previewHash: "synthetic",
+      snapshot: { offsets: [], nativeCashOffsets: [], protectedAccountIds: [], protectedBuckets: [] },
+    } });
     const session = await issueMobileSession(db, user.id, "Synthetic");
     const response = await GET(new Request("http://localhost/api/mobile/overview", { headers: { authorization: `Bearer ${session.accessToken}`, origin: "https://localhost" } }));
     expect(response.status).toBe(200);
@@ -23,6 +28,7 @@ describe("mobile overview", () => {
     const data = await response.json();
     expect(data.accounts.map((a: { name: string }) => a.name)).toEqual(["Visible"]);
     expect(data).not.toHaveProperty("accessToken");
+    expect(data.assignment).toEqual({ status: "no_confirmed_protection" });
   });
   it("advertises GET preflight only to the local origin", () => {
     for (const origin of ["https://localhost", "https://foreign.test", "null"]) {

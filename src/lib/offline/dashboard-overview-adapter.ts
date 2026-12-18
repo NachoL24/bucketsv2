@@ -127,6 +127,20 @@ function isMoneyRow(value: unknown): boolean {
   return hasStringFields(value, ["currency", "amount"]);
 }
 
+function isAssignment(value: unknown): boolean {
+  if (!isRecord(value)) return false;
+  if (value.status === "no_confirmed_protection") return true;
+  if (typeof value.closeMonth !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(value.closeMonth)) return false;
+  if (value.status === "protection_unavailable" || value.status === "missing_reference") return true;
+  if (value.status !== "estimated" || !isRecord(value.deductions)) return false;
+  const isAmount = (amount: unknown) => typeof amount === "string" && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(amount);
+  const holds = value.deductions;
+  return ["toAssignArs", "totalSpendableArs", "missingCoverageArs", "shortfallBeforeSpendingArs"]
+    .every((key) => isAmount(value[key])) &&
+    ["protectedArs", "postedCardDebtArs", "confirmedCardCoverageArs", "plannedInstallmentsArs",
+      "extraCardReserveArs", "contactPayablesArs", "contactOffsetReleaseArs"].every((key) => isAmount(holds[key]));
+}
+
 function isSummary(value: unknown): boolean {
   if (!isRecord(value)) return false;
   return Array.isArray(value.totals) && value.totals.every((row) =>
@@ -151,7 +165,8 @@ export function isDashboardOverview(value: unknown): value is {
   fxRateUsdArs: string | null;
   netWorth: unknown;
 } {
-  if (!isRecord(value) || (value.summary !== undefined && !isSummary(value.summary))) return false;
+  if (!isRecord(value) || (value.summary !== undefined && !isSummary(value.summary)) ||
+      (value.assignment !== undefined && !isAssignment(value.assignment))) return false;
   const accounts = value.accounts;
   const buckets = value.buckets;
   const toAssign = value.toAssign;

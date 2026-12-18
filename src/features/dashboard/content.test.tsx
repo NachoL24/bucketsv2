@@ -105,8 +105,24 @@ describe("dashboard summary modules", () => {
 
     const arsMoneyCard = within(money).getByText(/Dinero real · ARS/).parentElement;
     expect(arsMoneyCard?.querySelector("p.tabular-nums")).toHaveClass("whitespace-nowrap");
-    const arsToAssign = within(money).getAllByText("Para asignar")[0].parentElement?.querySelector("p.font-semibold");
-    expect(arsToAssign).toHaveClass("whitespace-nowrap");
+    expect(within(money).queryByText("Para asignar")).not.toBeInTheDocument();
+  });
+
+  it("shows only the authoritative ARS assignment and omits nominal fallbacks", () => {
+    const { rerender } = render(<DashboardContent data={{ ...overview(), assignment: {
+      status: "estimated", closeMonth: "2026-11", toAssignArs: "5000", totalSpendableArs: "7000",
+      missingCoverageArs: "0", shortfallBeforeSpendingArs: "0", deductions: {
+        protectedArs: "3000", postedCardDebtArs: "400", confirmedCardCoverageArs: "200",
+        plannedInstallmentsArs: "0", extraCardReserveArs: "0", contactPayablesArs: "0", contactOffsetReleaseArs: "0",
+      },
+    } }} preferences={preset("budget")} />);
+    let hero = screen.getByRole("region", { name: "Para asignar" });
+    expect(within(hero).getByText("ARS 5.000")).toBeInTheDocument();
+    expect(within(hero).queryByText(/USD 20/)).not.toBeInTheDocument();
+    rerender(<DashboardContent data={{ ...overview(), assignment: { status: "missing_reference", closeMonth: "2026-11" } }} preferences={preset("budget")} />);
+    hero = screen.getByRole("region", { name: "Para asignar" });
+    expect(within(hero).getByText(/Cargá una cotización/)).toBeInTheDocument();
+    expect(within(hero).queryByText(/ARS 1.000/)).not.toBeInTheDocument();
   });
 
   it("keeps account names and balances in a readable stacked hierarchy on narrow cards", () => {

@@ -20,7 +20,7 @@ export function DashboardOverview({
 }) {
   const isAndroid = isCapacitorAndroidClient();
   const cacheBootstrap = useDashboardOverviewCacheBootstrap(isAndroid, userId);
-  const overview = api.overview.get.useQuery(undefined, {
+  const overview = api.overview.get.useQuery({ dashboard: true }, {
     enabled: cacheBootstrap.queryEnabled,
   });
   const setFxRate = api.user.setFxRate.useMutation();
