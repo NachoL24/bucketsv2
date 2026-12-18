@@ -26,11 +26,10 @@ beforeEach(() => {
   recoveries.mockImplementation(() => { throw new Error("Dashboard must not fetch recovery lists"); });
 });
 describe("dashboard read model", () => {
-  it("keeps one primary movement action and personalization in the A summary header", () => {
+  it("keeps personalization on Inicio without duplicating the shell’s register action", () => {
     render(<DashboardOverview greeting="Synthetic" userId="test-user" />);
-    expect(screen.queryByRole("link", { name: "Registrar" })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Registrar movimiento" })).toHaveLength(1);
-    expect(screen.getByRole("link", {name: "Registrar movimiento"})).toHaveAttribute("href", "/movimientos/nuevo");
+    expect(screen.getByRole("heading", { name: "Inicio" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Registrar movimiento" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Personalizar" }));
     expect(screen.getByText(/El panorama patrimonial y las alertas de integridad/)).toBeVisible();
   });
