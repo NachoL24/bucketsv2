@@ -28,6 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import type { DashboardAssignment } from "@/server/services/dashboard-overview";
 import type { getOverview } from "@/server/services/overview";
 import type { DashboardModule, DashboardPreferences } from "./preferences";
 function SignedAmount({
@@ -146,6 +147,7 @@ function RecoverySummary({ aRecuperar }: TrustSummaryProps) {
 type Overview = Awaited<ReturnType<typeof getOverview>>;
 type Total = Overview["summary"]["totals"][number];
 export type DashboardData = Omit<Overview, "summary"> & {
+  assignment?: DashboardAssignment;
   summary?: Omit<Overview["summary"], "totals"> & {
     totals: (Omit<Total, "reconciliation"> & {
       reconciliation?: Total["reconciliation"];
@@ -280,7 +282,6 @@ export function DashboardContent({
         aria-label="Dinero por moneda"
       >
         {totals.map((t) => {
-          const negative = Number(t.toAssign) < 0;
           return (
             <Card
               key={t.currency}
@@ -300,14 +301,6 @@ export function DashboardContent({
                 </div>
               </CardHeader>
               <CardContent className="grid grid-cols-1 gap-3 border-t pt-4">
-                <div>
-                  <p className="text-xs text-muted-foreground">Para asignar</p>
-                  <p
-                    className={`mt-1 whitespace-nowrap text-lg font-semibold tabular-nums ${negative ? "text-destructive" : "text-positive text-positive"}`}
-                  >
-                    {formatCurrency(t.toAssign, t.currency)}
-                  </p>
-                </div>
                 <div>
                   <p className="text-xs text-muted-foreground">
                     Deuda de tarjetas
@@ -588,7 +581,7 @@ export function DashboardContent({
                     <span className="text-right tabular-nums">{formatCurrency(row.realBalance, row.currency)}</span>
                     <span>Asignado</span>
                     <span className="text-right tabular-nums">{formatCurrency(row.allocations, row.currency)}</span>
-                    <span>Para asignar</span>
+                    <span>Sin asignar (conciliación)</span>
                     <span className="text-right font-medium text-foreground tabular-nums">{formatCurrency(row.toAssign, row.currency)}</span>
                     <span>Diferencia</span>
                     <span className={`text-right font-medium tabular-nums ${row.isReconciled ? "text-positive" : "text-warning"}`}>

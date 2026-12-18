@@ -24,7 +24,7 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
   const active = data.buckets.filter((bucket) => !bucket.isPaymentBucket);
   const ars = active.filter((bucket) => bucket.currency === "ARS").slice(0, 4);
   const foreign = active.filter((bucket) => bucket.currency !== "ARS");
-  const totals = data.summary?.totals ?? data.toAssign.map(row => ({ currency: row.currency, toAssign: row.amount }));
+  const assignment = data.assignment;
   const activity = data.summary?.recentMovements ?? [];
   const issueCount = (data.summary?.reconciliationIssues ?? data.reconciliation.filter((row) => !row.isReconciled)).length + (data.summary?.overspentBucketIds.length ?? active.filter((bucket) => Number(bucket.available) < 0).length);
   const period = new Date().toLocaleDateString("es-AR", { month: "long", year: "numeric" });
@@ -37,7 +37,40 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
         {settingsAction}
       </header>
       {visible("money") && <section className="daily-assignment" aria-label="Para asignar">
-            <div className="daily-section-head"><h2>Para asignar</h2><span>Por moneda</span></div><div className="daily-currencies">{totals.map((row) => <div key={row.currency}><span>{row.currency}</span><strong>{nominalAmount(row.toAssign, row.currency).replace(`${row.currency} `, "")}</strong></div>)}</div><p>Todavía no está distribuido en tus sobres.</p><FeatureLink href="/buckets" className="daily-assignment-action">Organizar dinero <ArrowRight aria-hidden="true" /></FeatureLink>
+        <div className="daily-section-head"><h2>Para asignar</h2><span>En pesos</span></div>
+        {assignment?.status === "estimated" ? <>
+          <div className="daily-currencies"><div><strong>{nominalAmount(assignment.toAssignArs, "ARS")}</strong></div></div>
+          <p>Libre después de descontar lo reservado, los compromisos y lo asignado a tus sobres.</p>
+          {Number(assignment.shortfallBeforeSpendingArs) > 0 && <p className="text-warning">
+            Faltan {nominalAmount(assignment.shortfallBeforeSpendingArs!, "ARS")} para cubrir compromisos antes de fondear sobres.
+          </p>}
+          {Number(assignment.missingCoverageArs) > 0 && <p className="text-warning">
+            Faltan {nominalAmount(assignment.missingCoverageArs!, "ARS")} para respaldar lo asignado a sobres.
+          </p>}
+          <details className="mt-3 text-sm">
+            <summary className="cursor-pointer">Cómo se calcula</summary>
+            <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
+              {([
+                ["Ahorro protegido", assignment.deductions.protectedArs],
+                ["Deuda de tarjeta registrada", assignment.deductions.postedCardDebtArs],
+                ["Cobertura confirmada de tarjeta", assignment.deductions.confirmedCardCoverageArs],
+                ["Cuotas futuras", assignment.deductions.plannedInstallmentsArs],
+                ["Reserva adicional de tarjeta", assignment.deductions.extraCardReserveArs],
+                ["Deudas netas con personas", assignment.deductions.contactPayablesArs],
+                ["Disponible para sobres, antes de asignar", assignment.totalSpendableArs],
+              ] as const).filter(([, amount]) => amount !== null && Number(amount) !== 0).map(([label, amount]) =>
+                <React.Fragment key={label}><dt>{label}</dt><dd className="text-right tabular-nums">{nominalAmount(amount!, "ARS")}</dd></React.Fragment>)}
+            </dl>
+            <p>Usa las protecciones del cierre confirmado de {assignment.closeMonth} y tu cotización de referencia si hay saldo en dólares. Los recuperos pendientes no son efectivo.</p>
+          </details>
+          <FeatureLink href="/buckets" className="daily-assignment-action">Organizar dinero <ArrowRight aria-hidden="true" /></FeatureLink>
+        </> : <p>{assignment?.status === "missing_reference"
+          ? "Cargá una cotización de referencia para calcular el total en pesos."
+          : assignment?.status === "protection_unavailable"
+            ? "No pudimos validar las cuentas y los sobres protegidos del último cierre."
+            : assignment?.status === "no_confirmed_protection"
+              ? "Todavía no hay un cierre confirmado con el que identificar el dinero protegido."
+              : "Este resumen todavía no incluye el cálculo en pesos. Actualizalo para verlo."}</p>}
           </section>}
       <details className={`daily-notice ${issueCount ? "has-issues" : ""}`}>
         <summary><AlertCircle aria-hidden="true" /><span><strong>{issueCount ? `${issueCount} ${issueCount === 1 ? "detalle necesita" : "detalles necesitan"} revisión.` : "Tus registros están en orden."}</strong><span> {issueCount ? "Revisá las diferencias y los sobres." : "Sin diferencias en las conciliaciones."}</span></span><span className="daily-notice-action">Revisar <ArrowRight aria-hidden="true" /></span></summary>

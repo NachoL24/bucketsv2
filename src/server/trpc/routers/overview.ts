@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { getDashboardOverview } from "@/server/services/dashboard-overview";
 import { confirmBudgetResetInput, confirmBudgetResetNow, quoteBudgetResetNow } from "@/server/services/budget-reset-now-confirmation";
 import { budgetMonthCloseInput, confirmBudgetMonthCloseInput, confirmBudgetMonthClose, previewBudgetMonthCloseCandidate } from "@/server/services/budget-month-close-candidate";
 import { budgetCloseCutoffInput, budgetCloseCutoffQueryInput, getBudgetCloseCutoff } from "@/server/services/budget-close-cutoff";
@@ -68,7 +70,7 @@ export const overviewRouter = router({
   previewBudgetClose: protectedProcedure.input(budgetClosePreviewInput).query(({ ctx, input }) =>
     getBudgetClosePreview(ctx.db, ctx.session.user.id, input),
   ),
-  get: protectedProcedure.query(({ ctx }) =>
-    getOverview(ctx.db, ctx.session.user.id),
+  get: protectedProcedure.input(z.object({ dashboard: z.literal(true) }).optional()).query(({ ctx, input }) =>
+    input?.dashboard ? getDashboardOverview(ctx.db, ctx.session.user.id) : getOverview(ctx.db, ctx.session.user.id),
   ),
 });
