@@ -52,10 +52,14 @@ export async function movementHistoryWhere(
     });
   if (input.type) conditions.push({ type: input.type });
   if (input.source) conditions.push({ source: input.source });
-  if (input.shared !== undefined)
-    conditions.push(
-      input.shared ? { sharedWith: { not: null } } : { sharedWith: null },
-    );
+  if (input.shared !== undefined) {
+    // Contact-paid expenses have no legacy sharedWith label.
+    const shared: Prisma.MovementWhereInput = { OR: [
+      { sharedWith: { not: null } },
+      { type: "contact_expense" },
+    ] };
+    conditions.push(input.shared ? shared : { NOT: shared });
+  }
   if (input.pendingRecovery)
     conditions.push({ recoveries: { some: { status: "open" } } });
   if (input.uncategorized)
@@ -126,7 +130,20 @@ const include = {
   accountTo: { select: { name: true } },
   bucket: { select: { name: true, currency: true } },
 } satisfies Prisma.MovementInclude;
+const historyInclude = {
+  ...include,
+  contactLedgerEntries: {
+    where: { kind: "expense_debt" },
+    select: { contactId: true, contact: { select: { name: true } } },
+  },
+} satisfies Prisma.MovementInclude;
 type Row = Prisma.MovementGetPayload<{ include: typeof include }>;
+
+function contactPaidBy(row: Prisma.MovementGetPayload<{ include: typeof historyInclude }>) {
+  if (row.type !== "contact_expense") return null;
+  const payers = new Map(row.contactLedgerEntries.map(({ contactId, contact }) => [contactId, contact.name]));
+  return payers.size === 1 ? payers.values().next().value ?? null : null;
+}
 function dto(row: Row) {
   const cost = personalCost(row);
   return {
@@ -170,7 +187,7 @@ export async function searchMovements(
         await Promise.all([
           tx.movement.findMany({
             where,
-            include,
+            include: historyInclude,
             orderBy: [{ occurredAt: "desc" }, { id: "desc" }],
             skip: input.page * 50,
             take: 50,
@@ -196,7 +213,10 @@ export async function searchMovements(
           }),
         ]);
       return {
-        rows: rows.map(dto),
+        rows: rows.map(row => {
+          const paidByContact = contactPaidBy(row);
+          return { ...dto(row), ...(paidByContact ? { paidByContact } : {}) };
+        }),
         count,
         page: input.page,
         accounts,
