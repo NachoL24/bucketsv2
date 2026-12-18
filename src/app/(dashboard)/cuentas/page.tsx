@@ -136,7 +136,7 @@ export default function CuentasPage() {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-2xl font-semibold">Cuentas</h1>
+        <div className="buckets-page-heading"><h1>Cuentas</h1><p>Tus saldos en su moneda original y tus tarjetas por separado.</p></div>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger render={<Button className="min-h-11 w-full sm:w-auto">Nueva cuenta</Button>} />
           <DialogContent>
@@ -231,8 +231,11 @@ export default function CuentasPage() {
         </p>
       )}
 
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {accounts.map(account => <AccountCard key={account.id} account={account} archivePending={archive.isPending}
+      {(["Mis cuentas", "Mis tarjetas"] as const).map(group => {
+        const rows = accounts.filter(account => (account.type === "credit_card") === (group === "Mis tarjetas"));
+        return rows.length > 0 && <section key={group} aria-label={group} className="budget-list account-register-list">
+          <h2>{group}</h2>
+          {rows.map(account => <AccountCard key={account.id} account={account} archivePending={archive.isPending}
           renderOpen={children => <Link href={`/accounts/${account.id}`} className="account-card-open">{children}</Link>}
           onAction={action => {
             if (action === "adjust") { setAdjustFor({id: account.id, name: account.name}); setTarget(""); }
@@ -241,7 +244,8 @@ export default function CuentasPage() {
             if (action === "archive") archive.mutate({id: account.id});
           }}
         />)}
-      </div>
+        </section>;
+      })}
 
       <Dialog
         open={editId !== null}

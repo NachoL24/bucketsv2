@@ -17,7 +17,7 @@ export default async function DashboardLayout({
   const ownerResult = z.string().uuid().safeParse(session.user?.id);
   const ownerUserId = ownerResult.success ? ownerResult.data : null;
   return (
-    <div className="ambient-glow min-h-full bg-background">
+    <div className="buckets-web ambient-glow min-h-full bg-background">
       <OfflineSyncRuntime ownerUserId={ownerUserId} />
       <DashboardNav />
       <main className="app-main app-surface">
