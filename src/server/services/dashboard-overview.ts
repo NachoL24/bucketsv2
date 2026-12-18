@@ -5,6 +5,7 @@ import { budgetCloseProtectionInput } from "../features/budget-close-contracts";
 import { budgetMonthCloseFormat } from "./budget-month-close-confirmation";
 import { overlayFixedBudgetFunding } from "./fixed-budget-funding";
 import { getOverview } from "./overview";
+import { calculateWealth, readWealthFromOverview } from "./wealth";
 import { summarizeSpendableBudget } from "./spendable-budget";
 
 const receiptProtection = budgetCloseProtectionInput.extend({
@@ -57,14 +58,19 @@ export function getDashboardOverview(db: PrismaClient, userId: string, asOf = ne
       orderBy: [{ cutoff: "desc" }, { confirmedAt: "desc" }, { month: "desc" }],
       select: { month: true, formatVersion: true, snapshot: true },
     });
-    if (!close) return {
-      ...await getOverview(tx, userId, { asOf }),
-      assignment: { status: "no_confirmed_protection" } as const,
-    };
-    const inputs = await readBudgetInputs(tx, userId, [], true, asOf);
-    const budget = await overlayFixedBudgetFunding(tx, userId, inputs.overview, asOf);
-    return { ...inputs.overview, assignment: projectDashboardAssignment(budget, close, inputs) };
+    const inputs = close ? await readBudgetInputs(tx, userId, [], true, asOf) : null;
+    const overview = inputs?.overview ?? await getOverview(tx, userId, { asOf });
+    const { rows, totalArs, totalUsd } = await readWealthFromOverview(tx, userId, overview);
+    const accountsByCurrency = overview.netWorth.assetsByCurrency;
+    const accountsArs = calculateWealth(accountsByCurrency, [], [], overview.fxRateUsdArs).totalArs;
+    const balanceSheet = { rows, totalArs, totalUsd, accountsByCurrency, accountsArs };
+    const assignment = close && inputs
+      ? projectDashboardAssignment(await overlayFixedBudgetFunding(tx, userId, overview, asOf), close, inputs)
+      : { status: "no_confirmed_protection" } as const;
+    return { ...overview, assignment, balanceSheet };
   }, { isolationLevel: "RepeatableRead" });
 }
 
 export type DashboardAssignment = Awaited<ReturnType<typeof getDashboardOverview>>["assignment"];
+
+export type DashboardBalanceSheet = Awaited<ReturnType<typeof getDashboardOverview>>["balanceSheet"];

@@ -12,13 +12,14 @@ export function nominalAmount(value: string | number, currency: string) {
   return `${currency} ${formatCurrency(value, currency).replace(/^(US\$|\$) /, "").replace(/,00$/, "")}`;
 }
 
-export function DailySummary({ data, preferences, upcoming, integrity, details, wealth, settingsAction }: {
+export function DailySummary({ data, preferences, upcoming, integrity, details, wealth, wealthPage, settingsAction }: {
   data: DashboardData;
   preferences: DashboardPreferences;
   upcoming?: ReactNode;
   integrity: ReactNode;
   details: ReactNode;
   wealth: ReactNode;
+  wealthPage: boolean;
   settingsAction?: ReactNode;
 }) {
   const active = data.buckets.filter((bucket) => !bucket.isPaymentBucket);
@@ -29,7 +30,7 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
   const issueCount = (data.summary?.reconciliationIssues ?? data.reconciliation.filter((row) => !row.isReconciled)).length + (data.summary?.overspentBucketIds.length ?? active.filter((bucket) => Number(bucket.available) < 0).length);
   const period = new Date().toLocaleDateString("es-AR", { month: "long", year: "numeric" });
   const visible = (id: DashboardPreferences["order"][number]) => !preferences.hidden.includes(id);
-  const equivalent = data.netWorth.netWorthArs;
+  const sheet = data.balanceSheet;
   return (
     <div className="daily-summary">
       <header className="daily-header">
@@ -72,6 +73,30 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
               ? "Todavía no hay un cierre confirmado con el que identificar el dinero protegido."
               : "Este resumen todavía no incluye el cálculo en pesos. Actualizalo para verlo."}</p>}
           </section>}
+      {sheet && <section className="daily-position" aria-label="Cuentas y patrimonio">
+        <div>
+          <h2>Dinero en cuentas</h2>
+          <strong>{sheet.accountsArs === null ? "Sin equivalente en pesos" : nominalAmount(sheet.accountsArs, "ARS")}</strong>
+          <p>Incluye ahorro e inversiones registradas. No es plata libre.</p>
+          <p>{sheet.accountsByCurrency.map(({currency, amount}) => nominalAmount(amount, currency)).join(" · ")}</p>
+          <FeatureLink href="/cuentas">Ver cuentas <ArrowRight aria-hidden="true" /></FeatureLink>
+        </div>
+        <div>
+          <h2>Patrimonio neto</h2>
+          <strong>{sheet.totalArs === null ? "Sin equivalente en pesos" : nominalAmount(sheet.totalArs, "ARS")}</strong>
+          <p>Cuentas, bienes y plata a cobrar, menos deudas y cuotas pendientes.</p>
+          {sheet.totalUsd !== null && <p>{nominalAmount(sheet.totalUsd, "USD")} equivalentes</p>}
+          {wealthPage && <FeatureLink href="/patrimonio">Ver patrimonio <ArrowRight aria-hidden="true" /></FeatureLink>}
+          <details><summary>Ver desglose</summary>
+            {sheet.rows.map(row => <dl className="daily-position-breakdown" key={row.currency}>
+              <dt>Financiero neto</dt><dd>{nominalAmount(row.financialNet, row.currency)}</dd>
+              <dt>Bienes menos su deuda</dt><dd>{nominalAmount(row.goodsNet, row.currency)}</dd>
+              <dt>Total</dt><dd>{nominalAmount(row.net, row.currency)}</dd>
+            </dl>)}
+            {sheet.totalArs === null && <p>Cargá una cotización de referencia para calcular el equivalente.</p>}
+          </details>
+        </div>
+      </section>}
       <details className={`daily-notice ${issueCount ? "has-issues" : ""}`}>
         <summary><AlertCircle aria-hidden="true" /><span><strong>{issueCount ? `${issueCount} ${issueCount === 1 ? "detalle necesita" : "detalles necesitan"} revisión.` : "Tus registros están en orden."}</strong><span> {issueCount ? "Revisá las diferencias y los sobres." : "Sin diferencias en las conciliaciones."}</span></span><span className="daily-notice-action">Revisar <ArrowRight aria-hidden="true" /></span></summary>
         <div className="daily-notice-detail">{integrity}</div>
@@ -105,7 +130,7 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
         </div>
         <aside className="daily-side-column">
           <div className="daily-upcoming">{upcoming}</div>
-          <section className="daily-wealth" aria-label="Panorama patrimonial"><details><summary><span><span className="daily-muted">Tu panorama completo</span><strong>Patrimonio <span>{equivalent === null ? "Sin equivalente disponible" : nominalAmount(equivalent, "ARS")}</span></strong><span className="daily-muted">Equivalente · ver desglose</span></span><ChevronRight aria-hidden="true" /></summary><div className="daily-wealth-detail">{wealth}</div></details></section>
+          <section className="daily-wealth" aria-label="Panorama patrimonial"><details><summary><span><span className="daily-muted">Tu panorama completo</span><strong>{sheet ? "Balance financiero y cotización" : "Balance financiero"}</strong><span className="daily-muted">Ver saldos y referencia</span></span><ChevronRight aria-hidden="true" /></summary><div className="daily-wealth-detail">{wealth}</div></details></section>
         </aside>
       </div>
       <details className="daily-more"><summary>Más detalles de tus finanzas <ChevronRight aria-hidden="true" /></summary><div className="daily-more-content">{details}</div></details>

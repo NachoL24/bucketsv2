@@ -105,8 +105,14 @@ export function getWealth(db: PrismaClient, userId: string) {
 }
 
 async function readWealth(db: Prisma.TransactionClient, userId: string) {
-  const [overview, goods, pending] = await Promise.all([
-    getOverview(db, userId),
+  return readWealthFromOverview(db, userId, await getOverview(db, userId));
+}
+
+/** Call inside the same read transaction as the supplied ledger snapshot. */
+export async function readWealthFromOverview(db: Prisma.TransactionClient, userId: string,
+  overview: Pick<Awaited<ReturnType<typeof getOverview>>, "netWorth" | "fxRateUsdArs">,
+) {
+  const [goods, pending] = await Promise.all([
     db.wealthAsset.findMany({ where: { userId, archivedAt: null }, orderBy: [{ valuedOn: "desc" }, { id: "asc" }] }),
     db.installment.findMany({
       where: { userId, status: "planned", movementId: null, series: { userId } },

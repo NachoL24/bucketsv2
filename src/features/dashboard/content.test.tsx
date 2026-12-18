@@ -48,6 +48,28 @@ function overview(): Overview {
   } as Overview;
 }
 
+describe("Inicio: plata en cuentas y patrimonio", () => {
+  const position = { currency: "ARS", ledgerNet: "145000", pendingInstallments: "20000", financialNet: "125000", goods: "500000", externalDebt: "50000", goodsNet: "450000", net: "575000" } as const;
+  const data = { ...overview(), balanceSheet: { accountsArs: "300000", accountsByCurrency: [{ currency: "ARS", amount: "180000" }, { currency: "USD", amount: "120" }], totalArs: "730000", totalUsd: "730", rows: [position] } };
+  it("shows both totals independently, ahead of the fold and not as spending money", () => {
+    render(<DashboardContent data={data} preferences={preset("budget")} />);
+    const cards = screen.getByRole("region", { name: "Cuentas y patrimonio" });
+    expect(within(cards).getByText(/300\.000/)).toBeInTheDocument();
+    expect(within(cards).getByText(/730\.000/)).toBeInTheDocument();
+    expect(within(cards).getByText(/No es plata libre/)).toBeInTheDocument();
+    expect(within(cards).getByRole("link", { name: "Ver patrimonio" })).toHaveAttribute("href", "/patrimonio");
+    expect(cards.compareDocumentPosition(screen.getByRole("region", { name: "Actividad reciente" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("keeps native amounts without a quote and avoids a dead Android route", () => {
+    render(<DashboardContent data={{ ...data, balanceSheet: { ...data.balanceSheet, accountsArs: null, totalArs: null, totalUsd: null } }} preferences={preset("budget")} wealthPage={false} />);
+    const cards = screen.getByRole("region", { name: "Cuentas y patrimonio" });
+    expect(within(cards).getAllByText("Sin equivalente en pesos")).toHaveLength(2);
+    expect(within(cards).getByText(/ARS 180\.000.*USD 120/)).toBeInTheDocument();
+    expect(within(cards).queryByRole("link", { name: "Ver patrimonio" })).not.toBeInTheDocument();
+  });
+});
+
 describe("dashboard summary modules", () => {
   it("keeps complete inclusive wealth secondary to reconciliation even when optional modules are hidden", () => {
     render(
