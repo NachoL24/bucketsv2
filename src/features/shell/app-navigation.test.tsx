@@ -60,13 +60,16 @@ describe("AppNavigation shared presentation", () => {
     );
   });
 
-  it("keeps A's four primary destinations and movement registration accessible in More", () => {
-    renderNavigation("/movimientos");
+  it("keeps the four primary destinations and exposes registration outside More", () => {
+    renderNavigation("/movimientos/nuevo");
     const nav = within(screen.getByRole("navigation", { name: "Navegación principal" }));
-    expect(nav.getAllByRole("link").map(link => link.textContent)).toEqual(["Resumen", "Cuentas", "Sobres", "Historial"]);
+    expect(nav.getAllByRole("link").map(link => link.textContent)).toEqual(["Inicio", "Sobres", "Cuentas", "Historial"]);
+    const register = screen.getByRole("link", { name: "Registrar movimiento" });
+    expect(register).toHaveAttribute("href", "/movimientos/nuevo");
     fireEvent.click(nav.getByRole("button", { name: "Más" }));
-    const register = within(screen.getByRole("region", { name: "Más opciones" })).getByRole("link", { name: "Registrar movimiento" });
-    expect(register).toHaveAttribute("href", "/movimientos");
+    const more = within(screen.getByRole("region", { name: "Más opciones" }));
+    expect(more.queryByRole("link", { name: "Registrar movimiento" })).not.toBeInTheDocument();
+    expect(within(more.getByRole("group", { name: "Compartidos" })).getByRole("link", { name: "Cuenta corriente" })).toHaveAttribute("href", "/cuenta-corriente");
     expect(register).toHaveAttribute("aria-current", "page");
   });
 
@@ -114,7 +117,7 @@ describe("AppNavigation shared presentation", () => {
     expect(moreMenu.getByRole("link", { name: "Recurrentes" })).toBeInTheDocument();
     expect(moreMenu.getByRole("link", { name: "Recuperos" })).toBeInTheDocument();
     expect(moreMenu.queryByRole("link", { name: "Vincular Google" })).not.toBeInTheDocument();
-    expect(seen).toContainEqual({ href: "/movimientos", label: "Registrar movimiento", group: "more" });
+    expect(seen).toContainEqual({ href: "/movimientos/nuevo", label: "Registrar movimiento", group: "action" });
     expect(seen).toContainEqual({ href: "/movimientos", label: "Recuperos", group: "more" });
     expect(seen).toContainEqual({ href: "/notificaciones", label: "Avisos", group: "notice" });
   });
