@@ -5,7 +5,8 @@ import {
   webFeatures,
   downloadCsv,
 } from "@/features/shared/client";
-import { filtersFromUrl, historyQuery, type HistoryFilters } from "./filters";
+import { filtersFromUrl, historyOriginFromUrl, historySearch, type HistoryFilters } from "./filters";
+import { FeatureLink } from "@/features/shared/link";
 import { formatCurrency, MOVEMENT_TYPE_LABELS } from "@/lib/format";
 import { ReverseCardPayment } from "./card-payment";
 import { FxRepairDialog } from "./fx-repair";
@@ -14,12 +15,13 @@ import { PaymentCorrectionDialog } from "./payment-correction";
 type Result = Awaited<ReturnType<FeatureClient["history"]>>;
 export function MovementHistory({
   client = webFeatures,
+  initialSearch = "",
 }: {
   client?: FeatureClient;
+  initialSearch?: string;
 }) {
-  const [filters, setFilters] = useState<HistoryFilters>(() =>
-    typeof window === "undefined" ? {} : filtersFromUrl(window.location.search),
-  );
+  const [filters, setFilters] = useState<HistoryFilters>(() => filtersFromUrl(initialSearch));
+  const [origin] = useState(() => historyOriginFromUrl(initialSearch));
   const [result, setResult] = useState<Result | null>(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -37,7 +39,7 @@ export function MovementHistory({
     setLoading(true);
     setError("");
     const timer = setTimeout(() => {
-      window.history.replaceState(null, "", `?${historyQuery(filters)}`);
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${historySearch(filters, origin)}`);
       client
         .history(filters)
         .then((data) => {
@@ -54,7 +56,7 @@ export function MovementHistory({
       active = false;
       clearTimeout(timer);
     };
-  }, [client, filters]);
+  }, [client, filters, origin]);
   async function exportCsv() {
     setExporting(true);
     setError("");
@@ -72,6 +74,10 @@ export function MovementHistory({
       {paymentId && <PaymentCorrectionDialog movementId={paymentId} client={client} onClose={() => setPaymentId(null)} onSaved={() => setFilters(old => ({ ...old }))} />}
       {repairId && <FxRepairDialog exchangeId={repairId} client={client} onClose={() => setRepairId(null)} onSaved={() => setFilters(old => ({ ...old }))} />}
       <header>
+        {origin && <FeatureLink href={`/${origin.kind === "account" ? "accounts" : "buckets"}/${origin.id}`}
+          className="flex min-h-11 w-fit items-center text-sm text-primary">
+          {origin.kind === "account" ? "Volver a la cuenta" : "Volver al sobre"}
+        </FeatureLink>}
         <h1 className="text-2xl font-semibold">Buscar movimientos</h1>
         <p>Combiná filtros y exportá el resultado completo.</p>
       </header>

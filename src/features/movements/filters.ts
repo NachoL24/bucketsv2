@@ -67,3 +67,27 @@ export function filtersFromUrl(search: string): HistoryFilters {
     ? historyFilters.parse(values)
     : { page: 0 };
 }
+
+type HistoryOrigin = { kind: "account" | "bucket"; id: string };
+
+export function contextualHistoryHref(kind: HistoryOrigin["kind"], id: string) {
+  const query = historyQuery(kind === "account" ? { accountId: id } : { bucketId: id });
+  const params = new URLSearchParams(query);
+  params.set("origin", `${kind}:${id}`);
+  return `/historial?${params}`;
+}
+
+export function historyOriginFromUrl(search: string): HistoryOrigin | null {
+  const values = new URLSearchParams(search).getAll("origin");
+  if (values.length !== 1) return null;
+  const [kind, id, extra] = values[0]!.split(":");
+  if ((kind !== "account" && kind !== "bucket") || extra !== undefined || !z.string().uuid().safeParse(id).success) return null;
+  return { kind, id: id! };
+}
+
+export function historySearch(filters: HistoryFilters, origin: HistoryOrigin | null) {
+  const params = new URLSearchParams(historyQuery(filters));
+  if (origin) params.set("origin", `${origin.kind}:${origin.id}`);
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}

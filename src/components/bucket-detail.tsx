@@ -1,5 +1,6 @@
 "use client";
 
+import { ContextHistoryLink } from "@/features/movements/context-history-link";
 import { QueryState } from "@/features/shared/query-state";
 import { FondearForm } from "@/features/buckets/funding-form";
 import { PaymentReserveDialog, PaymentReserveSummary, usePendingPaymentReserve } from "@/features/buckets/payment-reserve";
@@ -794,6 +795,7 @@ export function BucketDetail({ id }: { id: string }) {
         <h2 className="text-sm font-medium text-muted-foreground">
           Movimientos
         </h2>
+        <ContextHistoryLink kind="bucket" id={d.id} />
         {d.movements.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No hay movimientos todavía.
