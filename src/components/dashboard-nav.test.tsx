@@ -21,7 +21,7 @@ describe("DashboardNav responsive navigation", () => {
       screen.getByRole("navigation", { name: "Navegación principal" }),
     );
 
-    for (const label of ["Resumen", "Cuentas", "Sobres", "Historial"]) {
+    for (const label of ["Inicio", "Cuentas", "Sobres", "Historial"]) {
       expect(mobileNavigation.getByRole("link", { name: label })).toBeInTheDocument();
     }
     expect(mobileNavigation.getByRole("button", { name: /más/i })).toBeInTheDocument();
@@ -31,9 +31,9 @@ describe("DashboardNav responsive navigation", () => {
     render(<DashboardNav />);
     fireEvent.click(screen.getByRole("button", { name: /más/i }));
 
+    expect(screen.getByRole("link", { name: "Registrar movimiento" })).toHaveAttribute("href", "/movimientos/nuevo");
     const moreMenu = within(screen.getByLabelText("Más opciones"));
     for (const [label, href] of [
-      ["Registrar movimiento", "/movimientos"],
       ["Contactos", "/contactos"],
       ["Cuenta corriente", "/cuenta-corriente"],
       ["Recuperos", "/movimientos"],
