@@ -1,7 +1,7 @@
 "use client";
 
 import React, { type ReactNode } from "react";
-import { AlertCircle, ArrowDownLeft, ArrowRight, ArrowUpRight, ChevronRight, Plus, ShoppingBag } from "lucide-react";
+import { AlertCircle, ArrowDownLeft, ArrowRight, ArrowUpRight, ChevronRight, ShoppingBag } from "lucide-react";
 import { FeatureLink } from "@/features/shared/link";
 import { formatCurrency } from "@/lib/format";
 import type { DashboardData } from "./content";
@@ -33,9 +33,12 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
   return (
     <div className="daily-summary">
       <header className="daily-header">
-        <div><p className="daily-period">{period.charAt(0).toUpperCase() + period.slice(1)}</p><h1>Tu día, en orden.</h1><p className="daily-intro">Sabé qué tenés previsto. Registrá lo que pasa.</p></div>
-        <div className="daily-header-actions"><FeatureLink href="/movimientos/nuevo" className="daily-register"><Plus aria-hidden="true" />Registrar movimiento</FeatureLink>{settingsAction}</div>
+        <div><p className="daily-period">{period.charAt(0).toUpperCase() + period.slice(1)}</p><h1>Inicio</h1><p className="daily-intro">Tu presupuesto y lo que viene.</p></div>
+        {settingsAction}
       </header>
+      {visible("money") && <section className="daily-assignment" aria-label="Para asignar">
+            <div className="daily-section-head"><h2>Para asignar</h2><span>Por moneda</span></div><div className="daily-currencies">{totals.map((row) => <div key={row.currency}><span>{row.currency}</span><strong>{nominalAmount(row.toAssign, row.currency).replace(`${row.currency} `, "")}</strong></div>)}</div><p>Todavía no está distribuido en tus sobres.</p><FeatureLink href="/buckets" className="daily-assignment-action">Organizar dinero <ArrowRight aria-hidden="true" /></FeatureLink>
+          </section>}
       <details className={`daily-notice ${issueCount ? "has-issues" : ""}`}>
         <summary><AlertCircle aria-hidden="true" /><span><strong>{issueCount ? `${issueCount} ${issueCount === 1 ? "detalle necesita" : "detalles necesitan"} revisión.` : "Tus registros están en orden."}</strong><span> {issueCount ? "Revisá las diferencias y los sobres." : "Sin diferencias en las conciliaciones."}</span></span><span className="daily-notice-action">Revisar <ArrowRight aria-hidden="true" /></span></summary>
         <div className="daily-notice-detail">{integrity}</div>
@@ -68,9 +71,6 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
           </section>}
         </div>
         <aside className="daily-side-column">
-          {visible("money") && <section className="daily-assignment" aria-label="Para asignar">
-            <div className="daily-section-head"><h2>Para asignar</h2><span>Sin distribuir</span></div><div className="daily-currencies">{totals.map((row) => <div key={row.currency}><span>{row.currency}</span><strong>{nominalAmount(row.toAssign, row.currency).replace(`${row.currency} `, "")}</strong></div>)}</div><p>Todavía no tienen un sobre.</p><FeatureLink href="/buckets" className="daily-assignment-action">Organizar dinero <ArrowRight aria-hidden="true" /></FeatureLink>
-          </section>}
           <div className="daily-upcoming">{upcoming}</div>
           <section className="daily-wealth" aria-label="Panorama patrimonial"><details><summary><span><span className="daily-muted">Tu panorama completo</span><strong>Patrimonio <span>{equivalent === null ? "Sin equivalente disponible" : nominalAmount(equivalent, "ARS")}</span></strong><span className="daily-muted">Equivalente · ver desglose</span></span><ChevronRight aria-hidden="true" /></summary><div className="daily-wealth-detail">{wealth}</div></details></section>
         </aside>
