@@ -1,5 +1,6 @@
 "use client";
 
+import { ContextHistoryLink } from "@/features/movements/context-history-link";
 import { QueryState } from "@/features/shared/query-state";
 import Link from "next/link";
 import { api } from "@/trpc/react";
@@ -53,7 +54,7 @@ export function AccountDetail({ id }: { id: string }) {
         <h2 className="text-lg font-semibold">
           Movimientos
         </h2>
-        <Link href={`/historial?accountId=${id}`} className="flex min-h-11 w-fit items-center text-sm text-primary underline underline-offset-2">Buscar y exportar movimientos</Link>
+        <ContextHistoryLink kind="account" id={id} />
         {movements.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No hay movimientos todavía.

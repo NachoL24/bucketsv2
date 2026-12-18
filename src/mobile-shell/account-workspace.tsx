@@ -1,3 +1,4 @@
+import { ContextHistoryLink } from "@/features/movements/context-history-link";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import { type AccountAction } from "@/components/account-card";
@@ -368,6 +369,7 @@ export function NativeAccountDetail({
 
       <div className="min-w-0 space-y-3 lg:col-start-2 lg:row-span-3 lg:row-start-1">
         <h2 className="text-lg font-semibold">Movimientos de la cuenta</h2>
+        <ContextHistoryLink kind="account" id={currentDetail.id} />
         {currentDetail.movements.length === 0 && <p className="text-sm text-muted-foreground">Todavía no hay movimientos.</p>}
         {currentDetail.movements.map((movement) => (
           <article key={movement.id} className="rounded-2xl border p-3">

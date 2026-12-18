@@ -108,6 +108,7 @@ export function MobileShell({
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [currentRoute, setCurrentRoute] =
     useState<MobileShellRoute>(initialRoute);
+  const [historyVisit, setHistoryVisit] = useState(0);
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
   const [selectedAccountAction, setSelectedAccountAction] = useState<AccountAction | undefined>(undefined);
   const [selectedBucketId, setSelectedBucketId] = useState<string | null>(null);
@@ -310,6 +311,7 @@ export function MobileShell({
       setSelectedBucketId(decodeURIComponent(bucketDetailMatch[1]));
       setCurrentRoute("bucketDetail");
     } else if (route) {
+      if (route === "history" || route === "movements") setHistoryVisit((visit) => visit + 1);
       setCurrentRoute(route);
     }
     window.history.replaceState(null, "", `${url.pathname}${url.search}`);
@@ -524,7 +526,7 @@ export function MobileShell({
             <div data-testid={currentRoute === "history" ? "route-history" : undefined}>
               <h1 className="text-2xl font-semibold">Historial</h1>
             </div>
-            <MovementHistory client={featureClient} />
+            <MovementHistory key={historyVisit} client={featureClient} initialSearch={window.location.search} />
           </div>
         )}
         {currentRoute === "register" && movementTransport && (

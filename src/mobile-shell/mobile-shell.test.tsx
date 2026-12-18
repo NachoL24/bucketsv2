@@ -10,6 +10,8 @@ import { SecureSession, type MobileSecureSession } from "@/lib/mobile/secure-ses
 import { IndexedDbOutboxRepository } from "@/lib/offline/outbox";
 import { logoutSession, readSession, refreshSession } from "./session-lifecycle";
 import { MobileShell } from "./shell";
+import { ContextHistoryLink } from "@/features/movements/context-history-link";
+import { contextualHistoryHref } from "@/features/movements/filters";
 
 // Mock SecureSession native plugin
 vi.mock("@/lib/mobile/secure-session", () => ({
@@ -35,7 +37,7 @@ vi.mock("./overview", () => ({
 
 vi.mock("./bucket-workspace", () => ({
   NativeBucketCreate: () => null,
-  NativeBucketDetail: ({ id }: { id: string }) => <div data-testid="native-bucket-detail">Bucket {id}</div>,
+  NativeBucketDetail: ({ id }: { id: string }) => <div data-testid="native-bucket-detail">Bucket {id}<ContextHistoryLink kind="bucket" id={id === "bucket-1" ? "00000000-0000-4000-8000-000000000002" : id} /></div>,
 }));
 
 // Mock session lifecycle module
@@ -272,6 +274,31 @@ describe("MobileShell (Local Capacitor Static Bundle)", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Select test bucket" }));
 
       expect(await screen.findByTestId("native-bucket-detail")).toHaveTextContent("bucket-1");
+    });
+
+    it("opens contextual history inside the shell, goes back to the same bucket and clears it from the main tab", async () => {
+      const bucketId = "00000000-0000-4000-8000-000000000002";
+      const otherId = "00000000-0000-4000-8000-000000000003";
+      vi.stubEnv("VITE_MOBILE_API_BASE_URL", "https://localhost:3000");
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => ({
+        ok: true, status: 200, json: async () => ({ data: { accounts: [], buckets: [], rows: [], count: 0, page: 0, totals: [] } }),
+      }) as Response);
+      render(<MobileShell initialRoute="buckets" />);
+      fireEvent.click(await screen.findByRole("button", { name: "Select test bucket" }));
+      fireEvent.click(await screen.findByRole("link", { name: "Buscar y exportar movimientos" }));
+      expect(window.location.search).toContain(`bucketId=${bucketId}`);
+      const history = await screen.findByTestId("route-movements");
+      const second = document.createElement("a");
+      second.href = contextualHistoryHref("bucket", otherId);
+      history.appendChild(second);
+      fireEvent.click(second);
+      expect(screen.getByRole("link", { name: "Volver al sobre" })).toHaveAttribute("href", `/buckets/${otherId}`);
+      fireEvent.click(screen.getByRole("link", { name: "Volver al sobre" }));
+      expect(await screen.findByTestId("native-bucket-detail")).toHaveTextContent(otherId);
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Navegación principal" })).getByRole("link", { name: "Historial" }));
+      await screen.findByTestId("route-history");
+      expect(screen.queryByRole("link", { name: "Volver al sobre" })).not.toBeInTheDocument();
+      expect(window.location.search).not.toContain("bucketId=");
     });
 
     it("uses the shared mobile navigation and routes Register and History to distinct real screens", async () => {
