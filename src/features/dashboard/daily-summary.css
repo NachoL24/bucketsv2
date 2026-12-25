@@ -261,13 +261,14 @@
   --home-gutter:clamp(20px,2.5vw,36px);
   --home-bar:calc(64px + env(safe-area-inset-top));
 }
-/* Scroll the home content above the registration action, not behind it. */
+/* Let content pass behind the floating action, with clearance at the end and on focus. */
 .buckets-web:has(.daily-summary) .app-main.app-surface{
+  --action-clearance:84px;
   min-height:0;
-  height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 84px);
+  height:calc(100dvh - env(safe-area-inset-top) - var(--home-nav,env(safe-area-inset-bottom)));
   overflow-y:auto;
-  scroll-padding-block:72px 12px;
-  padding:0 var(--home-gutter) 16px;
+  scroll-padding-block:72px var(--action-clearance);
+  padding:0 var(--home-gutter) var(--action-clearance);
 }
 @media (width >= 1024px){
   .daily-grid{padding-top:5px}
@@ -289,7 +290,7 @@ body:has(.buckets-web .daily-summary) .theme-control select{background:transpare
   .daily-grid>:not(:only-child):first-child{padding-right:0}
   .daily-grid>*+*{padding-left:0;border-left:0;border-top:1px solid var(--border);padding-top:12px}
   .buckets-web:has(.daily-summary){--home-gutter:clamp(16px,4vw,32px);--home-nav:calc(70px + env(safe-area-inset-bottom))}
-  .buckets-web:has(.daily-summary) .app-main.app-surface{margin-left:0;padding-top:64px;height:calc(100dvh - var(--home-nav) - env(safe-area-inset-top) - 80px)}
+  .buckets-web:has(.daily-summary) .app-main.app-surface{margin-left:0;padding-top:64px}
   .buckets-web:has(.daily-summary) .a-toolbar{position:fixed;inset:0 0 auto;justify-content:space-between;align-items:center;background:var(--background);padding-inline:var(--home-gutter);border-bottom:1px solid var(--border)}
   .buckets-web:has(.daily-summary) .a-toolbar-brand{display:flex}
   .buckets-web .daily-header{padding:0;border-bottom:0}
