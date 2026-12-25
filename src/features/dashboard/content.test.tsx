@@ -71,6 +71,32 @@ describe("Inicio: plata en cuentas y patrimonio", () => {
 });
 
 describe("dashboard summary modules", () => {
+  it("previews three movements without changing the source history", () => {
+    const data = overview();
+    const summary = data.summary!;
+    summary.recentMovements = ["Café", "Taxi", "Honorarios", "Luz"].map(description => ({
+      ...summary.recentMovements[0]!, description, id: description,
+    }));
+    render(<DashboardContent data={data} preferences={preset("budget")} />);
+    const activity = within(screen.getByRole("region", { name: "Actividad reciente" }));
+    for (const label of ["Café", "Taxi", "Honorarios"]) expect(activity.getByText(label)).toBeVisible();
+    expect(activity.queryByText("Luz")).not.toBeInTheDocument();
+    expect(activity.getByRole("link", { name: "Ver historial" })).toHaveAttribute("href", "/historial");
+    expect(summary.recentMovements).toHaveLength(4);
+  });
+
+  it("keeps a foreign goal visible alongside peso envelopes without mixing payment reserves", () => {
+    const data = overview();
+    const [groceries, travel, over, payment] = data.buckets;
+    data.buckets = [payment!, groceries!, over!, { ...groceries!, id: "3" }, { ...groceries!, id: "4" }, travel!];
+    render(<DashboardContent data={data} preferences={preset("budget")} />);
+    const preview = within(screen.getByRole("region", { name: "Tus sobres" }));
+    expect(preview.queryByText("Pago Visa")).not.toBeInTheDocument();
+    expect(preview.getByRole("link", { name: /Viaje.*USD 250.*50%/ })).toHaveAttribute("href", "/buckets/travel");
+    expect(preview.getByRole("link", { name: "Ver sobres" })).toHaveAttribute("href", "/buckets");
+    expect(preview.getAllByRole("link")).toHaveLength(5);
+  });
+
   it("keeps complete inclusive wealth secondary to reconciliation even when optional modules are hidden", () => {
     render(
       <DashboardContent
