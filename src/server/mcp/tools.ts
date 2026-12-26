@@ -40,6 +40,7 @@ import { convertReservation } from "../services/reservations";
 import { convertPaymentSlice, paymentReleaseForeignSlice, paymentWithdrawExcess, paymentCover } from "../services/payment-bucket";
 import { confirmReminder, skipReminder } from "../services/recurrent-rules";
 import { listRecoveries, settleRecovery } from "../services/recoveries";
+import { cancelRecovery, recoveryCancellationInput } from "../services/recovery-cancellation";
 import { deleteMovement } from "../services/movement-delete";
 import { correctPaymentMethod, paymentCorrectionOptions, previewPaymentCorrection } from "../services/payment-method-correction";
 
@@ -471,7 +472,7 @@ export const toolDefinitions = [
   },
   {
     name: "delete_movement",
-    description: "Delete an existing ledger movement by ID.",
+    description: "Delete an existing ledger movement by ID when its accounting history permits it. Shared expenses linked to the immutable contact ledger cannot be deleted. If only the pending recovery was incorrect, use cancel_recovery instead; never recreate a posted charge to correct its split.",
     inputSchema: {
       type: "object",
       properties: {
@@ -501,6 +502,20 @@ export const toolDefinitions = [
         description: { type: "string", description: "Optional note" },
       },
       required: ["recoveryId", "amount", "accountToId", "clientMutationId"],
+    },
+  },
+  {
+    name: "cancel_recovery",
+    description: "Cancel all or part of an open recovery without receiving money, only when the user explicitly confirms the amount no longer owed and reason. Recognizes the amount as the user's own expense in the original category and preserves the posted charge, bank balances, real collections and immutable contact ledger. For card expenses, transfers existing category coverage to the payment bucket. Does not create income or a bank transfer. Use list_recoveries to identify the open recovery and reuse the same clientMutationId only for an identical retry.",
+    inputSchema: {
+      type: "object", additionalProperties: false,
+      properties: {
+        recoveryId: { type: "string", format: "uuid", description: "Open recovery ID (not the original movement ID)" },
+        amount: { type: "string", description: "Explicitly approved amount to cancel, in the recovery currency" },
+        reason: { type: "string", minLength: 1, maxLength: 500, description: "Reason the amount is no longer owed" },
+        clientMutationId: { type: "string", format: "uuid", description: "Stable UUID for retries of this identical cancellation" },
+      },
+      required: ["recoveryId", "amount", "reason", "clientMutationId"],
     },
   },
   {
@@ -1097,6 +1112,9 @@ export async function handleToolCall(
         description: args.description,
       });
     }
+
+    case "cancel_recovery":
+      return cancelRecovery(db, userId, recoveryCancellationInput.parse(args));
 
     // ── Recurrent Rules & Reminders ──────────────────────────────────────────
 

@@ -13,7 +13,7 @@ export async function deleteMovement(db: PrismaClient, userId: string, id: strin
     await tx.$queryRaw`SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
     const movement = await tx.movement.findFirst({
       where: { id, userId },
-      select: { type: true, occurredAt: true, purchaseRefunds: { select: { id: true } }, ruleAudits: { select: { id: true } }, installment: { select: { id: true } }, source: true, settledRecoveries: { select: { id: true } }, recoveries: { where: { status: { in: ["settled", "cancelled"] } }, select: { id: true } } },
+      select: { type: true, occurredAt: true, purchaseRefunds: { select: { id: true } }, ruleAudits: { select: { id: true } }, installment: { select: { id: true } }, source: true, settledRecoveries: { select: { id: true } }, contactLedgerEntries: { select: { id: true }, take: 1 }, recoveries: { where: { status: { in: ["settled", "cancelled"] } }, select: { id: true } } },
     });
     if (movement && ["installment_deferral", "installment_posting"].includes(movement.source))
       throw new TRPCError({ code: "BAD_REQUEST", message: "El diferimiento y sus cuotas se conservan para auditoría; requieren una reversión contable." });
@@ -51,6 +51,9 @@ export async function deleteMovement(db: PrismaClient, userId: string, id: strin
     if (["contact_settlement", "contact_reversal"].includes(movement.source)) throw new TRPCError({ code: "BAD_REQUEST", message: "La liquidación se revierte desde la cuenta corriente, conservando su auditoría." });
     if (["recovery", "recovery_cancellation"].includes(movement.source) || movement.settledRecoveries.length || movement.recoveries.length) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "No se puede borrar un cobro de recupero, su reserva ni el gasto ya cobrado o cancelado." });
+    }
+    if (movement.contactLedgerEntries.length) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "El movimiento está vinculado a una cuenta corriente y se conserva para auditoría. Si el importe a recuperar es incorrecto, cancelá el recupero pendiente sin cobro." });
     }
     await tx.movement.delete({ where: { id } });
     return { id };

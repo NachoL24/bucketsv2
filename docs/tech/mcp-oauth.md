@@ -107,3 +107,13 @@ Referencias: [autenticación de OpenAI](https://developers.openai.com/plugins/bu
   `settle_recovery`: los efectos financieros son diferentes.
 
 Ver [contrato y límites de reintegros](purchase-refunds.md).
+
+### Cancelación de recuperos sin cobro
+
+- Consultar `list_recoveries` para identificar el recupero abierto; `cancel_recovery`
+  requiere `buckets:write`, importe y motivo expresamente confirmados y un UUID
+  de idempotencia. La cancelación registra un ajuste auditable de la parte propia
+  en la categoría original y conserva el cargo y los cobros previos.
+- No borrar ni volver a cargar una compra compartida para corregir un recupero:
+  la cuenta corriente es inmutable y el cargo real no cambió. No usar
+  `settle_recovery` si no se recibió dinero.
