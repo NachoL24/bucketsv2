@@ -60,6 +60,7 @@ describe("Buckets MCP Server & Tools", () => {
       expect(toolNames).toContain("list_movements");
       expect(toolNames).toContain("list_recoveries");
       expect(toolNames).toContain("settle_recovery");
+      expect(toolNames).toContain("cancel_recovery");
       expect(toolNames).toContain("confirm_reminder");
       expect(toolNames).toContain("release_payment_foreign_slice");
     });
@@ -245,6 +246,55 @@ describe("Buckets MCP Server & Tools", () => {
 
       const json = await response.json();
       expect(json.result.tools.length).toBeGreaterThanOrEqual(15);
+    });
+
+    it("corrects a shared card expense via audited recovery cancellation without duplicating the charge", async () => {
+      await db.user.update({ where: { id: userId }, data: { fxRateUsdArs: "100" } });
+      const invoke = async (name: string, args: Record<string, unknown>) => {
+        const response = await handleDirectMcpPost(new Request("http://localhost/api/mcp", {
+          method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${rawApiKey}` },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+        }));
+        expect(response.status).toBe(200);
+        return (await response.json()).result;
+      };
+      const call = (name: string, args: Record<string, unknown>) => handleToolCall(db, userId, name, args);
+      const { account: card, paymentBucket } = await call("create_credit_card", { name: "Test card", currency: "ARS" });
+      const category = await call("create_bucket", { name: "Test travel", currency: "ARS" });
+      await call("fund_bucket", { bucketId: category.id, amount: "10", sourceCurrency: "USD", indicativeRate: "100" });
+      const movement = await call("create_movement", {
+        type: "credit_expense", accountToId: card.id, bucketId: category.id,
+        amountTo: "600", bucketAmount: "300", sharedWith: "Test contact", rate: "100",
+      });
+      const pending = await call("list_recoveries", {});
+      expect(pending).toHaveLength(1);
+      expect(pending[0]).toMatchObject({ movementId: movement.id, amount: "300", currency: "ARS" });
+      const original = await db.movement.findUniqueOrThrow({ where: { id: movement.id } });
+      const before = await call("get_overview", {});
+      await expect(call("delete_movement", { movementId: movement.id })).rejects.toMatchObject({
+        code: "BAD_REQUEST", message: expect.stringContaining("cancelá el recupero pendiente"),
+      });
+      expect(await call("get_overview", {})).toEqual(before);
+      const input = { recoveryId: pending[0].id, amount: "300", reason: "The owner paid the full expense", clientMutationId: randomUUID() };
+      const rejected = await invoke("cancel_recovery", { ...input, amount: "301" });
+      expect(rejected.isError).toBe(true);
+      expect(await call("list_recoveries", {})).toEqual(pending);
+      const applied = await invoke("cancel_recovery", input);
+      expect(applied.isError).not.toBe(true);
+      expect(JSON.parse(applied.content[0].text)).toMatchObject({ cancelledAmount: "300", remaining: "0", status: "cancelled" });
+      expect(await invoke("cancel_recovery", input)).toEqual(applied);
+      expect(await call("list_recoveries", {})).toEqual([]);
+      expect(await call("list_recoveries", { status: "cancelled" })).toMatchObject([{ id: pending[0].id, amount: "300" }]);
+      const after = await call("get_overview", {});
+      expect(after.accounts).toEqual(before.accounts);
+      expect(await call("get_bucket_detail", { id: category.id })).toMatchObject({ available: "400", slices: [{ currency: "USD", amount: "4" }] });
+      expect(await call("get_bucket_detail", { id: paymentBucket.id })).toMatchObject({ debt: "600", available: "600", slices: [{ currency: "USD", amount: "6" }] });
+      expect(await db.movement.findUniqueOrThrow({ where: { id: movement.id } })).toEqual(original);
+      expect(await db.movement.count({ where: { userId, type: "credit_expense" } })).toBe(1);
+      expect(await db.movement.count({ where: { userId, source: "recovery_cancellation" } })).toBe(1);
+      expect(await db.movement.count({ where: { userId, type: "income" } })).toBe(0);
+      const ledger = await db.contactLedgerEntry.findMany({ where: { userId }, orderBy: { sequence: "asc" } });
+      expect(ledger.map(e => e.amount.toString())).toEqual(["300", "-300"]);
     });
 
     it("handles tools/call for get_overview with valid Authorization header", async () => {
