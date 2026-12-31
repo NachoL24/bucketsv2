@@ -601,7 +601,7 @@ export function MobileShell({
       </main>
       {(() => {
         return <AppNavigation
-          tools={<Button type="button" variant="ghost" data-testid="logout-button" aria-label="Cerrar sesión" onClick={handleLogout} disabled={isLoggingOut}>{isLoggingOut ? "Cerrando…" : "Salir"}</Button>}
+          tools={<Button type="button" variant="ghost" className="a-toolbar-signout" data-testid="logout-button" aria-label="Cerrar sesión" onClick={handleLogout} disabled={isLoggingOut}>{isLoggingOut ? "Cerrando…" : "Salir"}</Button>}
           pathname={window.location.pathname}
           itemFilter={({ href, label }) => supportedNativeLinks.has(href) || label === "Recuperos"}
           onSignOut={handleLogout}
