@@ -52,7 +52,7 @@ export function planFixedBudgetRelease(
   overview: Overview, allocations: readonly ActiveAllocation[], cutoff: Date, protectedIds: ReadonlySet<string>, inclusive: boolean,
 ) {
   const eligible = new Set(overview.buckets.filter((bucket) => !bucket.isPaymentBucket &&
-    bucket.currency === "ARS" && !protectedIds.has(bucket.id)).map(({ id }) => id));
+    !protectedIds.has(bucket.id)).map(({ id }) => id));
   const coveredByCutoff = (row: ActiveAllocation) => eligible.has(row.bucketId) &&
     (inclusive ? row.createdAt <= cutoff : row.createdAt < cutoff);
   const bucketIds = [...new Set(allocations.filter(coveredByCutoff).map(({ bucketId }) => bucketId))].sort();
@@ -60,7 +60,7 @@ export function planFixedBudgetRelease(
 }
 
 /** Projection only. Native slices stay untouched for cash and payment tools. */
-export function applyFixedBudgetAllocations(overview: Overview, allocations: readonly ActiveAllocation[]): Overview {
+export function applyFixedBudgetAllocations<T extends Pick<Overview, "buckets">>(overview: T, allocations: readonly { bucketId: string; amountArs: string }[]): T {
   if (!allocations.length) return overview;
   const amounts = new Map<string, ReturnType<typeof money>>();
   for (const { bucketId, amountArs } of allocations) {
@@ -68,8 +68,11 @@ export function applyFixedBudgetAllocations(overview: Overview, allocations: rea
   }
   return { ...overview, buckets: overview.buckets.map((bucket) => {
     const add = amounts.get(bucket.id);
-    if (!add || bucket.isPaymentBucket || bucket.currency !== "ARS") return bucket;
-    return { ...bucket, firm: money(bucket.firm).plus(add).toString() };
+    if (!add || bucket.isPaymentBucket) return bucket;
+    if (bucket.currency === "ARS") return { ...bucket, firm: money(bucket.firm).plus(add).toString() };
+    // An ordinary USD envelope may also receive fixed ARS budget. Keep the
+    // virtual amount in ARS in this projection: FX changes must not reprice it.
+    return { ...bucket, reserves: { ...bucket.reserves, ARS: money(bucket.reserves.ARS ?? "0").plus(add).toString() } };
   }) };
 }
 

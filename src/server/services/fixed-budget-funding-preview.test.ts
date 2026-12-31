@@ -40,6 +40,16 @@ describe("fixed budget funding preview", () => {
       .toMatchObject({ canApply: false, toAssignAfterArs: null });
   });
 
+  it("keeps the ARS assignment fixed even for an ordinary USD envelope", () => {
+    const snapshot = { ...base, buckets: [...base.buckets, bucket("subscriptions", "0", "USD")] };
+    const allocation = [{ bucketId: "subscriptions", amountArs: "250000" }];
+    for (const fxRateUsdArs of ["1745", "2000"]) {
+      const result = previewFixedBudgetFunding({ ...snapshot, fxRateUsdArs }, allocation, planned, protection);
+      expect(result).toMatchObject({ canApply: true, buckets: [{ plannedAfterArs: "250000", spendableAfterArs: "250000" }] });
+    }
+    expect(snapshot.buckets.at(-1)?.firm).toBe("0");
+  });
+
   it("does not propose fixed assignments to debt/savings or invalid targets and rejects a duplicate", () => {
     for (const bucketId of ["not-mine", "emergency", "pay"]) {
       expect(() => previewFixedBudgetFunding(base, [{ bucketId, amountArs: "1" }], [], protection)).toThrow("sobre de gastos");

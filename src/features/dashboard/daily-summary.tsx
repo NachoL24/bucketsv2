@@ -3,6 +3,7 @@
 import React, { type ReactNode } from "react";
 import { AlertCircle, ArrowDownLeft, ArrowRight, ArrowUpRight, Bus, ChevronRight, Plane, ShoppingBag, ShoppingCart, Target, Zap } from "lucide-react";
 import { FeatureLink } from "@/features/shared/link";
+import { bucketBudgetBalance, isBudgetOverspent } from "@/features/buckets/budget-balance";
 import { formatCurrency } from "@/lib/format";
 import type { DashboardData } from "./content";
 import type { DashboardPreferences } from "./preferences";
@@ -36,7 +37,7 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
   if (foreign && !envelopes.includes(foreign)) envelopes[3] = foreign;
   const assignment = data.assignment;
   const activity = data.summary?.recentMovements?.slice(0, 3) ?? [];
-  const issueCount = (data.summary?.reconciliationIssues ?? data.reconciliation.filter((row) => !row.isReconciled)).length + (data.summary?.overspentBucketIds.length ?? active.filter((bucket) => Number(bucket.available) < 0).length);
+  const issueCount = (data.summary?.reconciliationIssues ?? data.reconciliation.filter((row) => !row.isReconciled)).length + data.buckets.filter(bucket => isBudgetOverspent(bucket, assignment, data.summary?.overspentBucketIds)).length;
   const period = new Date().toLocaleDateString("es-AR", { month: "long", year: "numeric" });
   const visible = (id: DashboardPreferences["order"][number]) => !preferences.hidden.includes(id);
   const sheet = data.balanceSheet;
@@ -130,14 +131,15 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
         {visible("health") && <section className="daily-budget" aria-label="Tus sobres">
           <div className="daily-section-head"><h2>Mis sobres</h2><FeatureLink href="/buckets">Ver sobres <ArrowRight aria-hidden="true" /></FeatureLink></div>
           <div className="daily-envelopes">{envelopes.map((bucket) => {
-            const target = bucket.monthlyTarget ?? bucket.goalTarget;
-            const percent = target && Number(target) > 0 ? Math.max(0, Math.min(100, Number(bucket.available) / Number(target) * 100)) : null;
+            const balance = bucketBudgetBalance(bucket, assignment);
+            const target = balance.currency === bucket.currency ? (bucket.monthlyTarget ?? bucket.goalTarget) : null;
+            const percent = target && Number(target) > 0 ? Math.max(0, Math.min(100, Number(balance.amount) / Number(target) * 100)) : null;
             const Icon = envelopeIcon(bucket.name, Boolean(bucket.goalTarget));
             return <FeatureLink key={bucket.id} href={`/buckets/${bucket.id}`} className="daily-envelope">
               <Icon aria-hidden="true" />
               <strong>{bucket.name}</strong>
-              <strong className={`daily-envelope-amount ${Number(bucket.available) < 0 ? "text-destructive" : ""}`}>
-                {nominalAmount(bucket.available, bucket.currency)}
+              <strong className={`daily-envelope-amount ${Number(balance.amount) < 0 ? "text-destructive" : ""}`}>
+                {balance.amount === null ? "Sin cobertura" : nominalAmount(balance.amount, balance.currency)}
               </strong>
               {percent !== null && <span className="daily-progress">
                 <span className="sr-only">{bucket.monthlyTarget ? "Meta mensual" : "Meta"}: {nominalAmount(target!, bucket.currency)}</span>

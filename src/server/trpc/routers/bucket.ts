@@ -3,7 +3,8 @@ import { TRPCError } from "@trpc/server";
 
 import { convertReservation } from "@/server/services/reservations";
 import { convertPaymentSlice, paymentReleaseForeignSlice, paymentWithdrawExcess, paymentCover } from "@/server/services/payment-bucket";
-import { bucketDetailForUser } from "@/server/services/details";
+import { getDashboardBucketDetail } from "@/server/services/dashboard-overview";
+import { dashboardBudgetFundInput, fundDashboardBucket } from "@/server/mcp/spendable-budget";
 import { previewPaymentRelease, releasePaymentReserve } from "@/server/services/payment-reserve-release";
 import { protectedProcedure, router } from "../trpc";
 
@@ -78,10 +79,11 @@ export const bucketRouter = router({
     });
   }),
 
+  fundBudget: protectedProcedure.input(dashboardBudgetFundInput).mutation(({ ctx, input }) => fundDashboardBucket(ctx.db, ctx.session.user.id, input)),
   fund: protectedProcedure.input(bucketFundInput).mutation(({ ctx, input }) => fundBucket(ctx.db, ctx.session.user.id, input)),
   reassign: protectedProcedure.input(bucketReassignInput).mutation(({ ctx, input }) => reassignBucket(ctx.db, ctx.session.user.id, input)),
   withdraw: protectedProcedure.input(bucketWithdrawInput).mutation(({ ctx, input }) => withdrawBucket(ctx.db, ctx.session.user.id, input)),
-  detail: protectedProcedure.input(bucketDetailInput).query(({ ctx, input }) => bucketDetailForUser(ctx.db, ctx.session.user.id, input.id)),
+  detail: protectedProcedure.input(bucketDetailInput).query(({ ctx, input }) => getDashboardBucketDetail(ctx.db, ctx.session.user.id, input.id)),
 
   // Convertir una reserva: registra el exchange real y re-apunta el período
   // bajando la fila de origen y subiendo la fila firme en la moneda del sobre.

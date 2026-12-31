@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { applyFixedBudgetAllocations } from "./fixed-budget-funding";
 import { projectDashboardAssignment } from "./dashboard-overview";
 
 const reserveAccountId = "00000000-0000-4000-8000-000000000001";
@@ -41,6 +42,19 @@ describe("dashboard assignment projection", () => {
       toAssignArs: "3530",
     });
     expect(overview.accounts[1]).toMatchObject({ balance: "3", currency: "USD" });
+  });
+
+  it("exposes corrected envelope plan without changing the native ledger or funding twice", () => {
+    const raw = { ...overview, buckets: [...overview.buckets, bucket("extras", "-125000")] };
+    const corrected = applyFixedBudgetAllocations(raw, [
+      { bucketId: "extras", amountArs: "75000" }, { bucketId: "extras", amountArs: "50000" },
+    ]);
+    expect(projectDashboardAssignment(corrected, close, inputs)).toMatchObject({
+      status: "estimated", toAssignArs: "3590",
+      budgetBuckets: expect.arrayContaining([{ id: "extras", name: "extras", nativeCurrency: "ARS",
+        nativeAvailable: "-125000", estimatedBudgetArs: "0", spendableArs: "0" }]),
+    });
+    expect(raw.buckets.at(-1)?.firm).toBe("-125000");
   });
 
   it("accepts a standalone protection recorded as null on a confirmed close", () => {

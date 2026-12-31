@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { PrismaClient } from "@prisma/client";
-import { accountDetailForUser, bucketDetailForUser } from "@/server/services/details";
+import { getDashboardBucketDetail } from "@/server/services/dashboard-overview";
+import { accountDetailForUser } from "@/server/services/details";
 
 const detailInput = z.object({ id: z.string().uuid() });
 
@@ -12,7 +13,7 @@ export function accountBucketDetailsHandlers(db: PrismaClient, userId: string) {
     },
     bucketDetail: (input: unknown) => {
       const { id } = detailInput.parse(input);
-      return bucketDetailForUser(db, userId, id);
+      return getDashboardBucketDetail(db, userId, id);
     },
   };
 }

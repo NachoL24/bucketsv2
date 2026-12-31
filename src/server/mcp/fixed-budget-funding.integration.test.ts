@@ -5,6 +5,8 @@ import { db } from "@/server/db";
 import { createCreditCard } from "@/server/services/credit-cards";
 import { accountBalanceFor } from "@/server/services/bucket-queries";
 import { resetDb } from "@/test/reset-db";
+import { fundDashboardBucket } from "./spendable-budget";
+import { getDashboardBucketDetail, getDashboardOverview } from "@/server/services/dashboard-overview";
 import { handleToolCall } from "./tools";
 
 let userId: string, walletId: string, bankId: string, cardId: string, paymentBucketId: string;
@@ -96,6 +98,28 @@ describe("fixed-budget funding through MCP, temporary PostgreSQL", () => {
     expect(await budget()).toMatchObject({
       toAssignArs: "1450000", deductions: { postedCardDebtArs: "0", protectedArs: "1700000" },
       buckets: [{ id: travelId, spendableArs: "0" }],
+    });
+  });
+
+  it("assigns a fixed peso budget via the dashboard, with confirmed protection and identical web/detail projections", async () => {
+    const before = await ledger();
+    const request = { bucketId: travelId, amountArs: "250000", clientMutationId: randomUUID() };
+    await expect(fundDashboardBucket(db, userId, request)).rejects.toThrow("protecciones confirmadas");
+    await db.budgetMonthClose.create({ data: {
+      userId, month: "2020-01", cutoff: new Date("2020-02-01T03:00:00Z"), currency: "ARS",
+      formatVersion: 1, previewHash: "a".repeat(64), snapshot: { offsets: [], ...protection() },
+    } });
+    await expect(fundDashboardBucket(db, userId, { ...request, bucketId: emergencyId })).rejects.toThrow("sobre de gastos");
+    await expect(fundDashboardBucket(db, userId, { ...request, amountArs: "2000000" })).rejects.toThrow("presupuesto no alcanza");
+    await expect(fundDashboardBucket(db, userId, request)).resolves.toEqual({ success: true });
+    await expect(fundDashboardBucket(db, userId, request)).resolves.toEqual({ success: true });
+    expect(await db.fixedBudgetFunding.count({ where: { userId } })).toBe(1);
+    expect(await ledger()).toEqual(before);
+    const dashboard = await getDashboardOverview(db, userId);
+    expect(dashboard.assignment).toMatchObject({ status: "estimated", toAssignArs: "1495000",
+      budgetBuckets: [{ id: travelId, estimatedBudgetArs: "250000", spendableArs: "250000" }] });
+    expect(await getDashboardBucketDetail(db, userId, travelId)).toMatchObject({
+      available: "0", budgetAssignment: dashboard.assignment,
     });
   });
 

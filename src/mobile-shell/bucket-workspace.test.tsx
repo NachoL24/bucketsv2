@@ -43,6 +43,7 @@ function makeClient() {
     bucketDetail: vi.fn().mockResolvedValue(bucket),
     bucketUpdate: vi.fn().mockResolvedValue({ id: bucket.id }),
     bucketArchive: vi.fn().mockResolvedValue({ id: bucket.id }),
+    bucketFundBudget: vi.fn().mockResolvedValue({ id: bucket.id }),
     bucketFund: vi.fn().mockResolvedValue({ id: bucket.id }),
     bucketReassign: vi.fn().mockResolvedValue({ ok: true }),
     bucketWithdraw: vi.fn().mockResolvedValue({ ok: true }),
@@ -100,6 +101,28 @@ describe("NativeBucketDetail", () => {
 
     await waitFor(() => expect(client.bucketFund).toHaveBeenCalledWith({ bucketId: bucket.id, amount: "45" }));
     expect(onRefresh).toHaveBeenCalled();
+  });
+
+  it("uses the unified peso assignment and hides the currency selector for an ordinary envelope", async () => {
+    const client = makeClient();
+    const onRefresh = vi.fn();
+    client.bucketDetail.mockResolvedValue({ ...bucket, currency: "USD", available: "-100",
+      budgetAssignment: { status: "estimated", closeMonth: "2026-11", toAssignArs: "250000", totalSpendableArs: "250000",
+        missingCoverageArs: "0", shortfallBeforeSpendingArs: "0", deductions: {},
+        budgetBuckets: [{ id: bucket.id, name: bucket.name, nativeCurrency: "USD", nativeAvailable: "-100", estimatedBudgetArs: "0", spendableArs: "0" }] },
+    });
+    render(<NativeBucketDetail client={client} id={bucket.id} accounts={[
+      {id: "usd", name: "USD", currency: "USD", type: "wallet"},
+      {id: "ars", name: "ARS", currency: "ARS", type: "bank"},
+    ]} buckets={[]} onRefresh={onRefresh} />);
+    await screen.findByRole("heading", { name: "Travel" });
+    expect(screen.getByText("Presupuesto en ARS · disponible para gastar")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Fondear" }));
+    fireEvent.change(screen.getByLabelText("Fondear este mes (ARS)"), { target: { value: "45000" } });
+    expect(screen.queryByText("¿Con qué moneda fondeás?")).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Fondear" })[1]);
+    await waitFor(() => expect(client.bucketFundBudget).toHaveBeenCalledWith({ bucketId: bucket.id, amountArs: "45000", clientMutationId: expect.any(String) }));
+    expect(client.bucketFund).not.toHaveBeenCalled();
   });
 
   it("updates name and target values without locally changing calculated balances", async () => {

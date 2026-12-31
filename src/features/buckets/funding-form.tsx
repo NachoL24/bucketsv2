@@ -121,3 +121,35 @@ export function FondearForm({
     </form>
   );
 }
+
+/** This assignment never chooses a cash account, currency, or exchange rate. */
+export function BudgetFundingForm({
+  amount, setAmount, isPending, onSubmit,
+}: {
+  amount: string;
+  setAmount: (value: string) => void;
+  isPending: boolean;
+  onSubmit: (payload: { amountArs: string; clientMutationId: string }) => void;
+}) {
+  const attempt = React.useRef<{ amount: string; id: string } | null>(null);
+  const normalized = amount.trim().replace(",", ".");
+  const valid = /^\d{1,14}(?:\.\d{1,4})?$/.test(normalized) && Number(normalized) > 0;
+  return (
+    <form className="flex flex-col gap-3" onSubmit={(event) => {
+      event.preventDefault();
+      if (!valid || isPending) return;
+      if (attempt.current?.amount !== normalized) {
+        attempt.current = { amount: normalized, id: crypto.randomUUID() };
+      }
+      onSubmit({ amountArs: normalized, clientMutationId: attempt.current.id });
+    }}>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="budget-fund-amount">Fondear este mes (ARS)</Label>
+        <Input id="budget-fund-amount" inputMode="decimal" value={amount}
+          onChange={(event) => { attempt.current = null; setAmount(event.target.value); }} placeholder="0" />
+      </div>
+      <p className="text-xs text-muted-foreground">Desde Para asignar, sin cambiar pesos ni dólares de tus cuentas.</p>
+      <Button type="submit" disabled={isPending || !valid}>{isPending ? "…" : "Fondear"}</Button>
+    </form>
+  );
+}

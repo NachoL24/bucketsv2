@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 
-import { money, roundMoney } from "@/lib/money";
+import { money } from "@/lib/money";
+import { applyFixedBudgetAllocations } from "./fixed-budget-funding";
 
 import { summarizeSpendableBudget } from "./spendable-budget";
 
@@ -31,8 +32,8 @@ export function previewFixedBudgetFunding(
   const amounts = new Map<string, string>();
   for (const { bucketId, amountArs } of allocations) {
     if (amounts.has(bucketId)) throw new Error("El sobre está repetido.");
-    if (ordinary.get(bucketId)?.currency !== "ARS" || protectedIds.has(bucketId)) {
-      throw new Error("Elegí un sobre de gastos en ARS, no un ahorro ni un sobre de pago.");
+    if (!ordinary.has(bucketId) || protectedIds.has(bucketId)) {
+      throw new Error("Elegí un sobre de gastos, no un ahorro ni un sobre de pago.");
     }
     if (!/^\d{1,14}(?:\.\d{1,4})?$/.test(amountArs) || !money(amountArs).gt(0)) {
       throw new Error("Ingresá un monto positivo en ARS con hasta cuatro decimales.");
@@ -41,17 +42,7 @@ export function previewFixedBudgetFunding(
   }
 
   const before = summarizeSpendableBudget(snapshot, planned, protection, confirmed, contactOffsets);
-  const after = summarizeSpendableBudget({
-    ...snapshot,
-    buckets: snapshot.buckets.map((bucket) => {
-      const amount = amounts.get(bucket.id);
-      if (!amount) return bucket;
-      const firm = roundMoney(money(bucket.firm).plus(amount)).toString();
-      // The production calculator uses firm + currency slices. This value
-      // belongs only to the hypothetical snapshot, not the operating ledger.
-      return { ...bucket, firm };
-    }),
-  }, planned, protection, confirmed, contactOffsets);
+  const after = summarizeSpendableBudget(applyFixedBudgetAllocations(snapshot, allocations), planned, protection, confirmed, contactOffsets);
   return {
     currency: "ARS" as const,
     toAssignBeforeArs: before.toAssignArs,

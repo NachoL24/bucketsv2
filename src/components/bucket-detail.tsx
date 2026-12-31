@@ -2,7 +2,8 @@
 
 import { ContextHistoryLink } from "@/features/movements/context-history-link";
 import { QueryState } from "@/features/shared/query-state";
-import { FondearForm } from "@/features/buckets/funding-form";
+import { bucketBudgetBalance } from "@/features/buckets/budget-balance";
+import { BudgetFundingForm, FondearForm } from "@/features/buckets/funding-form";
 import { PaymentReserveDialog, PaymentReserveSummary, usePendingPaymentReserve } from "@/features/buckets/payment-reserve";
 import { webFeatures } from "@/features/shared/client";
 import Link from "next/link";
@@ -87,6 +88,14 @@ export function BucketDetail({ id }: { id: string }) {
   };
 
   const fund = api.bucket.fund.useMutation({
+    onSuccess: async () => {
+      await refresh();
+      setAmount("");
+      toast.success("Fondeado");
+    },
+    onError: (e) => toast.error(e.message),
+  });
+  const budgetFund = api.bucket.fundBudget.useMutation({
     onSuccess: async () => {
       await refresh();
       setAmount("");
@@ -193,6 +202,7 @@ export function BucketDetail({ id }: { id: string }) {
   }
 
   const d = detail.data;
+  const budget = bucketBudgetBalance(d, d.budgetAssignment);
   const accounts = overview.data?.accounts ?? [];
 
   const isMultiCurrency = new Set(accounts.map((a) => a.currency)).size > 1;
@@ -252,9 +262,9 @@ export function BucketDetail({ id }: { id: string }) {
           </div>
           <div className="min-w-0 border-t pt-3">
             <p className="break-words text-3xl font-semibold tabular-nums tracking-tight">
-              {formatCurrency(d.isPaymentBucket ? (d.debt ?? "0") : d.available, d.currency)}
+              {d.isPaymentBucket ? formatCurrency(d.debt ?? "0", d.currency) : budget.amount === null ? "Sin cobertura" : formatCurrency(budget.amount, budget.currency)}
             </p>
-            {d.isPaymentBucket ? <p className="text-xs text-muted-foreground">Deuda pendiente</p> : isMultiCurrency && <p className="text-xs text-muted-foreground">estimado</p>}
+            {d.isPaymentBucket ? <p className="text-xs text-muted-foreground">Deuda pendiente</p> : budget.projected ? <p className="text-xs text-muted-foreground">Presupuesto en ARS · disponible para gastar</p> : isMultiCurrency && <p className="text-xs text-muted-foreground">Saldo contable estimado</p>}
           </div>
         </div>
       </header>
@@ -262,7 +272,11 @@ export function BucketDetail({ id }: { id: string }) {
       {!d.isPaymentBucket && (
         <Card className="min-w-0 lg:col-start-1">
           <CardContent className="py-4">
-            <FondearForm
+            {budget.projected ? <BudgetFundingForm amount={amount} setAmount={setAmount} isPending={budgetFund.isPending}
+              onSubmit={(payload) => budgetFund.mutate({ bucketId: id, ...payload })} />
+              : d.budgetAssignment && d.budgetAssignment.status !== "estimated" && d.budgetAssignment.status !== "no_confirmed_protection"
+                ? <p role="status">Revisá las protecciones y cotización del presupuesto para fondear.</p>
+              : <FondearForm
               bucketCurrency={d.currency}
               isMultiCurrency={isMultiCurrency}
               accounts={accounts}
@@ -270,7 +284,7 @@ export function BucketDetail({ id }: { id: string }) {
               setAmount={setAmount}
               isPending={fund.isPending}
               onSubmit={(payload) => fund.mutate({ bucketId: id, ...payload })}
-            />
+            />}
           </CardContent>
         </Card>
       )}
@@ -744,6 +758,7 @@ export function BucketDetail({ id }: { id: string }) {
         <h2 className="text-sm font-medium text-muted-foreground">
           Histórico mensual
         </h2>
+        {budget.projected && <p className="text-xs text-muted-foreground">Histórico contable en {d.currency}; las asignaciones fijas se reflejan en el presupuesto de arriba.</p>}
         {d.history.length === 0 ? (
           <p className="text-sm text-muted-foreground">Sin movimientos todavía.</p>
         ) : (
