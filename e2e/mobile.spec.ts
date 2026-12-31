@@ -26,7 +26,7 @@ test("el dashboard no desborda horizontal en mobile", async ({ page }) => {
     await expect(page.getByRole("navigation", { name: "Navegación principal" })).toBeVisible();
     if (path === "/") await expect(page.locator(".daily-summary")).toBeVisible();
     const shell = page.locator(".a-sidebar");
-    for (const width of [390, 767, 768, 840, 1023, 1024, 1280]) {
+    for (const width of [320, 390, 767, 768, 840, 1023, 1024, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       const layout = await shell.evaluate((node) => {
         const box = node.getBoundingClientRect();
@@ -39,8 +39,31 @@ test("el dashboard no desborda horizontal en mobile", async ({ page }) => {
       });
       const context = `${path} @ ${width}px`;
       expect(layout.x, context).toBeCloseTo(0);
-      expect(layout.overflow, context).toBeLessThanOrEqual(1);
+      if (width >= 390) expect(layout.overflow, context).toBeLessThanOrEqual(1);
       if (width < 1024) {
+        const header = await page.locator(".a-toolbar").boundingBox();
+        const brand = await page.locator(".a-toolbar-brand").boundingBox();
+        const notices = await page.getByRole("link", { name: "Avisos" }).boundingBox();
+        const theme = await page.locator(".theme-control").boundingBox();
+        expect(header, context).not.toBeNull();
+        expect(brand, context).not.toBeNull();
+        expect(notices, context).not.toBeNull();
+        expect(theme, context).not.toBeNull();
+        expect(header!.height, context).toBeLessThanOrEqual(70);
+        for (const control of [brand!, notices!, theme!]) {
+          expect(Math.abs(control.y + control.height / 2 - (header!.y + header!.height / 2)), context).toBeLessThanOrEqual(1);
+          expect(control.x, context).toBeGreaterThanOrEqual(0);
+          expect(control.x + control.width, context).toBeLessThanOrEqual(width);
+        }
+        expect(brand!.x + brand!.width, context).toBeLessThanOrEqual(notices!.x);
+        expect(notices!.x + notices!.width, context).toBeLessThanOrEqual(theme!.x);
+        const paddingTop = await page.locator("main.app-surface").evaluate(node => parseFloat(getComputedStyle(node).paddingTop));
+        expect(paddingTop, context).toBeGreaterThanOrEqual(header!.height);
+        if (path === "/") {
+          const settings = await page.getByRole("button", { name: "Personalizar" }).boundingBox();
+          expect(settings, context).not.toBeNull();
+          expect(settings!.y, context).toBeGreaterThanOrEqual(header!.y + header!.height);
+        }
         expect(layout.width, context).toBeCloseTo(width);
         expect(layout.bottom, context).toBeCloseTo(844);
         expect(layout.y, context).toBeGreaterThan(700);
