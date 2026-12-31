@@ -10,7 +10,7 @@ import { readSavedContactBudgetOffsets } from "../services/saved-contact-budget-
 import { readAgreedContactOffset } from "../services/budget-contact-offset";
 import { summarizeSpendableBudget } from "../services/spendable-budget";
 import { previewFixedBudgetAdjustment, previewFixedBudgetFunding } from "../services/fixed-budget-funding-preview";
-import { fixedFundingAllocations, overlayFixedBudgetFunding } from "../services/fixed-budget-funding";
+import { attributeFixedBudgetReleases, fixedFundingAllocations, overlayFixedBudgetFunding, readActiveFixedBudgetAllocations } from "../services/fixed-budget-funding";
 
 import { confirmedBudgetProtection, readLatestBudgetClose } from "../services/confirmed-budget-protection";
 import { readSavedReimbursementConfirmations } from "../services/reimbursement-confirmations";
@@ -164,7 +164,7 @@ type FundingPreview = Awaited<ReturnType<typeof prepareFixedFunding>>;
 
 async function commitFixedFunding(
   db: PrismaClient, userId: string, clientMutationId: string, signature: string,
-  prepare: (tx: Prisma.TransactionClient, asOf: Date) => Promise<{ allocations: z.infer<typeof fixedFundingAllocations>; preview: FundingPreview }>,
+  prepare: (tx: Prisma.TransactionClient, asOf: Date) => Promise<{ allocations: ReturnType<typeof attributeFixedBudgetReleases>; preview: FundingPreview }>,
 ) {
   const apply = () => db.$transaction(async (tx) => {
     await tx.$executeRaw`UPDATE users SET updated_at = updated_at WHERE id = ${userId}::uuid`;
@@ -243,7 +243,10 @@ async function adjustDashboardBudget(db: PrismaClient, userId: string, clientMut
     if (!protection) throw new Error("Revisá las protecciones del presupuesto antes de fondear.");
     const overlaid = await overlayFixedBudgetFunding(tx, userId, overview, asOf);
     const preview = previewFixedBudgetAdjustment(overlaid, allocations, allowRelease, planned, protection, confirmedCards, contactOffsets);
-    return { allocations, preview: { ...preview, previewToken: digest({ version: 1, userId, close, allocations, fxRate: overview.fxRateUsdArs, preview }) } };
+    const stored = allowRelease
+      ? attributeFixedBudgetReleases(allocations, await readActiveFixedBudgetAllocations(tx, userId, asOf))
+      : allocations;
+    return { allocations: stored, preview: { ...preview, previewToken: digest({ version: 1, userId, close, allocations: stored, fxRate: overview.fxRateUsdArs, preview }) } };
   });
   return { success: true as const };
 }

@@ -51,8 +51,8 @@ describe("dashboard assignment projection", () => {
     ]);
     expect(projectDashboardAssignment(corrected, close, inputs)).toMatchObject({
       status: "estimated", toAssignArs: "3590",
-      budgetBuckets: expect.arrayContaining([{ id: "extras", name: "extras", nativeCurrency: "ARS",
-        nativeAvailable: "-125000", estimatedBudgetArs: "0", spendableArs: "0" }]),
+      budgetBuckets: expect.arrayContaining([expect.objectContaining({ id: "extras", name: "extras", nativeCurrency: "ARS",
+        nativeAvailable: "-125000", estimatedBudgetArs: "0", releasableArs: "0", spendableArs: "0" })]),
     });
     expect(raw.buckets.at(-1)?.firm).toBe("-125000");
   });
