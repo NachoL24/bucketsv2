@@ -4,7 +4,7 @@ import { TRPCError } from "@trpc/server";
 import { convertReservation } from "@/server/services/reservations";
 import { convertPaymentSlice, paymentReleaseForeignSlice, paymentWithdrawExcess, paymentCover } from "@/server/services/payment-bucket";
 import { getDashboardBucketDetail } from "@/server/services/dashboard-overview";
-import { dashboardBudgetFundInput, fundDashboardBucket } from "@/server/mcp/spendable-budget";
+import { dashboardBudgetFundInput, dashboardBudgetReleaseInput, fundDashboardBucket, releaseDashboardBucket } from "@/server/mcp/spendable-budget";
 import { previewPaymentRelease, releasePaymentReserve } from "@/server/services/payment-reserve-release";
 import { protectedProcedure, router } from "../trpc";
 
@@ -79,6 +79,7 @@ export const bucketRouter = router({
     });
   }),
 
+  releaseBudget: protectedProcedure.input(dashboardBudgetReleaseInput).mutation(({ ctx, input }) => releaseDashboardBucket(ctx.db, ctx.session.user.id, input)),
   fundBudget: protectedProcedure.input(dashboardBudgetFundInput).mutation(({ ctx, input }) => fundDashboardBucket(ctx.db, ctx.session.user.id, input)),
   fund: protectedProcedure.input(bucketFundInput).mutation(({ ctx, input }) => fundBucket(ctx.db, ctx.session.user.id, input)),
   reassign: protectedProcedure.input(bucketReassignInput).mutation(({ ctx, input }) => reassignBucket(ctx.db, ctx.session.user.id, input)),

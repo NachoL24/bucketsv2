@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { previewFixedBudgetFunding } from "./fixed-budget-funding-preview";
+import { previewFixedBudgetAdjustment, previewFixedBudgetFunding } from "./fixed-budget-funding-preview";
 
 type Snapshot = Parameters<typeof previewFixedBudgetFunding>[0];
 const account = (id: string, balance: string, currency: "ARS" | "USD" = "ARS", paymentBucketId: string | null = null) =>
@@ -48,6 +48,34 @@ describe("fixed budget funding preview", () => {
       expect(result).toMatchObject({ canApply: true, buckets: [{ plannedAfterArs: "250000", spendableAfterArs: "250000" }] });
     }
     expect(snapshot.buckets.at(-1)?.firm).toBe("0");
+  });
+
+  it("returns or reassigns only covered operating funds, leaving native balances unchanged", () => {
+    const snapshot = { ...base, buckets: [...base.buckets, bucket("source", "100000"), bucket("target", "0", "USD")] };
+    const before = structuredClone(snapshot);
+    const release = [{ bucketId: "source", amountArs: "-40000" }];
+    expect(() => previewFixedBudgetFunding(snapshot, release, planned, protection)).toThrow("monto positivo");
+    expect(previewFixedBudgetAdjustment(snapshot, release, true, planned, protection)).toMatchObject({
+      canApply: true, toAssignBeforeArs: "1615000", toAssignAfterArs: "1655000",
+      buckets: [{ plannedAfterArs: "60000", spendableAfterArs: "60000" }],
+    });
+    expect(previewFixedBudgetAdjustment(snapshot, [...release, { bucketId: "target", amountArs: "40000" }], true, planned, protection)).toMatchObject({
+      canApply: true, toAssignBeforeArs: "1615000", toAssignAfterArs: "1615000",
+      buckets: [{ plannedAfterArs: "60000" }, { plannedAfterArs: "40000" }],
+    });
+    expect(() => previewFixedBudgetAdjustment(snapshot, [{ bucketId: "source", amountArs: "-100001" }], true, planned, protection)).toThrow("más del presupuesto");
+    const installment = { cardId: "visa", bucketId: "source", currency: "ARS" as const, amount: "80000", alreadyConsumed: false };
+    expect(() => previewFixedBudgetAdjustment(snapshot, release, true, [...planned, installment], protection)).toThrow("más del presupuesto");
+    expect(() => previewFixedBudgetAdjustment(snapshot, [{ bucketId: "emergency", amountArs: "-1" }], true, planned, protection)).toThrow("sobre de gastos");
+    expect(() => previewFixedBudgetAdjustment(snapshot, [...release, { bucketId: "emergency", amountArs: "40000" }], true, planned, protection)).toThrow("sobre de gastos");
+    expect(snapshot).toEqual(before);
+  });
+
+  it("can release a plan in installments when currency changes leave it underfunded", () => {
+    const snapshot = { ...base, buckets: [...base.buckets, bucket("source", "1800000")] };
+    const result = previewFixedBudgetAdjustment(snapshot, [{ bucketId: "source", amountArs: "-50000" }], true, planned, protection);
+    expect(result).toMatchObject({ canApply: true, missingCoverageArs: "35000", toAssignAfterArs: "0" });
+    expect(result.buckets[0]).toMatchObject({ plannedAfterArs: "1750000", spendableAfterArs: null });
   });
 
   it("does not propose fixed assignments to debt/savings or invalid targets and rejects a duplicate", () => {

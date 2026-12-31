@@ -7,7 +7,7 @@ const assignment = (estimatedBudgetArs: string, spendableArs: string | null): Da
   status: "estimated", closeMonth: "2026-11", toAssignArs: "2000000", totalSpendableArs: "2500000",
   missingCoverageArs: "0", shortfallBeforeSpendingArs: "0",
   deductions: { protectedArs: "0", postedCardDebtArs: "0", confirmedCardCoverageArs: "0", plannedInstallmentsArs: "0", extraCardReserveArs: "0", contactPayablesArs: "0", contactOffsetReleaseArs: "0" },
-  budgetBuckets: [{ id: extra.id, name: "Extras", nativeCurrency: extra.currency, nativeAvailable: extra.available, estimatedBudgetArs, spendableArs }],
+  budgetBuckets: [{ id: extra.id, name: "Extras", nativeCurrency: extra.currency, nativeAvailable: extra.available, estimatedBudgetArs, spendableArs, releasableArs: spendableArs }],
 });
 
 describe("ordinary envelope display", () => {

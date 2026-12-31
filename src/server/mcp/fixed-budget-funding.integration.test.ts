@@ -5,7 +5,7 @@ import { db } from "@/server/db";
 import { createCreditCard } from "@/server/services/credit-cards";
 import { accountBalanceFor } from "@/server/services/bucket-queries";
 import { resetDb } from "@/test/reset-db";
-import { fundDashboardBucket } from "./spendable-budget";
+import { fundDashboardBucket, releaseDashboardBucket } from "./spendable-budget";
 import { getDashboardBucketDetail, getDashboardOverview } from "@/server/services/dashboard-overview";
 import { handleToolCall } from "./tools";
 
@@ -121,6 +121,19 @@ describe("fixed-budget funding through MCP, temporary PostgreSQL", () => {
     expect(await getDashboardBucketDetail(db, userId, travelId)).toMatchObject({
       available: "0", budgetAssignment: dashboard.assignment,
     });
+    const release = { bucketId: travelId, amountArs: "50000", clientMutationId: randomUUID() };
+    await expect(releaseDashboardBucket(db, userId, { ...release, amountArs: "250001" })).rejects.toThrow("más del presupuesto");
+    await expect(releaseDashboardBucket(db, userId, { ...release, toBucketId: emergencyId })).rejects.toThrow("sobre de gastos");
+    await expect(releaseDashboardBucket(db, userId, release)).resolves.toEqual({ success: true });
+    await expect(releaseDashboardBucket(db, userId, release)).resolves.toEqual({ success: true });
+    expect(await budget()).toMatchObject({ toAssignArs: "1545000", buckets: [{ id: travelId, spendableArs: "200000" }] });
+    const other = await db.bucket.create({ data: { userId, name: "Other", currency: "USD" } });
+    await expect(releaseDashboardBucket(db, userId, { ...release, toBucketId: other.id, clientMutationId: randomUUID() })).resolves.toEqual({ success: true });
+    expect(await budget()).toMatchObject({ toAssignArs: "1545000", buckets: expect.arrayContaining([
+      { id: travelId, spendableArs: "150000" }, { id: other.id, spendableArs: "50000" },
+    ].map(row => expect.objectContaining(row))) });
+    expect(await db.fixedBudgetFunding.count({ where: { userId } })).toBe(3);
+    expect(await ledger()).toEqual(before);
   });
 
   it("rejects an old preview after recotization and a fresh preview that does not fit", async () => {

@@ -103,6 +103,15 @@ export function BucketDetail({ id }: { id: string }) {
     },
     onError: (e) => toast.error(e.message),
   });
+  const budgetRelease = api.bucket.releaseBudget.useMutation({
+    onSuccess: async () => {
+      await refresh();
+      setRemoveOpen(false);
+      setRemoveAmount("");
+      toast.success("Devuelto a Para asignar");
+    },
+    onError: (e) => toast.error(e.message),
+  });
   const update = api.bucket.update.useMutation({
     onSuccess: async () => {
       await refresh();
@@ -682,7 +691,21 @@ export function BucketDetail({ id }: { id: string }) {
             </Dialog>
           )}
 
-          {d.funding.length > 0 && (
+          {budget.projected && Number((budget.plan.releasableArs ?? budget.plan.spendableArs)) > 0 && (
+            <Dialog open={removeOpen} onOpenChange={setRemoveOpen}>
+              <DialogTrigger render={<Button variant="ghost" size="sm">Sacar a Para asignar</Button>} />
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Sacar a Para asignar</DialogTitle>
+                  <DialogDescription>Devolvé el presupuesto disponible en ARS.</DialogDescription>
+                </DialogHeader>
+                <BudgetFundingForm operation="release" maxArs={(budget.plan.releasableArs ?? budget.plan.spendableArs)}
+                  amount={removeAmount} setAmount={setRemoveAmount} isPending={budgetRelease.isPending}
+                  onSubmit={(payload) => budgetRelease.mutate({ bucketId: id, ...payload })} />
+              </DialogContent>
+            </Dialog>
+          )}
+          {!budget.projected && d.funding.length > 0 && (
             <Dialog
               open={removeOpen}
               onOpenChange={(o) => {

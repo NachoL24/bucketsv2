@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { money } from "@/lib/money";
 import { isPrismaTransactionConflict } from "../services/prisma-transaction-errors";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
@@ -8,7 +9,7 @@ import { agreedContactOffsetInput, agreedContactOffsetSchema, type AgreedContact
 import { readSavedContactBudgetOffsets } from "../services/saved-contact-budget-offset";
 import { readAgreedContactOffset } from "../services/budget-contact-offset";
 import { summarizeSpendableBudget } from "../services/spendable-budget";
-import { previewFixedBudgetFunding } from "../services/fixed-budget-funding-preview";
+import { previewFixedBudgetAdjustment, previewFixedBudgetFunding } from "../services/fixed-budget-funding-preview";
 import { fixedFundingAllocations, overlayFixedBudgetFunding } from "../services/fixed-budget-funding";
 
 import { confirmedBudgetProtection, readLatestBudgetClose } from "../services/confirmed-budget-protection";
@@ -211,10 +212,29 @@ export const dashboardBudgetFundInput = z.object({
   clientMutationId: z.string().uuid(),
 }).strict();
 
+export const dashboardBudgetReleaseInput = dashboardBudgetFundInput.extend({
+  toBucketId: z.string().uuid().optional(),
+}).strict();
+
 export async function fundDashboardBucket(db: PrismaClient, userId: string, args: unknown) {
   const { bucketId, amountArs, clientMutationId } = dashboardBudgetFundInput.parse(args);
   const allocations = fixedFundingAllocations.parse([{ bucketId, amountArs }]);
-  const signature = digest({ dashboard: true, allocations });
+  return adjustDashboardBudget(db, userId, clientMutationId, allocations, false);
+}
+
+export async function releaseDashboardBucket(db: PrismaClient, userId: string, args: unknown) {
+  const { bucketId, amountArs, clientMutationId, toBucketId } = dashboardBudgetReleaseInput.parse(args);
+  fixedFundingAllocations.parse([{ bucketId, amountArs }]);
+  if (toBucketId === bucketId) throw new Error("Elegí otro sobre de destino.");
+  const allocations = [{ bucketId, amountArs: money(amountArs).negated().toString() }];
+  if (toBucketId) allocations.push({ bucketId: toBucketId, amountArs });
+  return adjustDashboardBudget(db, userId, clientMutationId, allocations, true);
+}
+
+async function adjustDashboardBudget(db: PrismaClient, userId: string, clientMutationId: string,
+  allocations: z.infer<typeof fixedFundingAllocations>, allowRelease: boolean,
+) {
+  const signature = digest(allowRelease ? { dashboardRelease: true, allocations } : { dashboard: true, allocations });
   await commitFixedFunding(db, userId, clientMutationId, signature, async (tx, asOf) => {
     const close = await readLatestBudgetClose(tx, userId, asOf);
     if (!close) throw new Error("Falta un cierre con protecciones confirmadas.");
@@ -222,7 +242,7 @@ export async function fundDashboardBucket(db: PrismaClient, userId: string, args
     const protection = confirmedBudgetProtection(overview, close);
     if (!protection) throw new Error("Revisá las protecciones del presupuesto antes de fondear.");
     const overlaid = await overlayFixedBudgetFunding(tx, userId, overview, asOf);
-    const preview = previewFixedBudgetFunding(overlaid, allocations, planned, protection, confirmedCards, contactOffsets);
+    const preview = previewFixedBudgetAdjustment(overlaid, allocations, allowRelease, planned, protection, confirmedCards, contactOffsets);
     return { allocations, preview: { ...preview, previewToken: digest({ version: 1, userId, close, allocations, fxRate: overview.fxRateUsdArs, preview }) } };
   });
   return { success: true as const };

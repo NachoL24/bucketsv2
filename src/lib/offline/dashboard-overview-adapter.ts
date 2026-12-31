@@ -139,7 +139,7 @@ function isAssignment(value: unknown): boolean {
   // Older cached snapshots predate the per-envelope projection.
   if (value.budgetBuckets !== undefined && (!Array.isArray(value.budgetBuckets) ||
     !value.budgetBuckets.every((row) => hasStringFields(row, ["id", "name", "nativeCurrency", "nativeAvailable"]) &&
-      isSignedAmount(row.estimatedBudgetArs) && (row.spendableArs === null || isAmount(row.spendableArs))))) return false;
+      isSignedAmount(row.estimatedBudgetArs) && (row.releasableArs === undefined || row.releasableArs === null || isAmount(row.releasableArs)) && (row.spendableArs === null || isAmount(row.spendableArs))))) return false;
   return ["toAssignArs", "totalSpendableArs", "missingCoverageArs", "shortfallBeforeSpendingArs"]
     .every((key) => isAmount(value[key])) &&
     ["protectedArs", "postedCardDebtArs", "confirmedCardCoverageArs", "plannedInstallmentsArs",

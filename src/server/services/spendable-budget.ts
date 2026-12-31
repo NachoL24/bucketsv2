@@ -34,6 +34,7 @@ export function summarizeSpendableBudget(overview: Snapshot, planned: Planned[],
     buckets: ordinaryBuckets.map(({ bucket, budget, operating }) => ({
       id: bucket.id, name: bucket.name, nativeCurrency: bucket.currency, nativeAvailable: bucket.available,
       estimatedBudgetArs: value(budget),
+      releasableArs: value(operating), // planned allocation excluding commitments, even if not fully cash-backed
       spendableArs: !operating.isZero() && !overAllocated.isZero() ? null : value(operating),
     })),
     deductions: {

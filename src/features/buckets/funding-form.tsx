@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
 import { useState } from "react";
+import { formatCurrency } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -124,16 +125,21 @@ export function FondearForm({
 
 /** This assignment never chooses a cash account, currency, or exchange rate. */
 export function BudgetFundingForm({
-  amount, setAmount, isPending, onSubmit,
+  amount, setAmount, isPending, onSubmit, operation = "fund", maxArs,
 }: {
   amount: string;
   setAmount: (value: string) => void;
   isPending: boolean;
   onSubmit: (payload: { amountArs: string; clientMutationId: string }) => void;
+  operation?: "fund" | "release" | "reassign";
+  maxArs?: string | null;
 }) {
+  const inputId = React.useId();
   const attempt = React.useRef<{ amount: string; id: string } | null>(null);
   const normalized = amount.trim().replace(",", ".");
-  const valid = /^\d{1,14}(?:\.\d{1,4})?$/.test(normalized) && Number(normalized) > 0;
+  const valid = /^\d{1,14}(?:\.\d{1,4})?$/.test(normalized) && Number(normalized) > 0 && (operation === "fund" || (maxArs != null && Number(normalized) <= Number(maxArs)));
+  const label = operation === "fund" ? "Fondear este mes (ARS)" : operation === "release" ? "Monto a devolver (ARS)" : "Monto a reasignar (ARS)";
+  const button = operation === "fund" ? "Fondear" : operation === "release" ? "Devolver" : "Reasignar";
   return (
     <form className="flex flex-col gap-3" onSubmit={(event) => {
       event.preventDefault();
@@ -144,12 +150,13 @@ export function BudgetFundingForm({
       onSubmit({ amountArs: normalized, clientMutationId: attempt.current.id });
     }}>
       <div className="flex flex-col gap-2">
-        <Label htmlFor="budget-fund-amount">Fondear este mes (ARS)</Label>
-        <Input id="budget-fund-amount" inputMode="decimal" value={amount}
+        <Label htmlFor={inputId}>{label}</Label>
+        <Input id={inputId} inputMode="decimal" value={amount}
           onChange={(event) => { attempt.current = null; setAmount(event.target.value); }} placeholder="0" />
       </div>
-      <p className="text-xs text-muted-foreground">Desde Para asignar, sin cambiar pesos ni dólares de tus cuentas.</p>
-      <Button type="submit" disabled={isPending || !valid}>{isPending ? "…" : "Fondear"}</Button>
+      <p className="text-xs text-muted-foreground">{operation === "fund" ? "Desde Para asignar, sin cambiar pesos ni dólares de tus cuentas." : "Ajusta el presupuesto en pesos, sin mover dinero de tus cuentas."}</p>
+      {operation !== "fund" && <p className="text-xs text-muted-foreground">Máximo: {maxArs == null ? "Sin cobertura disponible" : formatCurrency(maxArs, "ARS")}</p>}
+      <Button type="submit" disabled={isPending || !valid}>{isPending ? "…" : button}</Button>
     </form>
   );
 }

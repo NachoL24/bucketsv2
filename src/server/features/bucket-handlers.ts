@@ -1,5 +1,5 @@
 import { fundBucket, reassignBucket, withdrawBucket } from "@/server/services/bucket-funding";
-import { fundDashboardBucket } from "@/server/mcp/spendable-budget";
+import { fundDashboardBucket, releaseDashboardBucket } from "@/server/mcp/spendable-budget";
 import type { PrismaClient } from "@prisma/client";
 import { previewPaymentRelease, releasePaymentReserve } from "@/server/services/payment-reserve-release";
 import { TRPCError } from "@trpc/server";
@@ -69,6 +69,7 @@ export function bucketHandlers(db: PrismaClient, userId: string) {
       return db.bucket.findFirstOrThrow({ where: { id: parsed.id, userId } });
     },
 
+    bucketReleaseBudget: (input: unknown) => releaseDashboardBucket(db, userId, input),
     bucketFundBudget: (input: unknown) => fundDashboardBucket(db, userId, input),
     bucketFund: (input: unknown) => fundBucket(db, userId, input),
     bucketReassign: (input: unknown) => reassignBucket(db, userId, input),

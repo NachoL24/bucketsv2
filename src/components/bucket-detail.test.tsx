@@ -3,8 +3,9 @@ import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 
-const { bucketDetail, overview, submitBudget } = vi.hoisted(() => ({
+const { bucketDetail, overview, submitBudget, releaseBudget } = vi.hoisted(() => ({
   submitBudget: vi.fn(),
+  releaseBudget: vi.fn(),
   bucketDetail: vi.fn(),
   overview: vi.fn(),
 }));
@@ -21,6 +22,7 @@ vi.mock("@/trpc/react", () => {
       bucket: {
         detail: { useQuery: bucketDetail },
         fund: { useMutation: mutation },
+        releaseBudget: { useMutation: () => ({ mutate: releaseBudget, isPending: false }) },
         fundBudget: { useMutation: () => ({ mutate: submitBudget, isPending: false }) },
         update: { useMutation: mutation },
         archive: { useMutation: mutation },
@@ -82,6 +84,18 @@ describe("BucketDetail monthly history on narrow screens", () => {
     fireEvent.change(screen.getByLabelText("Fondear este mes (ARS)"), { target: { value: "50000" } });
     fireEvent.click(screen.getByRole("button", { name: "Fondear" }));
     expect(submitBudget).toHaveBeenCalledWith({bucketId: bucket.id, amountArs: "50000", clientMutationId: expect.any(String)});
+  });
+  it("offers a peso release for fixed-only funds", () => {
+    bucketDetail.mockReturnValue({ data: { ...bucket, available: "0", funding: [],
+      budgetAssignment: { status: "estimated", budgetBuckets: [{ id: bucket.id, estimatedBudgetArs: "50000", spendableArs: "50000" }] },
+    }, isLoading: false, error: null });
+    render(<BucketDetail id={bucket.id} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sacar a Para asignar" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Monto a devolver (ARS)"), { target: { value: "20000" } });
+    expect(within(dialog).queryByLabelText("Moneda")).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Devolver" }));
+    expect(releaseBudget).toHaveBeenCalledWith({ bucketId: bucket.id, amountArs: "20000", clientMutationId: expect.any(String) });
   });
   it("keeps all monthly columns reachable through an accessible horizontal scroller", () => {
     render(<BucketDetail id={bucket.id} />);

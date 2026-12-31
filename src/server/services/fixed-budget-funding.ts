@@ -11,7 +11,13 @@ export const fixedFundingAllocations = z.array(z.object({
   amountArs: z.string().regex(/^\d{1,14}(?:\.\d{1,4})?$/).pipe(z.string().refine((value) => money(value).gt(0))),
 }).strict()).min(1).max(100);
 
-type ActiveAllocation = z.infer<typeof fixedFundingAllocations>[number] & { createdAt: Date };
+// Only persisted audit receipts may contain negative adjustments. The public
+// funding input above remains strictly positive.
+const storedFixedBudgetAdjustments = z.array(z.object({
+  bucketId: z.string().uuid(),
+  amountArs: z.string().regex(/^-?\d{1,14}(?:\.\d{1,4})?$/).refine(value => !money(value).isZero()),
+}).strict()).min(1).max(100);
+type ActiveAllocation = z.infer<typeof storedFixedBudgetAdjustments>[number] & { createdAt: Date };
 
 const releaseSnapshot = z.object({ fixedFundingReleaseBucketIds: z.array(z.string().uuid()).optional() });
 type CutoffReceipt = { cutoff: Date; snapshot: unknown; inclusive: boolean };
@@ -43,7 +49,7 @@ export async function readActiveFixedBudgetAllocations(
     ...closes.map((row) => ({ ...row, inclusive: false })),
     ...restarts.map((row) => ({ ...row, inclusive: true })),
   ]);
-  return rows.flatMap(({ allocations, createdAt }) => fixedFundingAllocations.parse(allocations)
+  return rows.flatMap(({ allocations, createdAt }) => storedFixedBudgetAdjustments.parse(allocations)
     .filter(({ bucketId }) => createdAt.getTime() >= (released.get(bucketId) ?? -Infinity))
     .map((allocation) => ({ ...allocation, createdAt })));
 }

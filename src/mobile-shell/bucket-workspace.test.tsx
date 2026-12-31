@@ -43,6 +43,7 @@ function makeClient() {
     bucketDetail: vi.fn().mockResolvedValue(bucket),
     bucketUpdate: vi.fn().mockResolvedValue({ id: bucket.id }),
     bucketArchive: vi.fn().mockResolvedValue({ id: bucket.id }),
+    bucketReleaseBudget: vi.fn().mockResolvedValue({ success: true }),
     bucketFundBudget: vi.fn().mockResolvedValue({ id: bucket.id }),
     bucketFund: vi.fn().mockResolvedValue({ id: bucket.id }),
     bucketReassign: vi.fn().mockResolvedValue({ ok: true }),
@@ -123,6 +124,24 @@ describe("NativeBucketDetail", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Fondear" })[1]);
     await waitFor(() => expect(client.bucketFundBudget).toHaveBeenCalledWith({ bucketId: bucket.id, amountArs: "45000", clientMutationId: expect.any(String) }));
     expect(client.bucketFund).not.toHaveBeenCalled();
+  });
+
+  it("returns fixed assignments even without a native funding slice", async () => {
+    const client = makeClient();
+    client.bucketDetail.mockResolvedValue({ ...bucket, available: "0", funding: [],
+      budgetAssignment: { status: "estimated", budgetBuckets: [{ id: bucket.id, estimatedBudgetArs: "50000", spendableArs: "50000" }] },
+    });
+    render(<NativeBucketDetail client={client} id={bucket.id} accounts={[]} buckets={[]} />);
+    await screen.findByRole("heading", { name: "Travel" });
+    openSecondaryActions();
+    fireEvent.click(screen.getByRole("button", { name: "Devolver a Para asignar" }));
+    expect(screen.queryByLabelText("Moneda de origen")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Monto a devolver (ARS)"), { target: { value: "50001" } });
+    expect(screen.getByRole("button", { name: "Devolver" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Monto a devolver (ARS)"), { target: { value: "20000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Devolver" }));
+    await waitFor(() => expect(client.bucketReleaseBudget).toHaveBeenCalledWith({ bucketId: bucket.id, amountArs: "20000", clientMutationId: expect.any(String) }));
+    expect(client.bucketWithdraw).not.toHaveBeenCalled();
   });
 
   it("updates name and target values without locally changing calculated balances", async () => {
