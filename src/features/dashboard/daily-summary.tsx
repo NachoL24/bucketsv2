@@ -4,6 +4,7 @@ import React, { type ReactNode } from "react";
 import { AlertCircle, ArrowDownLeft, ArrowRight, ArrowUpRight, Bus, ChevronRight, Plane, ShoppingBag, ShoppingCart, Target, Zap } from "lucide-react";
 import { FeatureLink } from "@/features/shared/link";
 import { bucketBudgetBalance, isBudgetOverspent } from "@/features/buckets/budget-balance";
+import { EnvelopeCurrencyToggle, EnvelopeDisplayAmount } from "@/features/buckets/display-currency";
 import { formatCurrency } from "@/lib/format";
 import type { DashboardData } from "./content";
 import type { DashboardPreferences } from "./preferences";
@@ -58,9 +59,9 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
       </header>
       <div className="daily-overview">
         {visible("money") && <section className="daily-assignment" aria-label="Para asignar">
-          <h2>Para asignar</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2>Para asignar</h2><EnvelopeCurrencyToggle fxRate={data.fxRateUsdArs} /></div>
           {assignment?.status === "estimated" ? <>
-            <strong className="daily-available">{nominalAmount(assignment.toAssignArs, "ARS")}</strong>
+            <EnvelopeDisplayAmount amount={assignment.toAssignArs} currency="ARS" fxRate={data.fxRateUsdArs} primaryClassName="daily-available" nominal />
             <p>Libre después de reservas, compromisos y sobres.</p>
             {Number(assignment.shortfallBeforeSpendingArs) > 0 && <p className="text-warning">
               Faltan {nominalAmount(assignment.shortfallBeforeSpendingArs!, "ARS")} para cubrir compromisos antes de fondear sobres.
@@ -130,6 +131,7 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
       <div className="daily-grid">
         {visible("health") && <section className="daily-budget" aria-label="Tus sobres">
           <div className="daily-section-head"><h2>Mis sobres</h2><FeatureLink href="/buckets">Ver sobres <ArrowRight aria-hidden="true" /></FeatureLink></div>
+          {!visible("money") && <EnvelopeCurrencyToggle fxRate={data.fxRateUsdArs} />}
           <div className="daily-envelopes">{envelopes.map((bucket) => {
             const balance = bucketBudgetBalance(bucket, assignment);
             const target = balance.currency === bucket.currency ? (bucket.monthlyTarget ?? bucket.goalTarget) : null;
@@ -138,9 +140,8 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
             return <FeatureLink key={bucket.id} href={`/buckets/${bucket.id}`} className="daily-envelope">
               <Icon aria-hidden="true" />
               <strong>{bucket.name}</strong>
-              <strong className={`daily-envelope-amount ${Number(balance.amount) < 0 ? "text-destructive" : ""}`}>
-                {balance.amount === null ? "Sin cobertura" : nominalAmount(balance.amount, balance.currency)}
-              </strong>
+              <EnvelopeDisplayAmount className="daily-envelope-amount" amount={balance.amount} currency={balance.currency}
+                fxRate={data.fxRateUsdArs} primaryClassName={Number(balance.amount) < 0 ? "text-destructive" : ""} nominal />
               {percent !== null && <span className="daily-progress">
                 <span className="sr-only">{bucket.monthlyTarget ? "Meta mensual" : "Meta"}: {nominalAmount(target!, bucket.currency)}</span>
                 {Math.round(percent)}%

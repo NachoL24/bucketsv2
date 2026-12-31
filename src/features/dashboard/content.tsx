@@ -29,6 +29,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { bucketBudgetBalance, isBudgetOverspent } from "@/features/buckets/budget-balance";
+import { EnvelopeDisplayAmount } from "@/features/buckets/display-currency";
 import type { DashboardAssignment, DashboardBalanceSheet } from "@/server/services/dashboard-overview";
 import type { getOverview } from "@/server/services/overview";
 import type { DashboardModule, DashboardPreferences } from "./preferences";
@@ -352,11 +353,8 @@ export function DashboardContent({
               >
                 <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
                   <span className="truncate font-medium">{b.name}</span>
-                  <span
-                    className={`shrink-0 font-semibold ${negative ? "text-destructive" : "tabular-nums"}`}
-                  >
-                    {balance.amount === null ? "Sin cobertura" : formatCurrency(balance.amount, balance.currency)}
-                  </span>
+                  <EnvelopeDisplayAmount className="min-w-0" amount={balance.amount} currency={balance.currency}
+                    fxRate={data.fxRateUsdArs} primaryClassName={negative ? "text-destructive" : "font-semibold"} />
                 </div>
                 {percent !== null && (
                   <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">

@@ -327,3 +327,18 @@ body:has(.buckets-web .daily-summary) .theme-control select{background:transpare
   .daily-position{grid-template-columns:minmax(0,1fr)}
   .daily-position>div+div{border-left:0;border-top:1px solid var(--border);padding:10px 0 0}
 }
+
+/* One budget denomination; two read-only display amounts. */
+.envelope-dual-amount{display:inline-flex;flex-direction:column;min-width:0;max-width:100%;gap:3px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.envelope-dual-reference{font-family:Inter,-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;font-size:.78rem;font-weight:500;line-height:1.3;letter-spacing:0;color:var(--muted-foreground)}
+.envelope-display-control{display:inline-flex;align-items:center;flex-wrap:wrap;gap:8px}
+.envelope-display-label{font-size:.75rem;color:var(--muted-foreground)}
+.envelope-display-toggle{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:8px;padding:2px;gap:2px}
+.envelope-display-toggle button{min-width:44px;min-height:44px;padding:4px 9px;border-radius:6px;font-size:.75rem;font-weight:600;color:var(--muted-foreground)}
+.envelope-display-toggle button[aria-pressed=true]{color:var(--primary);background:var(--muted)}
+.envelope-display-toggle button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.daily-assignment .envelope-display-control{margin-top:6px}
+.daily-assignment .envelope-dual-amount{display:flex}
+.daily-assignment .envelope-dual-reference,.envelope-dual-amount.text-3xl .envelope-dual-reference{font-size:.95rem}
+.daily-envelope-amount.envelope-dual-amount{min-width:0}
+.daily-envelope-amount .envelope-dual-reference{font-size:.75rem}

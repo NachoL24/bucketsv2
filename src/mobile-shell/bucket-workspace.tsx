@@ -5,6 +5,7 @@ import { formatCurrency, MOVEMENT_TYPE_LABELS } from "@/lib/format";
 import { money } from "@/lib/money";
 import type { DashboardAssignment } from "@/server/services/dashboard-overview";
 import { bucketBudgetBalance } from "@/features/buckets/budget-balance";
+import { EnvelopeCurrencyToggle, EnvelopeDisplayAmount } from "@/features/buckets/display-currency";
 import { BudgetFundingForm, FondearForm } from "@/features/buckets/funding-form";
 import { PaymentReserveDialog, PaymentReserveSummary, usePendingPaymentReserve, type PaymentReserveClient } from "@/features/buckets/payment-reserve";
 
@@ -290,8 +291,12 @@ export function NativeBucketDetail({
         {onBack && <button type="button" className="min-h-11 underline" onClick={onBack}>← Buckets</button>}
         <h1 className="text-2xl font-semibold">{d.name}</h1>
         <p className="text-sm text-muted-foreground">{d.currency}{d.isPaymentBucket ? " · pago de tarjeta" : ""}</p>
-        <p className="break-words text-3xl font-semibold tabular-nums tracking-tight">{d.isPaymentBucket ? formatCurrency(d.debt ?? "0", d.currency) : budget.amount === null ? "Sin cobertura" : formatCurrency(budget.amount, budget.currency)}</p>
-        {d.isPaymentBucket ? <p className="text-xs text-muted-foreground">Deuda pendiente</p> : budget.projected && <p className="text-xs text-muted-foreground">Presupuesto en ARS · disponible para gastar</p>}
+        <EnvelopeDisplayAmount className="break-words text-3xl font-semibold tabular-nums tracking-tight"
+          amount={d.isPaymentBucket ? d.debt ?? "0" : budget.amount} currency={d.isPaymentBucket ? d.currency : budget.currency}
+          fxRate={d.fxRateUsdArs} nativeFirst={d.isPaymentBucket}
+          primaryClassName={!d.isPaymentBucket && Number(budget.amount) < 0 ? "text-destructive" : ""} />
+        {d.isPaymentBucket ? <p className="text-xs text-muted-foreground">Deuda pendiente en {d.currency}</p> : budget.projected && <p className="text-xs text-muted-foreground">Presupuesto en ARS · disponible para gastar</p>}
+        {!d.isPaymentBucket && <EnvelopeCurrencyToggle fxRate={d.fxRateUsdArs} />}
 
       </header>
       {error && <p role="alert" className="lg:col-start-1">{error}</p>}

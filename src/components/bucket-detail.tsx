@@ -3,6 +3,7 @@
 import { ContextHistoryLink } from "@/features/movements/context-history-link";
 import { QueryState } from "@/features/shared/query-state";
 import { bucketBudgetBalance } from "@/features/buckets/budget-balance";
+import { EnvelopeCurrencyToggle, EnvelopeDisplayAmount } from "@/features/buckets/display-currency";
 import { BudgetFundingForm, FondearForm } from "@/features/buckets/funding-form";
 import { PaymentReserveDialog, PaymentReserveSummary, usePendingPaymentReserve } from "@/features/buckets/payment-reserve";
 import { webFeatures } from "@/features/shared/client";
@@ -270,10 +271,12 @@ export function BucketDetail({ id }: { id: string }) {
             </p>
           </div>
           <div className="min-w-0 border-t pt-3">
-            <p className="break-words text-3xl font-semibold tabular-nums tracking-tight">
-              {d.isPaymentBucket ? formatCurrency(d.debt ?? "0", d.currency) : budget.amount === null ? "Sin cobertura" : formatCurrency(budget.amount, budget.currency)}
-            </p>
-            {d.isPaymentBucket ? <p className="text-xs text-muted-foreground">Deuda pendiente</p> : budget.projected ? <p className="text-xs text-muted-foreground">Presupuesto en ARS · disponible para gastar</p> : isMultiCurrency && <p className="text-xs text-muted-foreground">Saldo contable estimado</p>}
+            <EnvelopeDisplayAmount className="break-words text-3xl font-semibold tabular-nums tracking-tight"
+              amount={d.isPaymentBucket ? d.debt ?? "0" : budget.amount}
+              currency={d.isPaymentBucket ? d.currency : budget.currency} fxRate={d.fxRateUsdArs} nativeFirst={d.isPaymentBucket}
+              primaryClassName={!d.isPaymentBucket && Number(budget.amount) < 0 ? "text-destructive" : ""} />
+            {d.isPaymentBucket ? <p className="text-xs text-muted-foreground">Deuda pendiente en {d.currency}</p> : budget.projected ? <p className="text-xs text-muted-foreground">Presupuesto en ARS · disponible para gastar</p> : isMultiCurrency && <p className="text-xs text-muted-foreground">Saldo contable estimado</p>}
+            {!d.isPaymentBucket && <div className="mt-3"><EnvelopeCurrencyToggle fxRate={d.fxRateUsdArs} /></div>}
           </div>
         </div>
       </header>
