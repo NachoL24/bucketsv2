@@ -8,7 +8,7 @@ describe("Para asignar en Sobres", () => {
   it("shows only the canonical peso amount", () => {
     render(<BucketAssignment assignment={{
       status: "estimated", closeMonth: "2026-11", toAssignArs: "4000374.07", totalSpendableArs: "4200000",
-      missingCoverageArs: "0", shortfallBeforeSpendingArs: "0",
+      missingCoverageArs: "0", shortfallBeforeSpendingArs: "0", budgetBuckets: [],
       deductions: {
         protectedArs: "0", postedCardDebtArs: "0", confirmedCardCoverageArs: "0",
         plannedInstallmentsArs: "0", extraCardReserveArs: "0", contactPayablesArs: "0",

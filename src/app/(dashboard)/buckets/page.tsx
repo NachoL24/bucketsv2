@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { DashboardData } from "@/features/dashboard/content";
+import { bucketBudgetBalance } from "@/features/buckets/budget-balance";
 import { BucketAssignment } from "@/features/buckets/bucket-assignment";
 import {
   Dialog,
@@ -214,18 +215,20 @@ export default function BucketsPage() {
         const rows = buckets.filter(b => b.isPaymentBucket === (group === "Pagos de tarjetas"));
         return rows.length > 0 && <section key={group} aria-label={group} className="budget-list">
           <h2>{group}</h2>
-          {rows.map(b => (
+          {rows.map(b => {
+            const balance = bucketBudgetBalance(b, data?.assignment);
+            return (
             <Link key={b.id} href={`/buckets/${b.id}`} className="budget-row">
               <span className="min-w-0">
                 <strong>{b.name}</strong>
                 <small>{b.monthlyTarget ? `Meta mensual: ${formatCurrency(b.monthlyTarget, b.currency)}` : b.currency}</small>
               </span>
               <span className="budget-row-amount">
-                <strong className={Number(b.available) < 0 ? "text-destructive" : ""}>{formatCurrency(b.available, b.currency)}</strong>
+                <strong className={Number(balance.amount) < 0 ? "text-destructive" : ""}>{balance.amount === null ? "Sin cobertura" : formatCurrency(balance.amount, balance.currency)}</strong>
                 {isMultiCurrency && <small>Estimado</small>}
               </span>
             </Link>
-          ))}
+          ); })}
         </section>;
       })}
     </div>

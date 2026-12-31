@@ -1,42 +1,21 @@
 import type { PrismaClient } from "@prisma/client";
-import { z } from "zod";
 import { readBudgetInputs } from "../mcp/spendable-budget";
-import { budgetCloseProtectionInput } from "../features/budget-close-contracts";
-import { budgetMonthCloseFormat } from "./budget-month-close-confirmation";
 import { overlayFixedBudgetFunding } from "./fixed-budget-funding";
 import { getOverview } from "./overview";
+import { bucketDetailForUser } from "./details";
 import { calculateWealth, readWealthFromOverview } from "./wealth";
 import { summarizeSpendableBudget } from "./spendable-budget";
 
-const receiptProtection = budgetCloseProtectionInput.extend({
-  protectedBuckets: z.array(z.object({
-    bucketId: z.string().uuid(),
-    backingAccountId: z.string().uuid().nullish().transform((id) => id ?? undefined),
-  }).strict()).max(100),
-}).strip();
+import { confirmedBudgetProtection, readLatestBudgetClose } from "./confirmed-budget-protection";
 
 type Close = { month: string; formatVersion: number; snapshot: unknown };
 type Calculation = Parameters<typeof summarizeSpendableBudget>;
 type BudgetInputs = { planned: Calculation[1]; confirmedCards: Calculation[3]; contactOffsets: Calculation[4] };
 
 export function projectDashboardAssignment(overview: Calculation[0], close: Close, inputs: BudgetInputs) {
-  const protection = receiptProtection.safeParse(close.snapshot);
-  if (close.formatVersion !== budgetMonthCloseFormat || !protection.success) {
-    return { status: "protection_unavailable", closeMonth: close.month } as const;
-  }
-  const { protectedAccountIds, protectedBuckets } = protection.data;
-  const accounts = new Set(overview.accounts.filter((row) => row.type !== "credit_card").map(({ id }) => id));
-  const buckets = new Set(overview.buckets.filter((row) => !row.isPaymentBucket).map(({ id }) => id));
-  const protectedAccounts = new Set(protectedAccountIds);
-  if (protectedAccounts.size !== protectedAccountIds.length ||
-      new Set(protectedBuckets.map(({ bucketId }) => bucketId)).size !== protectedBuckets.length ||
-      protectedAccountIds.some((id) => !accounts.has(id)) ||
-      protectedBuckets.some(({ bucketId, backingAccountId }) => !buckets.has(bucketId) ||
-        (backingAccountId !== undefined && !protectedAccounts.has(backingAccountId)))) {
-    return { status: "protection_unavailable", closeMonth: close.month } as const;
-  }
-
-  const projection = summarizeSpendableBudget(overview, inputs.planned, protection.data, inputs.confirmedCards, inputs.contactOffsets);
+  const protection = confirmedBudgetProtection(overview, close);
+  if (!protection) return { status: "protection_unavailable", closeMonth: close.month } as const;
+  const projection = summarizeSpendableBudget(overview, inputs.planned, protection, inputs.confirmedCards, inputs.contactOffsets);
   if (projection.toAssignArs === null) return { status: "missing_reference", closeMonth: close.month } as const;
   return {
     status: "estimated",
@@ -46,6 +25,7 @@ export function projectDashboardAssignment(overview: Calculation[0], close: Clos
     missingCoverageArs: projection.missingCoverageArs,
     shortfallBeforeSpendingArs: projection.shortfallBeforeSpendingArs,
     deductions: projection.deductions,
+    budgetBuckets: projection.buckets,
   } as const;
 }
 
@@ -53,11 +33,7 @@ export function projectDashboardAssignment(overview: Calculation[0], close: Clos
  * Drafts do not authorize protections; an unknown choice is not an empty choice. */
 export function getDashboardOverview(db: PrismaClient, userId: string, asOf = new Date()) {
   return db.$transaction(async (tx) => {
-    const close = await tx.budgetMonthClose.findFirst({
-      where: { userId, cutoff: { lte: asOf }, confirmedAt: { lte: asOf } },
-      orderBy: [{ cutoff: "desc" }, { confirmedAt: "desc" }, { month: "desc" }],
-      select: { month: true, formatVersion: true, snapshot: true },
-    });
+    const close = await readLatestBudgetClose(tx, userId, asOf);
     const inputs = close ? await readBudgetInputs(tx, userId, [], true, asOf) : null;
     const overview = inputs?.overview ?? await getOverview(tx, userId, { asOf });
     const { rows, totalArs, totalUsd } = await readWealthFromOverview(tx, userId, overview);
@@ -74,3 +50,12 @@ export function getDashboardOverview(db: PrismaClient, userId: string, asOf = ne
 export type DashboardAssignment = Awaited<ReturnType<typeof getDashboardOverview>>["assignment"];
 
 export type DashboardBalanceSheet = Awaited<ReturnType<typeof getDashboardOverview>>["balanceSheet"];
+
+/** Native ledger and projected budget are separate. The detail is refreshed on
+ * both web and Android after assignment, without changing native balances. */
+export async function getDashboardBucketDetail(db: PrismaClient, userId: string, id: string) {
+  const detail = await bucketDetailForUser(db, userId, id);
+  if (detail.isPaymentBucket) return { ...detail, budgetAssignment: null };
+  const { assignment } = await getDashboardOverview(db, userId);
+  return { ...detail, budgetAssignment: assignment };
+}

@@ -14,6 +14,7 @@ import {
   isDashboardOverview,
   loadDashboardOverviewCache,
 } from "@/lib/offline/dashboard-overview-adapter";
+import { bucketBudgetBalance } from "@/features/buckets/budget-balance";
 import { formatCurrency } from "@/lib/format";
 import { getMobileApiBaseUrl } from "./auth-client";
 import { refreshSession } from "./session-lifecycle";
@@ -180,7 +181,9 @@ export function MobileOverview({
       {route === "buckets" && (
         <div>
           <h2>Buckets</h2>
-          {buckets.map((b) => (
+          {buckets.map((b) => {
+            const balance = bucketBudgetBalance(b, current.data.assignment);
+            return (
             <button
               type="button"
               key={b.id}
@@ -189,9 +192,9 @@ export function MobileOverview({
               onClick={() => onSelectBucket?.(b.id)}
             >
               <span>{b.name}</span>
-              <span className="shrink-0 tabular-nums">{formatCurrency(b.available, b.currency)}</span>
+              <span className={`shrink-0 tabular-nums ${Number(balance.amount) < 0 ? "text-destructive" : ""}`}>{balance.amount === null ? "Sin cobertura" : formatCurrency(balance.amount, balance.currency)}</span>
             </button>
-          ))}
+          ); })}
         </div>
       )}
       <p role="status" className={route === "summary" ? "daily-freshness" : undefined}>

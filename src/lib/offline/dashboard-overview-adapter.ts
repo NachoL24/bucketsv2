@@ -135,6 +135,11 @@ function isAssignment(value: unknown): boolean {
   if (value.status !== "estimated" || !isRecord(value.deductions)) return false;
   const isAmount = (amount: unknown) => typeof amount === "string" && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(amount);
   const holds = value.deductions;
+  const isSignedAmount = (amount: unknown) => amount === null || typeof amount === "string" && /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(amount);
+  // Older cached snapshots predate the per-envelope projection.
+  if (value.budgetBuckets !== undefined && (!Array.isArray(value.budgetBuckets) ||
+    !value.budgetBuckets.every((row) => hasStringFields(row, ["id", "name", "nativeCurrency", "nativeAvailable"]) &&
+      isSignedAmount(row.estimatedBudgetArs) && (row.releasableArs === undefined || row.releasableArs === null || isAmount(row.releasableArs)) && (row.spendableArs === null || isAmount(row.spendableArs))))) return false;
   return ["toAssignArs", "totalSpendableArs", "missingCoverageArs", "shortfallBeforeSpendingArs"]
     .every((key) => isAmount(value[key])) &&
     ["protectedArs", "postedCardDebtArs", "confirmedCardCoverageArs", "plannedInstallmentsArs",

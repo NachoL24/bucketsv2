@@ -159,7 +159,7 @@ describe("dashboard summary modules", () => {
   it("shows only the authoritative ARS assignment and omits nominal fallbacks", () => {
     const { rerender } = render(<DashboardContent data={{ ...overview(), assignment: {
       status: "estimated", closeMonth: "2026-11", toAssignArs: "5000", totalSpendableArs: "7000",
-      missingCoverageArs: "0", shortfallBeforeSpendingArs: "0", deductions: {
+      missingCoverageArs: "0", shortfallBeforeSpendingArs: "0", budgetBuckets: [], deductions: {
         protectedArs: "3000", postedCardDebtArs: "400", confirmedCardCoverageArs: "200",
         plannedInstallmentsArs: "0", extraCardReserveArs: "0", contactPayablesArs: "0", contactOffsetReleaseArs: "0",
       },

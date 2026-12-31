@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleToolCall } from "@/server/mcp/tools";
-import { readActiveFixedBudgetAllocations } from "./fixed-budget-funding";
+import { attributeFixedBudgetReleases, readActiveFixedBudgetAllocations } from "./fixed-budget-funding";
 import { appRouter } from "@/server/trpc/router";
 import { createTRPCContext } from "@/server/trpc/context";
 import { db } from "@/server/db";
@@ -140,18 +140,21 @@ describe("monthly close receipts in PostgreSQL", () => {
     const [ordinary, savings] = await Promise.all(["Ordinary", "Savings"].map(name =>
       db.bucket.create({ data: { userId: user.id, name, currency: "ARS", createdAt } })));
     await createMovement(db, user.id, { type: "income", accountToId: cash.id, amountTo: "5000", occurredAt: midNovember.toISOString() });
-    const seed = (date: Date, allocations: { bucketId: string; amountArs: string }[]) =>
+    const seed = (date: Date, allocations: ReturnType<typeof attributeFixedBudgetReleases>) =>
       db.fixedBudgetFunding.create({ data: { userId: user.id, createdAt: date, allocations,
         mutationId: randomUUID(), signature: "a".repeat(64), previewToken: "b".repeat(64), result: {} } });
     await seed(midNovember, [{ bucketId: ordinary.id, amountArs: "500" }, { bucketId: savings.id, amountArs: "800" }]);
     await seed(earlyDecember, [{ bucketId: ordinary.id, amountArs: "100" }]);
+    const active = await db.$transaction(tx => readActiveFixedBudgetAllocations(tx, user.id, asOf));
+    await seed(new Date("2024-12-03T00:00Z"),
+      attributeFixedBudgetReleases([{ bucketId: ordinary.id, amountArs: "-540" }], active));
     const protection = { protectedAccountIds: [], protectedBuckets: [{ bucketId: savings.id }] };
     const input = { month, ...protection };
     const candidate = await db.$transaction(tx => readBudgetMonthCloseCandidate(tx, user.id, input, asOf));
     expect(candidate.blockers).toEqual([]);
     expect(candidate.snapshot.fixedFundingReleaseBucketIds).toEqual([ordinary.id]);
     expect(candidate.snapshot.currentBudget).toMatchObject({
-      toAssignBefore: "3600", toAssignAfter: "4100", carried: { protected: "800" },
+      toAssignBefore: "4140", toAssignAfter: "4140", carried: { protected: "800" },
     });
     const hash = budgetMonthCloseRevision(user.id, month, candidate.choiceKey, candidate);
     await persistBudgetMonthClose(db, user.id, { month, choiceKey: candidate.choiceKey, previewHash: hash },
@@ -161,8 +164,9 @@ describe("monthly close receipts in PostgreSQL", () => {
     expect(remaining).toEqual(expect.arrayContaining([
       { bucketId: savings.id, amountArs: "800", createdAt: midNovember },
       { bucketId: ordinary.id, amountArs: "100", createdAt: earlyDecember },
+      { bucketId: ordinary.id, amountArs: "-40", createdAt: earlyDecember },
     ]));
-    expect(remaining).toHaveLength(2);
+    expect(remaining).toHaveLength(3);
   });
 
 

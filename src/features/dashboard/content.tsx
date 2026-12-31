@@ -28,6 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { bucketBudgetBalance, isBudgetOverspent } from "@/features/buckets/budget-balance";
 import type { DashboardAssignment, DashboardBalanceSheet } from "@/server/services/dashboard-overview";
 import type { getOverview } from "@/server/services/overview";
 import type { DashboardModule, DashboardPreferences } from "./preferences";
@@ -270,11 +271,7 @@ export function DashboardContent({
   };
   const { accounts, buckets, summary } = data;
   const cards = accounts.filter((a) => a.type === "credit_card");
-  const overspent = buckets.filter((b) =>
-    summary
-      ? summary.overspentBucketIds.includes(b.id)
-      : Number(b.available) < 0,
-  );
+  const overspent = buckets.filter((b) => isBudgetOverspent(b, data.assignment, summary?.overspentBucketIds));
   const activeBuckets = buckets.filter((b) => !b.isPaymentBucket);
   const totals = summary?.totals ?? [];
   const recentMovements = summary?.recentMovements ?? [];
@@ -319,7 +316,10 @@ export function DashboardContent({
       </section>
     ),
     worth: <WealthBreakdown data={data} />,
-    distribution: <BucketDistributionChart buckets={activeBuckets} />,
+    distribution: <BucketDistributionChart buckets={activeBuckets.flatMap(b => {
+      const balance = bucketBudgetBalance(b, data.assignment);
+      return balance.amount === null ? [] : [{ ...b, available: balance.amount, currency: balance.currency }];
+    })} />,
     health: (
       <Card className="glass-panel">
         <CardHeader>
@@ -334,15 +334,16 @@ export function DashboardContent({
             </p>
           )}
           {activeBuckets.slice(0, 8).map((b) => {
-            const target = b.monthlyTarget ?? b.goalTarget;
+            const balance = bucketBudgetBalance(b, data.assignment);
+            const target = balance.currency === b.currency ? (b.monthlyTarget ?? b.goalTarget) : null;
             const percent =
               target && Number(target) > 0
                 ? Math.min(
                     100,
-                    Math.max(0, (Number(b.available) / Number(target)) * 100),
+                    Math.max(0, (Number(balance.amount) / Number(target)) * 100),
                   )
                 : null;
-            const negative = Number(b.available) < 0;
+            const negative = Number(balance.amount) < 0;
             return (
               <FeatureLink
                 key={b.id}
@@ -354,7 +355,7 @@ export function DashboardContent({
                   <span
                     className={`shrink-0 font-semibold ${negative ? "text-destructive" : "tabular-nums"}`}
                   >
-                    {formatCurrency(b.available, b.currency)}
+                    {balance.amount === null ? "Sin cobertura" : formatCurrency(balance.amount, balance.currency)}
                   </span>
                 </div>
                 {percent !== null && (
@@ -558,12 +559,14 @@ export function DashboardContent({
                 </div>
               </div>
             ))}
-            {overspent.map((b) => (
+            {overspent.map((b) => {
+              const balance = bucketBudgetBalance(b, data.assignment);
+              return (
               <FeatureLink key={b.id} href={`/buckets/${b.id}`} className="flex min-h-11 items-center justify-between gap-3 rounded-lg bg-warning-surface px-3 py-2 text-sm transition hover:bg-warning-surface/80">
-                <span className="min-w-0 truncate">{b.name} · {b.currency}</span>
-                <span className="shrink-0 font-semibold text-warning">Faltan {formatCurrency(Math.abs(Number(b.available)).toString(), b.currency)}</span>
+                <span className="min-w-0 truncate">{b.name} · {balance.currency}</span>
+                <span className="shrink-0 font-semibold text-warning">Faltan {formatCurrency(Math.abs(Number(balance.amount)).toString(), balance.currency)}</span>
               </FeatureLink>
-            ))}
+            ); })}
             {integrityCount === 0 && (
               <p className="text-sm text-muted-foreground">Las conciliaciones y saldos de buckets no reportan diferencias.</p>
             )}
