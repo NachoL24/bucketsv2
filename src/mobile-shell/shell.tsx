@@ -480,6 +480,10 @@ export function MobileShell({
         {currentRoute === "installments" && (
           <InstallmentsPage client={featureClient} />
         )}
+        {currentRoute === "buckets" && <div className="buckets-heading-row native-bucket-heading">
+          <div className="buckets-page-heading"><h1>Sobres</h1></div>
+          <NativeBucketCreate client={featureClient} onCreated={() => setOverviewRefreshVersion((value) => value + 1)} />
+        </div>}
         {localSession &&
           ["summary", "accounts", "buckets"].includes(currentRoute) && (
             <MobileOverview
@@ -494,7 +498,6 @@ export function MobileShell({
             />
           )}
         {currentRoute === "accounts" && <NativeAccountCreate client={featureClient} onCreated={() => setOverviewRefreshVersion((value) => value + 1)} />}
-        {currentRoute === "buckets" && <NativeBucketCreate client={featureClient} onCreated={() => setOverviewRefreshVersion((value) => value + 1)} />}
         {currentRoute === "accountDetail" && selectedAccountId && <NativeAccountDetail
           client={featureClient}
           id={selectedAccountId}
@@ -523,9 +526,7 @@ export function MobileShell({
         )}
         {(currentRoute === "history" || currentRoute === "movements") && (
           <div data-testid="route-movements">
-            <div data-testid={currentRoute === "history" ? "route-history" : undefined}>
-              <h1 className="text-2xl font-semibold">Historial</h1>
-            </div>
+            <div data-testid={currentRoute === "history" ? "route-history" : undefined} />
             <MovementHistory key={historyVisit} client={featureClient} initialSearch={window.location.search} />
           </div>
         )}

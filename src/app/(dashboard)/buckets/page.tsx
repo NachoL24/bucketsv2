@@ -2,7 +2,7 @@
 
 import { QueryState } from "@/features/shared/query-state";
 import Link from "next/link";
-import { Pencil } from "lucide-react";
+import { Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -12,9 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { DashboardData } from "@/features/dashboard/content";
-import { bucketBudgetBalance } from "@/features/buckets/budget-balance";
+import { envelopeIcon } from "@/features/dashboard/daily-summary";
+import { bucketBudgetBalance, envelopeGroups } from "@/features/buckets/budget-balance";
 import { BucketAssignment } from "@/features/buckets/bucket-assignment";
-import { EnvelopeCurrencyToggle, EnvelopeDisplayAmount } from "@/features/buckets/display-currency";
+import { EnvelopeDisplayAmount } from "@/features/buckets/display-currency";
 import {
   Dialog,
   DialogContent,
@@ -88,11 +89,11 @@ export default function BucketsPage() {
   const fxRef = overview.data?.fxRateUsdArs ?? null;
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="buckets-workspace flex min-w-0 flex-col gap-4">
+      <div className="buckets-heading-row">
         <div className="buckets-page-heading"><h1>Sobres</h1><p>Cuánto te queda para gastar en cada categoría.</p></div>
         <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger render={<Button className="min-h-11 w-full sm:w-auto">Nuevo sobre</Button>} />
+          <DialogTrigger render={<Button variant="outline" className="min-h-11 shrink-0"><Plus aria-hidden="true" className="size-4" /> Nuevo sobre</Button>} />
           <DialogContent>
             <form onSubmit={onSubmit} className="flex flex-col gap-4">
               <DialogHeader>
@@ -195,7 +196,6 @@ export default function BucketsPage() {
             </button>
           )}
           </div>
-          <EnvelopeCurrencyToggle fxRate={fxRef} />
         </div>
       )}
 
@@ -210,26 +210,28 @@ export default function BucketsPage() {
         </p>
       )}
 
-      {(["Mis sobres", "Pagos de tarjetas"] as const).map(group => {
-        const rows = buckets.filter(b => b.isPaymentBucket === (group === "Pagos de tarjetas"));
-        return rows.length > 0 && <section key={group} aria-label={group} className="budget-list">
-          <h2>{group}</h2>
+      {buckets.length > 0 && <section className="budget-list" aria-label="Mis sobres">
+          <h2>Mis sobres</h2>
+          {envelopeGroups(buckets, data?.assignment).map(({label, rows}) => <section key={label ?? "sobres"} aria-label={label ?? undefined}>
+          {label && <h3 className="budget-group-label">{label}</h3>}
           {rows.map(b => {
             const balance = bucketBudgetBalance(b, data?.assignment);
+            const Icon = envelopeIcon(b.name, Boolean(b.goalTarget));
             return (
             <Link key={b.id} href={`/buckets/${b.id}`} className="budget-row">
-              <span className="min-w-0">
+              <span className="budget-row-icon"><Icon size={18} aria-hidden="true" /></span>
+              <span className="budget-row-name">
                 <strong>{b.name}</strong>
-                <small>{b.monthlyTarget ? `Meta mensual: ${formatCurrency(b.monthlyTarget, b.currency)}` : balance.projected ? "Presupuesto ARS" : b.currency}</small>
+                {b.monthlyTarget && <small>Meta mensual: {formatCurrency(b.monthlyTarget, b.currency)}</small>}
+                {b.isPaymentBucket && <small>{b.currency}</small>}
               </span>
               <span className="budget-row-amount">
                 <EnvelopeDisplayAmount amount={balance.amount} currency={balance.currency} estimated={balance.estimated} fxRate={fxRef}
                   primaryClassName={Number(balance.amount) < 0 ? "text-destructive" : ""} nativeOnly={b.isPaymentBucket} />
               </span>
             </Link>
-          ); })}
-        </section>;
-      })}
+          ); })}</section>)}
+        </section>}
     </div>
   );
 }

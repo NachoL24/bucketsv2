@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bucketBudgetBalance, isBudgetOverspent } from "./budget-balance";
+import { bucketBudgetBalance, envelopeGroups, isBudgetOverspent } from "./budget-balance";
 import type { DashboardAssignment } from "@/server/services/dashboard-overview";
 
 const extra = { id: "extra", currency: "ARS" as const, available: "-125000", isPaymentBucket: false };
@@ -21,6 +21,20 @@ describe("ordinary envelope display", () => {
     expect(isBudgetOverspent(extra, assignment("-50", "0"), [])).toBe(true);
     expect(bucketBudgetBalance(extra, assignment("500", null)).amount).toBeNull();
     expect(bucketBudgetBalance(extra, assignment("500", "20")).amount).toBe("20");
+  });
+  it("groups protected envelopes only against a confirmed ordinary budget projection", () => {
+    const reserve = { ...extra, id: "protected" };
+    const payment = { ...extra, id: "payment", isPaymentBucket: true };
+    const rows = [extra, reserve, payment];
+    expect(envelopeGroups(rows, assignment("0", "0"))).toEqual([
+      {label: "Reservas protegidas", rows:[reserve]},
+      {label: "Presupuestos", rows:[extra]},
+      {label: "Pagos de tarjetas", rows:[payment]},
+    ]);
+    expect(envelopeGroups(rows, undefined)).toEqual([
+      {label:null,rows:[extra,reserve]},
+      {label:"Pagos de tarjetas",rows:[payment]},
+    ]);
   });
   it("leaves payment reserves, legacy and protected balances native", () => {
     expect(bucketBudgetBalance({ ...extra, isPaymentBucket: true }, assignment("0", "0")).amount).toBe(extra.available);

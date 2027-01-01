@@ -40,9 +40,9 @@ test("ARS/USD are read-only display equivalents shared across envelope list, det
   await expect(detail.getByText("$ 0,00", { exact: true })).toHaveCount(0);
   await page.goto("/");
   const card = page.getByRole("region",{name:"Tus sobres"}).getByRole("link",{name:/Sobre sintético/});
-  await expect(card.locator(".envelope-display-amount strong")).toHaveText("≈ USD 0");
+  await expect(card.locator(".envelope-display-amount strong")).toHaveText("≈ US$ 0,00");
   await page.getByRole("group", { name: "Moneda de visualización de sobres" }).getByRole("button",{name:"ARS"}).click();
-  await expect(card.locator(".envelope-display-amount strong")).toHaveText("ARS 0");
+  await expect(card.locator(".envelope-display-amount strong")).toHaveText("$ 0,00");
   await page.goto("/buckets");
   await expect(row.locator(".envelope-display-amount strong")).toHaveText("$ 0,00");
 });

@@ -16,7 +16,8 @@ describe("Para asignar en Sobres", () => {
     }} />);
     const strip = within(screen.getByRole("region", { name: "Para asignar" }));
     expect(strip.getByText("≈ $ 4.000.374,07")).toBeInTheDocument();
-    expect(strip.queryByText(/USD/)).toBeNull();
+    expect(strip.getByRole("group", { name: "Moneda de visualización de sobres" })).toBeInTheDocument();
+    expect(strip.queryByText(/US\$/)).toBeNull();
     expect(strip.getByRole("link")).toHaveAttribute("href", "/");
   });
 

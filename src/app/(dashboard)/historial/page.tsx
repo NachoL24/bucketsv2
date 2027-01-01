@@ -9,5 +9,5 @@ export default async function HistoryPage({ searchParams }: {
     else if (value !== undefined) search.set(key, value);
   }
   const initialSearch = search.toString();
-  return <main className="space-y-4 px-4 py-5 pb-24 md:px-8"><MovementHistory key={initialSearch} initialSearch={initialSearch} /></main>;
+  return <div className="history-page"><MovementHistory key={initialSearch} initialSearch={initialSearch} /></div>;
 }

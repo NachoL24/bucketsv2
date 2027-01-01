@@ -37,6 +37,7 @@ for (const surface of ["web", "native"] as const) test(`${surface}: preserve set
       await page.addInitScript(data => sessionStorage.setItem("synthetic-payment-fixture", JSON.stringify(data)), { accessToken: session.accessToken });
       await page.goto("http://127.0.0.1:3140/");
     }
+    await page.locator(".history-row-summary").filter({ hasText: "Barista sintético" }).click();
     await page.getByRole("button", { name: "Corregir pago a tarjeta", exact: true }).click();
     await page.getByRole("button", { name: "Cancelar", exact: true }).click();
     expect(await db.movement.count({ where: { userId: user.id, source: "payment_method_correction" } })).toBe(0);

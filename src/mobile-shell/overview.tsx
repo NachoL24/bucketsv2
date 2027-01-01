@@ -14,7 +14,8 @@ import {
   isDashboardOverview,
   loadDashboardOverviewCache,
 } from "@/lib/offline/dashboard-overview-adapter";
-import { bucketBudgetBalance } from "@/features/buckets/budget-balance";
+import { envelopeIcon } from "@/features/dashboard/daily-summary";
+import { bucketBudgetBalance, envelopeGroups } from "@/features/buckets/budget-balance";
 import { EnvelopeCurrencyToggle, EnvelopeDisplayAmount } from "@/features/buckets/display-currency";
 import { getMobileApiBaseUrl } from "./auth-client";
 import { refreshSession } from "./session-lifecycle";
@@ -180,25 +181,28 @@ export function MobileOverview({
       )}
       {route === "buckets" && (
         <div>
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2>Buckets</h2><EnvelopeCurrencyToggle fxRate={current.data.fxRateUsdArs} /></div>
-          {current.data.assignment?.status === "estimated" && <section className="budget-assignment-strip" aria-label="Para asignar">
-            <strong>Para asignar</strong><EnvelopeDisplayAmount className="budget-assignment-amount" amount={current.data.assignment.toAssignArs} currency="ARS" estimated fxRate={current.data.fxRateUsdArs} />
-          </section>}
-          {buckets.map((b) => {
+          <section className="budget-assignment-strip" aria-label="Para asignar">
+            <div className="budget-assignment-heading"><strong>Para asignar</strong><EnvelopeCurrencyToggle fxRate={current.data.fxRateUsdArs} /></div>
+            {current.data.assignment?.status === "estimated" ? <EnvelopeDisplayAmount className="budget-assignment-amount" amount={current.data.assignment.toAssignArs} currency="ARS" estimated fxRate={current.data.fxRateUsdArs} /> : <span className="text-sm text-muted-foreground">No disponible en pesos</span>}
+          </section>
+          {envelopeGroups(buckets, current.data.assignment).map(({label,rows}) => <section key={label ?? "sobres"} aria-label={label ?? undefined}>
+          {label && <h3 className="budget-group-label">{label}</h3>}
+          {rows.map((b) => {
             const balance = bucketBudgetBalance(b, current.data.assignment);
+            const Icon = envelopeIcon(b.name, Boolean(b.goalTarget));
             return (
             <button
               type="button"
               key={b.id}
               aria-label={`Abrir bucket ${b.name}`}
-              className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3 text-left"
+              className="budget-row w-full text-left"
               onClick={() => onSelectBucket?.(b.id)}
             >
-              <span className="min-w-0 break-words">{b.name}</span>
-              <EnvelopeDisplayAmount className="min-w-0 max-w-[48%] text-right" amount={balance.amount} currency={balance.currency} estimated={balance.estimated}
+              <span className="budget-row-icon"><Icon size={18} aria-hidden="true" /></span><span className="budget-row-name"><strong>{b.name}</strong></span>
+              <EnvelopeDisplayAmount className="budget-row-amount" amount={balance.amount} currency={balance.currency} estimated={balance.estimated}
                 fxRate={current.data.fxRateUsdArs} nativeOnly={b.isPaymentBucket} primaryClassName={Number(balance.amount) < 0 ? "text-destructive" : ""} />
             </button>
-          ); })}
+          ); })}</section>)}
         </div>
       )}
       <p role="status" className={route === "summary" ? "daily-freshness" : undefined}>
