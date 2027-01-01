@@ -1,0 +1,48 @@
+import { test, expect } from "@playwright/test";
+
+test("ARS/USD are read-only display equivalents shared across envelope list, detail and Home", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 840, height: 844 });
+  const email = `display-${Date.now()}@buckets.app`;
+  const password = "synthetic-test-password";
+  await page.goto("/signup");
+  await page.getByPlaceholder("Email").fill(email);
+  await page.getByPlaceholder("Password (mín. 8)").fill(password);
+  await page.getByRole("button", { name: "Crear cuenta" }).click();
+  await page.waitForURL("**/login");
+  await page.getByPlaceholder("Email").fill(email);
+  await page.getByPlaceholder("Password").fill(password);
+  await page.getByRole("button", { name: "Entrar" }).click();
+  await expect(page.getByRole("heading", { name: "Inicio", exact: true })).toBeVisible();
+
+  await page.goto("/buckets");
+  await page.getByRole("button", { name: "Nuevo sobre" }).click();
+  await page.getByLabel("Nombre").fill("Sobre sintético");
+  await page.getByRole("button", { name: "Crear", exact: true }).click();
+  const row = page.getByRole("link", { name: /Sobre sintético/ });
+  await expect(row).toBeVisible();
+  const selector = page.getByRole("group", { name: "Moneda de visualización de sobres" });
+  await expect(selector.getByRole("button", {name: "USD"})).toBeDisabled();
+  await page.getByRole("button", {name: /Dólar ref/}).click();
+  await page.getByRole("textbox", {name: "Dólar de referencia"}).fill("1600");
+  await page.getByRole("button", {name:"Guardar",exact:true}).click();
+  await expect(row.getByText("≈ US$ 0,00")).toHaveCount(0);
+  await expect(row.locator(".envelope-display-amount strong")).toHaveText("$ 0,00");
+  await selector.getByRole("button", {name:"USD"}).click();
+  await expect(row.locator(".envelope-display-amount strong")).toHaveText("≈ US$ 0,00");
+  await page.reload();
+  await expect(row.locator(".envelope-display-amount strong")).toHaveText("≈ US$ 0,00");
+  await row.click();
+  await expect(page.getByRole("heading", {name:"Sobre sintético"})).toBeVisible();
+  const detail = page.locator("main header .envelope-display-amount");
+  await expect(detail.locator("strong")).toHaveText("≈ US$ 0,00");
+  await expect(detail.locator("small")).toHaveCount(0);
+  await expect(detail.getByText("$ 0,00", { exact: true })).toHaveCount(0);
+  await page.goto("/");
+  const card = page.getByRole("region",{name:"Tus sobres"}).getByRole("link",{name:/Sobre sintético/});
+  await expect(card.locator(".envelope-display-amount strong")).toHaveText("≈ USD 0");
+  await page.getByRole("group", { name: "Moneda de visualización de sobres" }).getByRole("button",{name:"ARS"}).click();
+  await expect(card.locator(".envelope-display-amount strong")).toHaveText("ARS 0");
+  await page.goto("/buckets");
+  await expect(row.locator(".envelope-display-amount strong")).toHaveText("$ 0,00");
+});

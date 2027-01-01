@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import type { DashboardData } from "@/features/dashboard/content";
 import { bucketBudgetBalance } from "@/features/buckets/budget-balance";
 import { BucketAssignment } from "@/features/buckets/bucket-assignment";
+import { EnvelopeCurrencyToggle, EnvelopeDisplayAmount } from "@/features/buckets/display-currency";
 import {
   Dialog,
   DialogContent,
@@ -84,12 +85,7 @@ export default function BucketsPage() {
   }
 
   const buckets = overview.data?.buckets ?? [];
-  const accounts = overview.data?.accounts ?? [];
-
-  // Multi-currency: el usuario tiene cuentas en más de una moneda
-  const isMultiCurrency = new Set(accounts.map((a) => a.currency)).size > 1;
   const fxRef = overview.data?.fxRateUsdArs ?? null;
-  const currencies = new Set([...accounts.map((a) => a.currency), ...buckets.map((b) => b.currency)]);
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -172,10 +168,11 @@ export default function BucketsPage() {
         </Dialog>
       </div>
 
-      {overview.data && !overview.error && <BucketAssignment assignment={data?.assignment} />}
+      {overview.data && !overview.error && <BucketAssignment assignment={data?.assignment} fxRate={fxRef} />}
 
-      {currencies.size > 1 && (
-        <div className="flex items-center gap-2 text-sm">
+      {overview.data && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
           {editingFx ? (
             <>
               <Input
@@ -197,6 +194,8 @@ export default function BucketsPage() {
               Dólar ref: {fxRef ? `$${fxRef}` : "sin configurar"} <Pencil aria-hidden="true" className="size-4" />
             </button>
           )}
+          </div>
+          <EnvelopeCurrencyToggle fxRate={fxRef} />
         </div>
       )}
 
@@ -221,11 +220,11 @@ export default function BucketsPage() {
             <Link key={b.id} href={`/buckets/${b.id}`} className="budget-row">
               <span className="min-w-0">
                 <strong>{b.name}</strong>
-                <small>{b.monthlyTarget ? `Meta mensual: ${formatCurrency(b.monthlyTarget, b.currency)}` : b.currency}</small>
+                <small>{b.monthlyTarget ? `Meta mensual: ${formatCurrency(b.monthlyTarget, b.currency)}` : balance.projected ? "Presupuesto ARS" : b.currency}</small>
               </span>
               <span className="budget-row-amount">
-                <strong className={Number(balance.amount) < 0 ? "text-destructive" : ""}>{balance.amount === null ? "Sin cobertura" : formatCurrency(balance.amount, balance.currency)}</strong>
-                {isMultiCurrency && <small>Estimado</small>}
+                <EnvelopeDisplayAmount amount={balance.amount} currency={balance.currency} estimated={balance.estimated} fxRate={fxRef}
+                  primaryClassName={Number(balance.amount) < 0 ? "text-destructive" : ""} nativeOnly={b.isPaymentBucket} />
               </span>
             </Link>
           ); })}

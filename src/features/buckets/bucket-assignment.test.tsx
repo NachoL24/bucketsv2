@@ -15,7 +15,7 @@ describe("Para asignar en Sobres", () => {
       } as Extract<NonNullable<React.ComponentProps<typeof BucketAssignment>["assignment"]>, {status: "estimated"}>["deductions"],
     }} />);
     const strip = within(screen.getByRole("region", { name: "Para asignar" }));
-    expect(strip.getByText("$ 4.000.374,07")).toBeInTheDocument();
+    expect(strip.getByText("≈ $ 4.000.374,07")).toBeInTheDocument();
     expect(strip.queryByText(/USD/)).toBeNull();
     expect(strip.getByRole("link")).toHaveAttribute("href", "/");
   });

@@ -15,7 +15,7 @@ import {
   loadDashboardOverviewCache,
 } from "@/lib/offline/dashboard-overview-adapter";
 import { bucketBudgetBalance } from "@/features/buckets/budget-balance";
-import { formatCurrency } from "@/lib/format";
+import { EnvelopeCurrencyToggle, EnvelopeDisplayAmount } from "@/features/buckets/display-currency";
 import { getMobileApiBaseUrl } from "./auth-client";
 import { refreshSession } from "./session-lifecycle";
 
@@ -180,7 +180,10 @@ export function MobileOverview({
       )}
       {route === "buckets" && (
         <div>
-          <h2>Buckets</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2>Buckets</h2><EnvelopeCurrencyToggle fxRate={current.data.fxRateUsdArs} /></div>
+          {current.data.assignment?.status === "estimated" && <section className="budget-assignment-strip" aria-label="Para asignar">
+            <strong>Para asignar</strong><EnvelopeDisplayAmount className="budget-assignment-amount" amount={current.data.assignment.toAssignArs} currency="ARS" estimated fxRate={current.data.fxRateUsdArs} />
+          </section>}
           {buckets.map((b) => {
             const balance = bucketBudgetBalance(b, current.data.assignment);
             return (
@@ -191,8 +194,9 @@ export function MobileOverview({
               className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border px-3 text-left"
               onClick={() => onSelectBucket?.(b.id)}
             >
-              <span>{b.name}</span>
-              <span className={`shrink-0 tabular-nums ${Number(balance.amount) < 0 ? "text-destructive" : ""}`}>{balance.amount === null ? "Sin cobertura" : formatCurrency(balance.amount, balance.currency)}</span>
+              <span className="min-w-0 break-words">{b.name}</span>
+              <EnvelopeDisplayAmount className="min-w-0 max-w-[48%] text-right" amount={balance.amount} currency={balance.currency} estimated={balance.estimated}
+                fxRate={current.data.fxRateUsdArs} nativeOnly={b.isPaymentBucket} primaryClassName={Number(balance.amount) < 0 ? "text-destructive" : ""} />
             </button>
           ); })}
         </div>
