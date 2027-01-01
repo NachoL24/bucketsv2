@@ -115,8 +115,8 @@ export function NativeBucketCreate({
   };
 
   return (
-    <section className="rounded-2xl border p-4">
-      <button type="button" className="min-h-11 font-semibold" aria-expanded={open} onClick={() => setOpen((value) => !value)}>Nuevo bucket</button>
+    <section className="native-bucket-create">
+      <button type="button" className="min-h-11 rounded-lg border px-3 font-semibold text-primary" aria-expanded={open} onClick={() => setOpen((value) => !value)}>Nuevo bucket</button>
       {open && <form className="mt-4 grid gap-3" onSubmit={submit}>
         <div className="grid gap-1"><label htmlFor="native-bucket-name">Nombre</label><input id="native-bucket-name" className="min-h-11 rounded-xl border bg-background px-3 text-base" value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required /></div>
         <div className="grid gap-1"><label htmlFor="native-bucket-currency">Moneda</label><select id="native-bucket-currency" className="min-h-11 rounded-xl border bg-background px-3 text-base" value={currency} onChange={(event) => setCurrency(event.target.value as Currency)}><option value="ARS">ARS</option><option value="USD">USD</option></select></div>

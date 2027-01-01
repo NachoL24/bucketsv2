@@ -70,7 +70,13 @@ test("el dashboard no desborda horizontal en mobile", async ({ page }) => {
         expect(layout.marginLeft, context).toBe(0);
         const action = await page.getByRole("link", { name: "Registrar movimiento" }).boundingBox();
         expect(action, context).not.toBeNull();
-        expect(action!.y + action!.height, context).toBeLessThanOrEqual(layout.y);
+        if (width < 700) {
+          expect(Math.abs(action!.y + action!.height / 2 - (header!.y + header!.height / 2)), context).toBeLessThanOrEqual(1);
+          expect(theme!.x + theme!.width, context).toBeLessThanOrEqual(action!.x);
+          expect(action!.x + action!.width, context).toBeLessThanOrEqual(width);
+        } else {
+          expect(action!.y + action!.height, context).toBeLessThanOrEqual(layout.y);
+        }
         expect(action!.width, context).toBeCloseTo(action!.height);
       } else {
         expect(layout.width, context).toBeLessThan(250);

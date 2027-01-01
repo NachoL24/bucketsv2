@@ -14,7 +14,7 @@ export function nominalAmount(value: string | number, currency: string) {
   return `${currency} ${formatCurrency(value, currency).replace(/^(US\$|\$) /, "").replace(/,00$/, "")}`;
 }
 
-function envelopeIcon(name: string, hasGoal: boolean) {
+export function envelopeIcon(name: string, hasGoal: boolean) {
   if (/supermercado|comida/i.test(name)) return ShoppingCart;
   if (/transporte/i.test(name)) return Bus;
   if (/servicios/i.test(name)) return Zap;
@@ -61,7 +61,7 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
         {visible("money") && <section className="daily-assignment" aria-label="Para asignar">
           <div className="flex flex-wrap items-center justify-between gap-2"><h2>Para asignar</h2><EnvelopeCurrencyToggle fxRate={data.fxRateUsdArs} /></div>
           {assignment?.status === "estimated" ? <>
-            <EnvelopeDisplayAmount amount={assignment.toAssignArs} currency="ARS" estimated fxRate={data.fxRateUsdArs} primaryClassName="daily-available" nominal />
+            <EnvelopeDisplayAmount amount={assignment.toAssignArs} currency="ARS" estimated fxRate={data.fxRateUsdArs} primaryClassName="daily-available" />
             <p>Libre después de reservas, compromisos y sobres.</p>
             {Number(assignment.shortfallBeforeSpendingArs) > 0 && <p className="text-warning">
               Faltan {nominalAmount(assignment.shortfallBeforeSpendingArs!, "ARS")} para cubrir compromisos antes de fondear sobres.
@@ -101,7 +101,7 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
       {sheet && <section className="daily-position" aria-label="Cuentas y patrimonio">
         <div>
           <h2>Dinero en cuentas</h2>
-          <strong>{sheet.accountsArs === null ? "Sin equivalente en pesos" : nominalAmount(sheet.accountsArs, "ARS")}</strong>
+          <strong>{sheet.accountsArs === null ? "Sin equivalente en pesos" : formatCurrency(sheet.accountsArs, "ARS")}</strong>
           <div className="daily-account-actions">
             <FeatureLink href="/cuentas">Ver cuentas <ArrowRight aria-hidden="true" /></FeatureLink>
             <details open={sheet.accountsArs === null}>
@@ -113,7 +113,7 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
         </div>
         <div>
           <h2>Patrimonio neto</h2>
-          <strong>{sheet.totalArs === null ? "Sin equivalente en pesos" : nominalAmount(sheet.totalArs, "ARS")}</strong>
+          <strong>{sheet.totalArs === null ? "Sin equivalente en pesos" : formatCurrency(sheet.totalArs, "ARS")}</strong>
           <details><summary>Ver desglose</summary>
             <p>Cuentas, bienes y plata a cobrar, menos deudas y cuotas pendientes.</p>
             {sheet.totalUsd !== null && <p>{nominalAmount(sheet.totalUsd, "USD")} equivalentes</p>}
@@ -138,10 +138,10 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
             const percent = target && Number(target) > 0 ? Math.max(0, Math.min(100, Number(balance.amount) / Number(target) * 100)) : null;
             const Icon = envelopeIcon(bucket.name, Boolean(bucket.goalTarget));
             return <FeatureLink key={bucket.id} href={`/buckets/${bucket.id}`} className="daily-envelope">
-              <Icon aria-hidden="true" />
-              <strong>{bucket.name}</strong>
+              <span className="daily-envelope-icon"><Icon aria-hidden="true" /></span>
+              <strong className="daily-envelope-name">{bucket.name}</strong>
               <EnvelopeDisplayAmount className="daily-envelope-amount" amount={balance.amount} currency={balance.currency} estimated={balance.estimated}
-                fxRate={data.fxRateUsdArs} primaryClassName={Number(balance.amount) < 0 ? "text-destructive" : ""} nominal />
+                fxRate={data.fxRateUsdArs} primaryClassName={Number(balance.amount) < 0 ? "text-destructive" : ""} />
               {percent !== null && <span className="daily-progress">
                 <span className="sr-only">{bucket.monthlyTarget ? "Meta mensual" : "Meta"}: {nominalAmount(target!, bucket.currency)}</span>
                 {Math.round(percent)}%

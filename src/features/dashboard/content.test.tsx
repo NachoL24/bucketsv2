@@ -92,7 +92,7 @@ describe("dashboard summary modules", () => {
     render(<DashboardContent data={data} preferences={preset("budget")} />);
     const preview = within(screen.getByRole("region", { name: "Tus sobres" }));
     expect(preview.queryByText("Pago Visa")).not.toBeInTheDocument();
-    expect(preview.getByRole("link", { name: /Viaje.*ARS 250\.000.*50%/ })).toHaveAttribute("href", "/buckets/travel");
+    expect(preview.getByRole("link", { name: /Viaje.*\$ 250\.000,00.*50%/ })).toHaveAttribute("href", "/buckets/travel");
     expect(preview.getByRole("link", { name: "Ver sobres" })).toHaveAttribute("href", "/buckets");
     expect(preview.getAllByRole("link")).toHaveLength(5);
   });
@@ -165,7 +165,7 @@ describe("dashboard summary modules", () => {
       },
     } }} preferences={preset("budget")} />);
     let hero = screen.getByRole("region", { name: "Para asignar" });
-    expect(within(hero).getByText("≈ ARS 5.000")).toBeInTheDocument();
+    expect(within(hero).getByText("≈ $ 5.000,00")).toBeInTheDocument();
     expect(within(hero).queryByText(/USD 20/)).not.toBeInTheDocument();
     rerender(<DashboardContent data={{ ...overview(), assignment: { status: "missing_reference", closeMonth: "2026-11" } }} preferences={preset("budget")} />);
     hero = screen.getByRole("region", { name: "Para asignar" });

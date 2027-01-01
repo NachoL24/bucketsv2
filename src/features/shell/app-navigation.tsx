@@ -124,7 +124,7 @@ export function AppNavigation({
       </section>}
       <header className="a-toolbar app-header">
         <div className="a-toolbar-brand">Buckets<span aria-hidden="true">.</span></div>
-        <div className="a-toolbar-actions">{tools}{showRegister && renderLink({
+        <div className="a-toolbar-actions">{tools}{showNotice && renderLink({ href: "/notificaciones", label: "Avisos", group: "notice", className: "a-notice-link", "aria-label": noticeCount ? `Avisos, ${noticeCount} sin leer` : "Avisos", children: <><Bell aria-hidden="true" /><span>Avisos{noticeCount > 0 ? ` (${noticeCount > 99 ? "99+" : noticeCount})` : ""}</span></> })}{showRegister && renderLink({
           href: registerPath,
           label: "Registrar movimiento",
           group: "action",
@@ -133,7 +133,7 @@ export function AppNavigation({
           "aria-current": isActive(pathname, registerPath) ? "page" : undefined,
           onClick: () => setMoreOpen(false),
           children: <><Plus aria-hidden="true" /><span>Registrar movimiento</span></>,
-        })}{showNotice && renderLink({ href: "/notificaciones", label: "Avisos", group: "notice", className: "a-notice-link", "aria-label": noticeCount ? `Avisos, ${noticeCount} sin leer` : "Avisos", children: <><Bell aria-hidden="true" /><span>Avisos{noticeCount > 0 ? ` (${noticeCount > 99 ? "99+" : noticeCount})` : ""}</span></> })}</div>
+        })}</div>
       </header>
     </>
   );

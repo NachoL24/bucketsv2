@@ -23,3 +23,18 @@ export function isBudgetOverspent(bucket: Bucket, assignment?: DashboardAssignme
   return balance.projected ? Number(balance.plan.estimatedBudgetArs) < 0
     : legacyOverspentIds ? legacyOverspentIds.includes(bucket.id) : Number(bucket.available) < 0;
 }
+
+/** Group by the confirmed projection, not by names or guessed reserve status.
+ * Without a valid projection, preserve the unsplit list. */
+export function envelopeGroups<T extends Pick<Bucket, "id" | "isPaymentBucket">>(buckets: T[], assignment?: DashboardAssignment | null) {
+  const ordinary = buckets.filter(bucket => !bucket.isPaymentBucket);
+  const payment = buckets.filter(bucket => bucket.isPaymentBucket);
+  const planned = assignment?.status === "estimated" && Array.isArray(assignment.budgetBuckets) ? new Set(assignment.budgetBuckets.map(bucket => bucket.id)) : null;
+  return [
+    ...(planned ? [
+      { label: "Reservas protegidas", rows: ordinary.filter(bucket => !planned.has(bucket.id)) },
+      { label: "Presupuestos", rows: ordinary.filter(bucket => planned.has(bucket.id)) },
+    ] : [{ label: null, rows: ordinary }]),
+    { label: "Pagos de tarjetas", rows: payment },
+  ].filter(group => group.rows.length > 0);
+}
