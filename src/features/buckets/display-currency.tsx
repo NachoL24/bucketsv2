@@ -53,26 +53,23 @@ export function referenceAvailable(rate?: string | null) {
 
 /** Presentation only. Never derive spending room from converted values or
  * materialize a different currency in the source ledger. */
-export function envelopeDisplayAmounts(
+export function envelopeDisplayAmount(
   amount: string | null, currency: DisplayCurrency, rate: string | null | undefined,
-  preference: DisplayCurrency,
-): { primary: Amount; secondary?: Amount } | null {
+  preference: DisplayCurrency, estimated = false,
+): Amount | null {
   if (amount === null) return null;
-  const source: Amount = { value: amount, currency, approximate: false };
-  if (!referenceAvailable(rate)) return { primary: source };
-  const other = currency === "ARS" ? "USD" : "ARS";
-  const estimate: Amount = { value: fxConvert(money(amount), currency, other, money(rate!)).toFixed(), currency: other, approximate: true };
-  return preference === source.currency
-    ? { primary: source, secondary: estimate }
-    : { primary: estimate, secondary: source };
+  if (preference === currency || !referenceAvailable(rate)) {
+    return { value: amount, currency, approximate: estimated };
+  }
+  return { value: fxConvert(money(amount), currency, preference, money(rate!)).toFixed(), currency: preference, approximate: true };
 }
 
 export function EnvelopeCurrencyToggle({ fxRate }: { fxRate?: string | null }) {
   const { currency, setCurrency } = useEnvelopeDisplayCurrency();
   const available = referenceAvailable(fxRate);
   return <div className="envelope-display-control">
-    <span className="envelope-display-label">Ver primero</span>
-    <div role="group" aria-label="Moneda principal de sobres" className="envelope-display-toggle">
+    <span className="envelope-display-label">Ver en</span>
+    <div role="group" aria-label="Moneda de visualización de sobres" className="envelope-display-toggle">
       {(["ARS", "USD"] as const).map(option =>
         <button key={option} type="button" aria-pressed={currency === option} disabled={!available}
           title={!available ? "Cargá el dólar de referencia para ver equivalentes" : undefined}
@@ -82,27 +79,24 @@ export function EnvelopeCurrencyToggle({ fxRate }: { fxRate?: string | null }) {
   </div>;
 }
 
-export function EnvelopeDisplayAmount({ amount, currency, fxRate, className = "", primaryClassName = "", secondaryClassName = "", nominal = false, nativeFirst = false }: {
+export function EnvelopeDisplayAmount({ amount, currency, fxRate, className = "", primaryClassName = "", nominal = false, nativeOnly = false, estimated = false }: {
   amount: string | null;
   currency: DisplayCurrency;
   fxRate?: string | null;
   className?: string;
   primaryClassName?: string;
-  secondaryClassName?: string;
   nominal?: boolean;
-  /** Payment reserves retain their native denomination as the main amount. */
-  nativeFirst?: boolean;
+  /** Payment reserves retain their actual denomination; do not convert the debt. */
+  nativeOnly?: boolean;
+  /** Projected spending room is an estimate even in its canonical ARS denomination. */
+  estimated?: boolean;
 }) {
   const { currency: preference } = useEnvelopeDisplayCurrency();
-  const values = envelopeDisplayAmounts(amount, currency, fxRate, nativeFirst ? currency : preference);
-  if (!values) return <span className={className}><strong className={primaryClassName}>Sin cobertura</strong></span>;
-  const display = (row: Amount) => {
-    const formatted = formatCurrency(row.value, row.currency);
-    const label = nominal ? `${row.currency} ${formatted.replace(/^(US\$|\$) /, "").replace(/,00$/, "")}` : formatted;
-    return `${row.approximate ? "≈ " : ""}${label}`;
-  };
-  return <span className={`envelope-dual-amount ${className}`}>
-    <strong className={primaryClassName} title={values.primary.approximate ? "Equivalente al dólar de referencia" : undefined}>{display(values.primary)}</strong>
-    {values.secondary && <small className={`envelope-dual-reference ${secondaryClassName}`} title={values.secondary.approximate ? "Equivalente al dólar de referencia" : undefined}>{display(values.secondary)}</small>}
+  const value = envelopeDisplayAmount(amount, currency, fxRate, nativeOnly ? currency : preference, estimated);
+  if (!value) return <span className={className}><strong className={primaryClassName}>Sin cobertura</strong></span>;
+  const formatted = formatCurrency(value.value, value.currency);
+  const label = nominal ? `${value.currency} ${formatted.replace(/^(US\$|\$) /, "").replace(/,00$/, "")}` : formatted;
+  return <span className={`envelope-display-amount ${className}`}>
+    <strong className={primaryClassName} title={value.approximate ? referenceAvailable(fxRate) ? "Estimado según el dólar de referencia" : "Monto estimado" : undefined}>{value.approximate ? "≈ " : ""}{label}</strong>
   </span>;
 }

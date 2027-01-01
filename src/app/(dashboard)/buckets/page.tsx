@@ -223,8 +223,8 @@ export default function BucketsPage() {
                 <small>{b.monthlyTarget ? `Meta mensual: ${formatCurrency(b.monthlyTarget, b.currency)}` : balance.projected ? "Presupuesto ARS" : b.currency}</small>
               </span>
               <span className="budget-row-amount">
-                <EnvelopeDisplayAmount amount={balance.amount} currency={balance.currency} fxRate={fxRef}
-                  primaryClassName={Number(balance.amount) < 0 ? "text-destructive" : ""} nativeFirst={b.isPaymentBucket} />
+                <EnvelopeDisplayAmount amount={balance.amount} currency={balance.currency} estimated={balance.estimated} fxRate={fxRef}
+                  primaryClassName={Number(balance.amount) < 0 ? "text-destructive" : ""} nativeOnly={b.isPaymentBucket} />
               </span>
             </Link>
           ); })}

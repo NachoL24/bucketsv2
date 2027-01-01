@@ -353,7 +353,7 @@ export function DashboardContent({
               >
                 <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
                   <span className="truncate font-medium">{b.name}</span>
-                  <EnvelopeDisplayAmount className="min-w-0" amount={balance.amount} currency={balance.currency}
+                  <EnvelopeDisplayAmount className="min-w-0" amount={balance.amount} currency={balance.currency} estimated={balance.estimated}
                     fxRate={data.fxRateUsdArs} primaryClassName={negative ? "text-destructive" : "font-semibold"} />
                 </div>
                 {percent !== null && (

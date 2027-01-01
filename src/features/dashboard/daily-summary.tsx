@@ -61,7 +61,7 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
         {visible("money") && <section className="daily-assignment" aria-label="Para asignar">
           <div className="flex flex-wrap items-center justify-between gap-2"><h2>Para asignar</h2><EnvelopeCurrencyToggle fxRate={data.fxRateUsdArs} /></div>
           {assignment?.status === "estimated" ? <>
-            <EnvelopeDisplayAmount amount={assignment.toAssignArs} currency="ARS" fxRate={data.fxRateUsdArs} primaryClassName="daily-available" nominal />
+            <EnvelopeDisplayAmount amount={assignment.toAssignArs} currency="ARS" estimated fxRate={data.fxRateUsdArs} primaryClassName="daily-available" nominal />
             <p>Libre después de reservas, compromisos y sobres.</p>
             {Number(assignment.shortfallBeforeSpendingArs) > 0 && <p className="text-warning">
               Faltan {nominalAmount(assignment.shortfallBeforeSpendingArs!, "ARS")} para cubrir compromisos antes de fondear sobres.
@@ -140,7 +140,7 @@ export function DailySummary({ data, preferences, upcoming, integrity, details, 
             return <FeatureLink key={bucket.id} href={`/buckets/${bucket.id}`} className="daily-envelope">
               <Icon aria-hidden="true" />
               <strong>{bucket.name}</strong>
-              <EnvelopeDisplayAmount className="daily-envelope-amount" amount={balance.amount} currency={balance.currency}
+              <EnvelopeDisplayAmount className="daily-envelope-amount" amount={balance.amount} currency={balance.currency} estimated={balance.estimated}
                 fxRate={data.fxRateUsdArs} primaryClassName={Number(balance.amount) < 0 ? "text-destructive" : ""} nominal />
               {percent !== null && <span className="daily-progress">
                 <span className="sr-only">{bucket.monthlyTarget ? "Meta mensual" : "Meta"}: {nominalAmount(target!, bucket.currency)}</span>

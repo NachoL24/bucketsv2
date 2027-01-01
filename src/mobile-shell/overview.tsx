@@ -182,7 +182,7 @@ export function MobileOverview({
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2"><h2>Buckets</h2><EnvelopeCurrencyToggle fxRate={current.data.fxRateUsdArs} /></div>
           {current.data.assignment?.status === "estimated" && <section className="budget-assignment-strip" aria-label="Para asignar">
-            <strong>Para asignar</strong><EnvelopeDisplayAmount className="budget-assignment-amount" amount={current.data.assignment.toAssignArs} currency="ARS" fxRate={current.data.fxRateUsdArs} />
+            <strong>Para asignar</strong><EnvelopeDisplayAmount className="budget-assignment-amount" amount={current.data.assignment.toAssignArs} currency="ARS" estimated fxRate={current.data.fxRateUsdArs} />
           </section>}
           {buckets.map((b) => {
             const balance = bucketBudgetBalance(b, current.data.assignment);
@@ -195,8 +195,8 @@ export function MobileOverview({
               onClick={() => onSelectBucket?.(b.id)}
             >
               <span className="min-w-0 break-words">{b.name}</span>
-              <EnvelopeDisplayAmount className="min-w-0 max-w-[48%] text-right" amount={balance.amount} currency={balance.currency}
-                fxRate={current.data.fxRateUsdArs} nativeFirst={b.isPaymentBucket} primaryClassName={Number(balance.amount) < 0 ? "text-destructive" : ""} />
+              <EnvelopeDisplayAmount className="min-w-0 max-w-[48%] text-right" amount={balance.amount} currency={balance.currency} estimated={balance.estimated}
+                fxRate={current.data.fxRateUsdArs} nativeOnly={b.isPaymentBucket} primaryClassName={Number(balance.amount) < 0 ? "text-destructive" : ""} />
             </button>
           ); })}
         </div>

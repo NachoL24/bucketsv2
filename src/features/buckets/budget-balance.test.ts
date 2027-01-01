@@ -13,7 +13,7 @@ const assignment = (estimatedBudgetArs: string, spendableArs: string | null): Da
 describe("ordinary envelope display", () => {
   it("does not mark a fully funded native deficit in red", () => {
     const projected = assignment("0", "0");
-    expect(bucketBudgetBalance(extra, projected)).toMatchObject({ amount: "0", currency: "ARS", projected: true });
+    expect(bucketBudgetBalance(extra, projected)).toMatchObject({ amount: "0", currency: "ARS", projected: true, estimated: true });
     expect(isBudgetOverspent(extra, projected, ["extra"])).toBe(false);
   });
   it("preserves a real budget deficit and does not turn uncovered money into free cash", () => {
@@ -24,7 +24,8 @@ describe("ordinary envelope display", () => {
   });
   it("leaves payment reserves, legacy and protected balances native", () => {
     expect(bucketBudgetBalance({ ...extra, isPaymentBucket: true }, assignment("0", "0")).amount).toBe(extra.available);
-    expect(bucketBudgetBalance(extra, undefined).amount).toBe(extra.available);
+    expect(bucketBudgetBalance(extra, undefined)).toMatchObject({amount: extra.available, estimated: false});
+    expect(bucketBudgetBalance({...extra, firm: "-250000"}, undefined).estimated).toBe(true);
     expect(bucketBudgetBalance({ ...extra, id: "protected" }, assignment("0", "0")).amount).toBe(extra.available);
   });
 });

@@ -270,13 +270,15 @@ export function BucketDetail({ id }: { id: string }) {
               {d.isPaymentBucket ? " · pago de tarjeta" : ""}
             </p>
           </div>
-          <div className="min-w-0 border-t pt-3">
-            <EnvelopeDisplayAmount className="break-words text-3xl font-semibold tabular-nums tracking-tight"
-              amount={d.isPaymentBucket ? d.debt ?? "0" : budget.amount}
-              currency={d.isPaymentBucket ? d.currency : budget.currency} fxRate={d.fxRateUsdArs} nativeFirst={d.isPaymentBucket}
-              primaryClassName={!d.isPaymentBucket && Number(budget.amount) < 0 ? "text-destructive" : ""} />
-            {d.isPaymentBucket ? <p className="text-xs text-muted-foreground">Deuda pendiente en {d.currency}</p> : budget.projected ? <p className="text-xs text-muted-foreground">Presupuesto en ARS · disponible para gastar</p> : isMultiCurrency && <p className="text-xs text-muted-foreground">Saldo contable estimado</p>}
-            {!d.isPaymentBucket && <div className="mt-3"><EnvelopeCurrencyToggle fxRate={d.fxRateUsdArs} /></div>}
+          <div className="flex min-w-0 flex-wrap items-end justify-between gap-3 border-t pt-3">
+            <div className="min-w-0">
+              <EnvelopeDisplayAmount className="break-words text-3xl font-semibold tabular-nums tracking-tight"
+                amount={d.isPaymentBucket ? d.debt ?? "0" : budget.amount}
+                currency={d.isPaymentBucket ? d.currency : budget.currency} estimated={budget.estimated} fxRate={d.fxRateUsdArs} nativeOnly={d.isPaymentBucket}
+                primaryClassName={!d.isPaymentBucket && Number(budget.amount) < 0 ? "text-destructive" : ""} />
+              {d.isPaymentBucket ? <p className="text-xs text-muted-foreground">Deuda pendiente en {d.currency}</p> : budget.projected ? <p className="text-xs text-muted-foreground">Presupuesto en ARS · disponible para gastar</p> : isMultiCurrency && <p className="text-xs text-muted-foreground">Saldo contable estimado</p>}
+            </div>
+            {!d.isPaymentBucket && <EnvelopeCurrencyToggle fxRate={d.fxRateUsdArs} />}
           </div>
         </div>
       </header>
